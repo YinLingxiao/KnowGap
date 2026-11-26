@@ -634,9 +634,10 @@ class ChatStore:
             ).fetchall()
             memories = self._memories_by_id(db, student_id)
             dispatched = self._dispatched_threads(db, conversation_id)
+            summary, up_to_seq = row["context_summary"], row["compressed_up_to_seq"]
             return Conversation(**self._summary(db, row), messages=[
                 self._message(r, memories, dispatched.get(r["id"])) for r in rows
-            ])
+            ], context_summary={"summary": summary, "up_to_seq": up_to_seq} if summary and up_to_seq else None)
 
     def create_conversation(
         self, student_id: str, *, title: str | None, problem: Problem | None, client_request_id: str | None,
@@ -721,12 +722,16 @@ class ChatStore:
                 return "", 0
             return str(row["context_summary"] or ""), int(row["compressed_up_to_seq"] or 0)
 
-    def save_context_summary(self, conversation_id: str, summary: str, up_to_seq: int) -> None:
+    def save_context_summary(
+        self, conversation_id: str, summary: str, up_to_seq: int, *, expected_up_to_seq: int | None = None,
+    ) -> bool:
         with self.connection() as db:
-            db.execute(
-                "UPDATE conversations SET context_summary = ?, compressed_up_to_seq = ?, updated_at = ? WHERE id = ?",
-                (summary[:2400], max(0, int(up_to_seq)), now(), conversation_id),
+            result = db.execute(
+                "UPDATE conversations SET context_summary = ?, compressed_up_to_seq = ?, updated_at = ? WHERE id = ? "
+                "AND (? IS NULL OR compressed_up_to_seq = ?)",
+                (summary[:2400], max(0, int(up_to_seq)), now(), conversation_id, expected_up_to_seq, expected_up_to_seq),
             )
+            return result.rowcount > 0
 
     def conversation_subject(self, conversation_id: str) -> Subject | None:
         with self.connection() as db:
@@ -1383,6 +1388,7 @@ class ChatStore:
             reasoning=str(meta.get("reasoning") or ""),
             files=[item for item in meta.get("files", []) if isinstance(item, dict) and item.get("id")],
             tool_calls=[ToolCallRecord(**item) for item in meta.get("tool_calls", []) if isinstance(item, dict) and item.get("id") and item.get("name")],
+            tool_context_summary=str(meta.get("tool_context_summary") or ""),
             thread_summary=self._thread_summary(meta.get("thread_summary")),
             dispatched_threads=[DispatchedThread(thread_id=item) for item in dispatched or []],
             # Set on the hidden user message that wakes the coordinator; the learner never sees it.

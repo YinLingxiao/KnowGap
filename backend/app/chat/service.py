@@ -17,6 +17,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timedelta, timezone
+from sqlite3 import Row
 
 from app.agent_tools import (
     DEFINITIONS, NEEDS_APPROVAL, parse_arguments, preflight_blacklist, run as run_tool, workspace_of,
@@ -24,9 +25,10 @@ from app.agent_tools import (
 from app.agent_tools.guard import ToolError
 from app.agents.llm import ChatCompletionsChat, ChatModel, ProviderError
 from app.chat.agent import (
-    HISTORY_CHARS, HISTORY_MESSAGES, active_exercise, analysis_messages, chat_messages,
-    compress_history_messages, deterministic_compress_fallback, dialogue, instruct_memory_messages,
-    resolution_messages, review_messages, validate_analysis, validate_resolution,
+    SUMMARY_SECTIONS, active_exercise, analysis_messages, chat_messages, compact_tool_results,
+    compress_history_messages, compression_transcript, context_budget, context_window, deterministic_compress_fallback,
+    dialogue, estimate_context_tokens, format_context_summary, instruct_memory_messages,
+    resolution_messages, review_messages, summary_covers, turn_sequences, validate_analysis, validate_resolution,
 )
 from app.chat.store import (
     ChatStore, INTERRUPTED, PROPOSAL_TASK_PREFIX, is_system_event, is_system_event_row, learner_rows,
@@ -185,7 +187,6 @@ class ChatService:
         self.approvals: dict[str, asyncio.Future] = {}
         self.reviews: set[asyncio.Task] = set()
         self.tasks: set[asyncio.Task] = set()
-        self.compressing: set[str] = set()
         # One pending quiet-period timer per main conversation; replaced on every re-schedule.
         self.wake_handles: dict[str, asyncio.TimerHandle] = {}
         # Pending idle memory reviews: conversation id -> (student id, conversation family root, timer).
@@ -649,7 +650,7 @@ class ChatService:
 
     def _conversation(self, student_id: str, conversation_id: str) -> dict | None:
         conversation = self.store.conversation(conversation_id, student_id)
-        return conversation.model_dump(mode="json", exclude={"messages"}) if conversation else None
+        return conversation.model_dump(mode="json", exclude={"messages", "context_summary"}) if conversation else None
 
     def begin(self, student_id: str, conversation_id: str, user_message_id: str, discard: list[str], *, detached: bool = False) -> Generation:
         # Called without awaiting in between the caller's is_generating() check, so registration is atomic.
@@ -736,8 +737,8 @@ class ChatService:
         generation.task.add_done_callback(lambda task: self._finish_unstarted(generation))
         return generation
 
-    def _save_checkpoint(self, generation: Generation, state: dict) -> None:
-        self.store.merge_meta(generation.assistant_message_id, {"last_checkpoint": state})
+    def _save_checkpoint(self, generation: Generation, state: dict, **meta) -> None:
+        self.store.merge_meta(generation.assistant_message_id, {"last_checkpoint": state, **meta})
 
     async def _execute_tools(self, generation, state, definitions, ctx) -> None:
         # Commit the intent before external execution, then commit each result before proceeding.
@@ -907,9 +908,9 @@ class ChatService:
             user_row = next(row for row in history if row["id"] == generation.user_message_id)
             # Queued inputs can be inserted before an earlier turn's reply. Keep those
             # replies with their own user turn, while excluding later queued inputs.
-            user_seqs = {row["id"]: row["seq"] for row in history if row["role"] == "user"}
-            history = [row for row in history if user_seqs.get(row["reply_to"], row["seq"]) <= user_row["seq"]]
-            history.sort(key=lambda row: (user_seqs.get(row["reply_to"], row["seq"]), row["seq"]))
+            sequences = turn_sequences(history)
+            history = [row for row in history if sequences[row["id"]] <= user_row["seq"]]
+            history.sort(key=lambda row: (sequences[row["id"]], row["seq"]))
             history, attached_files = prepare_attachment_history(history, self.library, student_id)
             own_words = next(row["content"] for row in history if row["id"] == generation.user_message_id)
             image_question = IMAGE_MARKER.sub("", own_words).strip() if IMAGE_MARKER.search(own_words) else None
@@ -969,18 +970,19 @@ class ChatService:
             recent_conversations = [] if event_turn or onboarding_interview or role["role"] == "thread" else (
                 self.store.recent_conversations(student_id, generation.conversation_id)
             )
-            messages = chat_messages(
-                history, memories, exercise, sources, subject, role, snapshot, thinking_depth, conv_title,
-                custom_skills=custom_skills, compressed_summary=compressed_summary,
-                compressed_up_to_seq=compressed_seq,
-                learning_plan=learning_plan, plan_user_events=plan_user_events,
-                attached_files=attached_files, system_turn=event_turn, image_question=image_question,
-                mode=None if event_turn else generation.mode,
-                quiz_attempts=quiz_attempts,
-                code_runs=code_runs,
-                onboarding_interview=onboarding_interview,
-                recent_conversations=recent_conversations,
-            )
+            def build_messages(summary: str, up_to_seq: int) -> list[dict]:
+                return chat_messages(
+                    history, memories, exercise, sources, subject, role, snapshot, thinking_depth, conv_title,
+                    custom_skills=custom_skills, compressed_summary=summary, compressed_up_to_seq=up_to_seq,
+                    learning_plan=learning_plan, plan_user_events=plan_user_events,
+                    attached_files=attached_files, system_turn=event_turn, image_question=image_question,
+                    mode=None if event_turn else generation.mode,
+                    quiz_attempts=quiz_attempts,
+                    code_runs=code_runs,
+                    onboarding_interview=onboarding_interview,
+                    recent_conversations=recent_conversations,
+                )
+
             ctx = ToolContext(
                 workspace_of(self.settings), self.store, student_id, generation.conversation_id,
                 self._agent_flag("memory_write_approval") and not onboarding_interview,
@@ -1036,6 +1038,20 @@ class ChatService:
                 if generation.mode != "research":
                     blocked |= {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in blocked]
+            definition_tokens = estimate_context_tokens(definitions)
+            budget = context_budget(model) - definition_tokens
+            messages = generation.checkpoint["messages"] if generation.checkpoint else build_messages(
+                compressed_summary, compressed_seq,
+            )
+            if not generation.checkpoint and not event_turn and estimate_context_tokens(messages) > budget:
+                folded = await self.compress_conversation(
+                    student_id, generation.conversation_id, model=self._background_model(model), history=history,
+                )
+                if folded["up_to_seq"] > compressed_seq:
+                    messages = build_messages(folded["summary"], folded["up_to_seq"])
+                    queue.put_nowait(("context_compressed", {
+                        "summary": folded["summary"], "up_to_seq": folded["up_to_seq"],
+                    }))
             state = generation.checkpoint or {
                 "version": 1, "role": role["role"], "phase": "model", "rounds": 0, "messages": messages,
                 "parts": parts, "tool_log": tool_log, "tool_messages": tool_messages,
@@ -1073,17 +1089,30 @@ class ChatService:
             empty_retries = 0
             for round_index in range(state["rounds"], MAX_TOOL_ROUNDS):
                 nudged = empty_retries > 0 and not "".join(parts).strip()
-                if nudged:
-                    # 同样的请求再发一遍多半还是空的：第二次起带上一句提醒，改变一下请求
-                    messages.append({"role": "user", "content": "（系统提示：上一次没有给出任何文字，请直接回答学生。）"})
+                # An empty retry carries a fresh hint without adding it to checkpoints or history.
+                nudge = [{"role": "user", "content": "（系统提示：上一次没有给出任何文字，请直接回答学生。）"}] if nudged else []
+                nudge_tokens = estimate_context_tokens(nudge)
+                summaries = compact_tool_results(
+                    messages, tool_messages, budget - nudge_tokens,
+                    newest_budget=context_window(model) - definition_tokens - nudge_tokens,
+                ) if tool_messages else {}
                 state.update(phase="model", rounds=round_index)
-                self._save_checkpoint(generation, state)
+                if summaries:
+                    stored = state.setdefault("tool_context_summaries", {})
+                    stored.update({str(index): summary for index, summary in summaries.items()})
+                    summary = "\n\n".join(stored[key] for key in sorted(stored, key=int))
+                    self._save_checkpoint(generation, state, tool_context_summary=summary)
+                    queue.put_nowait(("context_compressed", {"summary": summary, "message_id": assistant_id}))
+                else:
+                    self._save_checkpoint(generation, state)
                 request_id = new_id("usage")
                 self._usage(request_id, model, generation.conversation_id, assistant_id, "chat")
                 calls = None
                 round_text: list[str] = []
                 # 最后一次重试：把历史里的工具调用压成普通文字再问，绕开个别模型对工具历史的挑剔
                 sent = flatten_tool_history(messages) if nudged and empty_retries >= EMPTY_REPLY_RETRIES else messages
+                if nudged:
+                    sent = [*sent, *nudge]
                 try:
                     stream = model.stream(sent, definitions)
                 except TypeError:
@@ -1105,8 +1134,6 @@ class ChatService:
                         calls = value
                     elif kind == "finish":
                         finish = value
-                if nudged:
-                    messages.pop()
                 if not calls and not "".join(parts).strip() and empty_retries < EMPTY_REPLY_RETRIES and not event_turn:
                     # 个别模型偶尔只吐出思考、既没有正文也没有工具调用：自动再问几次，不让学生白等
                     # 唤醒回合允许完全沉默，不能因此再追问一次
@@ -1338,7 +1365,7 @@ class ChatService:
             # Long messages are included in full.
             start_seq = counted[-min(count, len(counted))]["seq"]
             turns = dialogue([row for row in history if row["seq"] >= start_seq
-                              and not is_system_event_row(row)], bounded=False)
+                              and not is_system_event_row(row)])
             message_id = next((row["id"] for row in reversed(history) if row["role"] == "assistant"), None)
         except Exception:
             logger.exception("Could not start the memory review")
@@ -1461,12 +1488,6 @@ class ChatService:
             user_turns == 1 or self.store.has_fallback_title(generation.conversation_id)
         ):
             self.store.set_auto_title(generation.conversation_id, result["topic_title"])
-        # Compress only when the verbatim part (rows after the last summary) reaches the window limits.
-        _, compressed_seq = self.store.get_context_summary(generation.conversation_id)
-        fresh = [row for row in history if int(row["seq"]) > compressed_seq]
-        fresh_chars = sum(len(row["content"] or "") for row in fresh) + len(reply or "")
-        if len(fresh) >= HISTORY_MESSAGES or fresh_chars >= HISTORY_CHARS:
-            self._compress_later(student_id, generation.conversation_id, model)
         generation.queue.put_nowait(("analysis", {
             "conversation": self._conversation(student_id, generation.conversation_id),
             "user_message": self._message(student_id, user_id),
@@ -1542,55 +1563,46 @@ class ChatService:
             generation.queue.put_nowait(("memory_write", {"items": events}))
         return prompt
 
-    def _compress_later(self, student_id: str, conversation_id: str, model: ChatModel) -> None:
-        if conversation_id in self.compressing or self.closing:
-            return
-        self.compressing.add(conversation_id)
-
-        async def run() -> None:
-            try:
-                await self.compress_conversation(student_id, conversation_id, model=self._background_model(model))
-            except Exception:
-                logger.warning("Auto context compression skipped", exc_info=True)
-            finally:
-                self.compressing.discard(conversation_id)
-
-        task = asyncio.create_task(run())
-        self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
-
     async def compress_conversation(
-        self, student_id: str, conversation_id: str, *, model: ChatModel | None = None,
+        self, student_id: str, conversation_id: str, *, model: ChatModel | None = None, history: list[Row] | None = None,
     ) -> dict:
-        conversation = self.store.conversation(conversation_id, student_id)
-        if conversation is None:
+        if self.store.conversation_student(conversation_id) != student_id:
             raise LookupError("会话不存在或已删除。")
-        history = self.store.history(conversation_id)
+        if history is None:
+            history = self.store.history(conversation_id)
         prev_summary, prev_seq = self.store.get_context_summary(conversation_id)
         learner = learner_rows(history)
-        user_seqs = [int(row["seq"]) for row in learner if row["role"] == "user" and row["status"] != "failed"]
+        sequences = turn_sequences(history)
+        user_seqs = sorted(row["seq"] for row in learner if row["role"] == "user" and row["status"] != "failed")
         # The two latest user turns and their replies always stay verbatim.
         cutoff = user_seqs[-2] - 1 if len(user_seqs) >= 3 else prev_seq
-        rows = [row for row in learner if prev_seq < int(row["seq"]) <= cutoff]
-        turns = dialogue(rows, bounded=False)
+        rows = sorted(
+            (row for row in learner if cutoff > prev_seq and sequences[row["id"]] <= cutoff
+             and row["kind"] != "exercise" and row["status"] in {"complete", "cancelled"}
+             and not summary_covers(row, sequences[row["id"]], prev_summary, prev_seq)),
+            key=lambda row: (sequences[row["id"]], row["seq"]),
+        )
+        turns = list(compression_transcript(rows))
         if not turns:
             return {"conversation_id": conversation_id, "summary": prev_summary, "compressed_turns": 0,
                     "up_to_seq": prev_seq}
         summary_text = ""
         try:
-            raw = await asyncio.wait_for(
-                self._complete_json(model if model is not None else self._background_model(None),
-                                    compress_history_messages(turns, prev_summary), conversation_id, None, "compress"),
-                20,
-            )
-            if isinstance(raw, dict) and isinstance(raw.get("summary"), str) and raw["summary"].strip():
-                summary_text = raw["summary"].strip()[:1800]
+            compressor = model if model is not None else self._background_model(None)
+            prompt = compress_history_messages(turns, prev_summary)
+            if estimate_context_tokens(prompt) <= context_budget(compressor):
+                raw = await asyncio.wait_for(self._complete_json(compressor, prompt, conversation_id, None, "compress"), 20)
+                if (isinstance(raw, dict) and all(isinstance(raw.get(key), str) for key in SUMMARY_SECTIONS)
+                        and any(raw[key].strip() for key in SUMMARY_SECTIONS)):
+                    summary_text = format_context_summary(raw)
         except Exception:
             logger.warning("LLM compression failed; using deterministic summary")
         if not summary_text:
             summary_text = deterministic_compress_fallback(turns, prev_summary)
-        self.store.save_context_summary(conversation_id, summary_text, cutoff)
-        return {"conversation_id": conversation_id, "summary": summary_text, "compressed_turns": len(turns),
+        saved = self.store.save_context_summary(conversation_id, summary_text, cutoff, expected_up_to_seq=prev_seq)
+        if not saved:
+            summary_text, cutoff = self.store.get_context_summary(conversation_id)
+        return {"conversation_id": conversation_id, "summary": summary_text, "compressed_turns": len(turns) if saved else 0,
                 "up_to_seq": cutoff}
 
     async def draft_resolution(self, student_id: str, conversation_id: str) -> dict:
@@ -1601,9 +1613,11 @@ class ChatService:
             raise ValueError("只有支线可以整理成小结。")
         subject = self.store.conversation_subject(conversation_id)
         role = self.store.role_context(conversation_id)
+        model = self._open_conversation_model(conversation_id)
         raw = await self._complete_json(
-            self._open_conversation_model(conversation_id),
-            resolution_messages(subject, role.get("anchor"), dialogue(self.store.history(conversation_id))),
+            model, resolution_messages(subject, role.get("anchor"), dialogue(
+                self.store.history(conversation_id), max_tokens=context_budget(model),
+            )),
             conversation_id, None, "resolution",
         )
         return validate_resolution(raw)

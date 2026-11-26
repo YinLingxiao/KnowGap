@@ -141,6 +141,7 @@ export interface ChatMessage {
   reasoning?: string;
   files?: GeneratedFile[];
   toolCalls: ToolCallView[];
+  toolContextSummary?: string;
   pendingApproval: ToolApproval | null;
   preferencePrompt: { id: string; text: string; content: string } | null;
   nextActions: Array<"quiz" | "schedule" | "save_note" | "weak_points">;
@@ -219,8 +220,14 @@ export interface ConversationSummary {
   updatedAt: string;
 }
 
+export interface ContextSummary {
+  summary: string;
+  upToSeq: number;
+}
+
 export interface Conversation extends ConversationSummary {
   messages: ChatMessage[];
+  contextSummary?: ContextSummary | null;
 }
 
 /** 微测作答结果；answerIndex / explanation 只在作答后由服务端给出 */
@@ -248,6 +255,8 @@ export type StreamEvent =
   | { type: "start"; conversation: ConversationSummary | null; userMessage: ChatMessage | null;
       assistantMessage: ChatMessage | null; discardedIds: string[]; replayed: boolean; modelNotice: string | null }
   | { type: "model_notice"; detail: string }
+  | ({ type: "context_compressed" } & ContextSummary)
+  | { type: "context_compressed"; messageId: string; summary: string }
   | { type: "delta"; text: string }
   | { type: "reasoning"; text: string }
   | { type: "file"; file: GeneratedFile }

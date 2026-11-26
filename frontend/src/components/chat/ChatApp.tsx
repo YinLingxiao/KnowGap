@@ -730,6 +730,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 <MessageList
                   conversationId={chat.activeId}
                   messages={thread.messages}
+                  contextSummary={thread.contextSummary}
                   problems={problemsById}
                   memoriesById={memoriesById}
                   conversationSubjectId={chat.activeConversation?.subjectId ?? null}

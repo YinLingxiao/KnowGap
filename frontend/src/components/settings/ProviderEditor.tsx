@@ -6,7 +6,8 @@ import type { ChatGPTStatus } from "@/lib/api/ai-config";
 import { getChatGPTStatus, logoutChatGPT, startChatGPT } from "@/lib/api/chatgpt";
 import { toApiError } from "@/lib/api/errors";
 import {
-  MODELS_CHANGED_EVENT, type AuthMode, type ModelCandidate, type ModelLibraryClient, type ModelTags, type ProviderPublic,
+  DEFAULT_CONTEXT_WINDOW, isContextWindow, MODELS_CHANGED_EVENT,
+  type AuthMode, type ModelCandidate, type ModelLibraryClient, type ProviderPublic,
 } from "@/lib/api/model-library";
 import {
   checkBaseUrl, checkVertexAdc, findProvider, normalizeBaseUrl, presetAuthModes, suggestModelTags, vertexAdcBaseUrl,
@@ -82,6 +83,7 @@ export function ProviderEditor({ provider, client, onClose, onChange, onCreated,
   const [manual, setManual] = useState(false);
   const [manualId, setManualId] = useState("");
   const [manualName, setManualName] = useState("");
+  const [manualWindow, setManualWindow] = useState(String(DEFAULT_CONTEXT_WINDOW));
   const [candidates, setCandidates] = useState<ModelCandidate[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [fetchQuery, setFetchQuery] = useState("");
@@ -433,8 +435,8 @@ export function ProviderEditor({ provider, client, onClose, onChange, onCreated,
               if (probeId === model.id) setProbeId("");
               await changed();
             })}
-            onTags={(model, tags: ModelTags) => void run(async () => {
-              await client.updateModel(provider.id, model.id, { tags });
+            onEdit={(model, patch) => void run(async () => {
+              await client.updateModel(provider.id, model.id, patch);
               await changed();
             })}
           />
@@ -459,11 +461,18 @@ export function ProviderEditor({ provider, client, onClose, onChange, onCreated,
                 <span className={styles.label}>{tx("显示名称")}</span>
                 <input className={styles.input} aria-label={tx("显示名称")} value={manualName} disabled={busy} placeholder={tx("留空则与模型 ID 相同")} onChange={(event) => setManualName(event.target.value)} />
               </label>
-              <Button size="sm" variant="primary" disabled={busy || !manualId.trim()} onClick={() => void run(async () => {
+              <label className={cx(styles.field, styles.grow)}>
+                <span className={styles.label}>{tx("上下文窗口（tokens）")}</span>
+                <input className={styles.input} type="number" min={1} step={1} value={manualWindow}
+                  onChange={(event) => setManualWindow(event.target.value)} disabled={busy} />
+              </label>
+              <Button size="sm" variant="primary" disabled={busy || !manualId.trim() || !isContextWindow(Number(manualWindow))} onClick={() => void run(async () => {
                 const id = manualId.trim();
-                await client.createModel(provider.id, { id, ...(manualName.trim() ? { name: manualName.trim() } : {}), tags: suggestModelTags(id) });
+                await client.createModel(provider.id, { id, ...(manualName.trim() ? { name: manualName.trim() } : {}),
+                  tags: suggestModelTags(id), contextWindow: Number(manualWindow) });
                 setManualId("");
                 setManualName("");
+                setManualWindow(String(DEFAULT_CONTEXT_WINDOW));
                 setProbeId((current) => current || id);
                 await changed();
               })}>

@@ -11,7 +11,7 @@ import { toApiError } from "@/lib/api/errors";
 import { chatApi } from "@/lib/chat/api";
 import { parseFileMarkers } from "@/lib/chat/attachments";
 import { createMaterialClient } from "@/lib/api/material-client";
-import type { ChatMessage, ExecutionStatus, LearnerMemory, MemoryWriteItem } from "@/lib/chat/types";
+import type { ChatMessage, ContextSummary, ExecutionStatus, LearnerMemory, MemoryWriteItem } from "@/lib/chat/types";
 import { clearMemoryWrites, readMemoryWrites, rememberRevokedMemoryWrite, storeMemoryWrites, withoutRevokedMemoryWrites } from "@/lib/chat/memoryWrites";
 import { isHiddenSystemMessage } from "@/lib/chat/wakeEvents";
 import { cx } from "@/lib/cx";
@@ -202,6 +202,7 @@ function pinPreview(text: string, max = 30): string {
 interface MessageListProps {
   conversationId: string;
   messages: ChatMessage[];
+  contextSummary?: ContextSummary | null;
   problems: Record<string, Problem>;
   memoriesById: Record<string, LearnerMemory>;
   /** 当前对话所属 Subject，用于标出来自其他 Subject 的记忆 */
@@ -323,13 +324,25 @@ function planMarksOf(changes: PlanChange[] | undefined) {
     .map(([key, change]) => ({ key, title: change.title, ...PLAN_MARK[change.to] }));
 }
 
+function ContextCompressedMarker({ summary }: { summary: string }) {
+  const { t } = useI18n();
+  return (
+    <details className={styles.contextCompressed}>
+      <summary>{t("messages.contextCompressed")}</summary>
+      <p>{summary}</p>
+    </details>
+  );
+}
+
 export function MessageList({
-  conversationId, messages, problems, memoriesById, conversationSubjectId, subjectNames, phase, followNonce, topSlot,
+  conversationId, messages, contextSummary, problems, memoriesById, conversationSubjectId, subjectNames, phase, followNonce, topSlot,
   onRegenerate, onStartExercise, onOpenMemories, onOpenSummary, onDecideTool, onConfirmProposal, onResumeCheckpoint,
   onSendText, onOpenWeakPoints, onOpenCitation, onOpenFile, collapseLong = true, scrollTarget, threadStates, showNav = false,
 }: MessageListProps) {
   const { t, tx } = useI18n();
   const summaryCard = useSummaryCard();
+  const compressionBoundary = contextSummary ? messages.findIndex((message) => message.seq > contextSummary.upToSeq) : -1;
+  const compressionMarker = contextSummary && <ContextCompressedMarker key="context-compressed" summary={contextSummary.summary} />;
   const [fileNavigationError, setFileNavigationError] = useState("");
   const [, refreshFileMetadata] = useState(0);
   const missingFileIds = [...new Set(messages.filter((message) => message.role === "user")
@@ -683,6 +696,7 @@ export function MessageList({
                     ))}
                   </div>
                 )}
+                {message.toolContextSummary && <ContextCompressedMarker summary={message.toolContextSummary} />}
                 {agendaCalls.map((call) => <AgendaToolCard key={call.id} call={call} />)}
                {webCalls.map((call) => <WebSearchCard key={call.id} call={call} />)}
                 {visibleTools.length > 0 && (
@@ -942,7 +956,8 @@ export function MessageList({
                 )}
               </div>
             );
-          })}
+          }).flatMap((row, index) => index === compressionBoundary ? [compressionMarker, row] : [row])}
+          {compressionBoundary < 0 && compressionMarker}
           {last?.role === "user" && phase === null && (
             <div className={cx(styles.row, styles.assistantRow)}>
               <div className={styles.failure}>

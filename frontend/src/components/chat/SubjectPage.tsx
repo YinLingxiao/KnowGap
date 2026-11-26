@@ -602,6 +602,7 @@ export function SubjectPage({
           <MessageList
             conversationId={mainId}
             messages={main.messages}
+            contextSummary={main.contextSummary}
             problems={problemsById}
             memoriesById={memoriesById}
             conversationSubjectId={subject.id}
@@ -976,6 +977,7 @@ export function SubjectPage({
                 <MessageList
                   conversationId={threadId}
                   messages={thread.messages}
+                  contextSummary={thread.contextSummary}
                   problems={problemsById}
                   memoriesById={memoriesById}
                   conversationSubjectId={subject.id}
