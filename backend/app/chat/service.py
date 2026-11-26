@@ -46,6 +46,7 @@ from app.chat.skills.problem_drill_skill import DRILL_TOOLS, SEARCH_TOOL, drill_
 from app.agent_tools.web_search import TOOL_NAME as WEB_SEARCH_TOOL
 from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
 from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
+from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
 from app.memory.store import new_id
 from app.services.materials import MaterialStore
 from app.vision.pipeline import analyze_image_for_relay
@@ -58,7 +59,6 @@ IMAGE_FAILED = ("【图片读取失败】学生发了一张图片，但识图没
                 "用文字把题目描述一遍，或在「设置 → 模型接入」里开启支持图片的视觉模型。不要假装看到了图片内容。")
 
 logger = logging.getLogger(__name__)
-_PROFILE_LABEL_RE = re.compile(r"^\s*\[(?:Identity|Preference|Context|Activity|Experience)\]\s*")
 ANALYSIS_TIMEOUT = 60
 APPROVAL_TIMEOUT_SECONDS = 600
 # Memory review runs once a conversation goes quiet (or the user moves to another one) with at least
@@ -1539,22 +1539,25 @@ class ChatService:
     def _record_profile(self, student_id: str, ops: list[dict], message_id: str, *, generation=None) -> dict | None:
         if not ops:
             return None
-        existing = [" ".join(_PROFILE_LABEL_RE.sub("", entry).split()) for entry in
-                    re.split(r"\s*§\s*", self.store.agent_notes(student_id).get("user", "")) if entry.strip()]
+        existing = [" ".join(strip_profile_prefix(entry).split())
+                    for entry in split_entries(self.store.agent_notes(student_id).get("user", ""))]
         approve = self._agent_flag("memory_write_approval")
         events = []
         prompt = None
         for op in ops:
-            content = " ".join(op["content"].split())
+            category = profile_category(op["layer"])
+            content = " ".join(strip_profile_prefix(op["content"]).split())
+            if not category or not content:
+                continue
             # Exact-match dedup is not enough: the same fact comes back reworded on every turn.
             if any(content in old or old in content for old in existing if old):
                 continue
-            if op["layer"] == "Preference":
+            if category == LEARNING_PREFERENCES:
                 if prompt is None:
                     prompt = self.store.queue_preference(student_id, message_id, content, existing)
                 continue
             self.store.apply_agent_memory(
-                student_id, "add", "user", f"[{op['layer']}] {content}", None, approve,
+                student_id, "add", "user", f"[{category}] {content}", None, approve,
                 conversation_id=generation.conversation_id if generation is not None else None,
                 message_id=message_id, events=events,
             )

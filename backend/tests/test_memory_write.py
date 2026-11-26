@@ -63,7 +63,7 @@ def test_apply_appends_event_item_and_keeps_model_wording(tmp_path):
     item = events[0]
     assert set(item) == {"id", "layer", "content"}
     assert item["layer"] == "USER"
-    assert item["content"] == "偏好先看例题再看定义"
+    assert item["content"] == "[学习偏好] 偏好先看例题再看定义"
 
     logs = write_logs(store)
     assert len(logs) == 1
@@ -157,7 +157,7 @@ def test_review_without_writes_or_online_generation_stays_silent(tmp_path):
     run_review(store, model, conversation, None)
     assert online.events == []
     logs = write_logs(store)
-    assert len(logs) == 1 and logs[0]["content"] == "离线也记日志"
+    assert len(logs) == 1 and logs[0]["content"] == "[关于我] 离线也记日志"
     assert store.revoke_agent_memory(STUDENT, logs[0]["id"]) is True
 
 
@@ -181,13 +181,13 @@ def test_delete_revokes_exact_entry_and_log_then_repeat_is_404(tmp_path):
         response = client.delete(f"/api/agent-memory/{target}")
         assert response.status_code == 204
         assert response.content == b""
-        assert store.agent_notes(STUDENT)["user"] == SEP.join(["项目代号是蓝鲸", "旧项目代号"])
+        assert store.agent_notes(STUDENT)["user"] == SEP.join(["[关于我] 项目代号是蓝鲸", "[关于我] 旧项目代号"])
         assert [log["id"] for log in write_logs(store)] == [events[0]["id"], events[2]["id"]]
 
         repeat = client.delete(f"/api/agent-memory/{target}")
         assert repeat.status_code == 404
         assert repeat.json() == {"detail": "记忆条目不存在"}
-        assert store.agent_notes(STUDENT)["user"] == SEP.join(["项目代号是蓝鲸", "旧项目代号"])
+        assert store.agent_notes(STUDENT)["user"] == SEP.join(["[关于我] 项目代号是蓝鲸", "[关于我] 旧项目代号"])
         assert len(write_logs(store)) == 2
 
 
@@ -211,7 +211,7 @@ def test_delete_fabricated_and_other_students_ids_are_the_same_404(tmp_path):
         assert other.json() == missing.json()
 
         # 越权与编造均未产生副作用；本人仍可正常撤销。
-        assert store.agent_notes("other-student")["user"] == "只属于他人"
+        assert store.agent_notes("other-student")["user"] == "[关于我] 只属于他人"
         assert store.agent_notes(STUDENT) == before_notes
         assert client.delete(f"/api/agent-memory/{note_id}").status_code == 204
         assert store.agent_notes(STUDENT)["user"] == ""

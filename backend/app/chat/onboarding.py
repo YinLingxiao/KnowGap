@@ -3,8 +3,15 @@
 import re
 import json
 
+from app.memory.curated import GOALS_AND_HABITS, LEARNING_PREFERENCES
+
 FIELDS = ("background", "explanation", "interaction")
 LABELS = {"background": "背景与目标", "explanation": "讲解偏好", "interaction": "互动偏好"}
+PROFILE_CATEGORIES_BY_FIELD = {
+    "background": GOALS_AND_HABITS,
+    "explanation": LEARNING_PREFERENCES,
+    "interaction": LEARNING_PREFERENCES,
+}
 
 
 def ensure(db):

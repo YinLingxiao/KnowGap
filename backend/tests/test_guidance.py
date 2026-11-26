@@ -62,7 +62,7 @@ def test_preference_waits_for_a_yes_and_a_no_is_not_asked_again(tmp_path):
         first = client.post("/api/conversations", json={}).json()
         send(client, first["id"], "我喜欢先看例子", "req-00000001")
         notes = client.get("/api/agent-memory").json()["user"]
-        assert "[Identity] 计算机专业" in notes and "喜欢先看例子" not in notes
+        assert "[关于我] 计算机专业" in notes and "喜欢先看例子" not in notes
         prompt = next(item["preference_prompt"] for item in client.get(f"/api/conversations/{first['id']}").json()["messages"]
                       if item.get("preference_prompt"))
         assert prompt["text"] == "看起来你喜欢先看例子，要记住吗？"
@@ -78,5 +78,5 @@ def test_preference_waits_for_a_yes_and_a_no_is_not_asked_again(tmp_path):
         kept = next(item["preference_prompt"] for item in client.get(f"/api/conversations/{third['id']}").json()["messages"]
                     if item.get("preference_prompt"))
         assert client.post(f"/api/preferences/{kept['id']}", json={"allow": True}).json()["status"] == "accepted"
-        assert "[Preference] 喜欢先看推导" in client.get("/api/agent-memory").json()["user"]
+        assert "[学习偏好] 喜欢先看推导" in client.get("/api/agent-memory").json()["user"]
         assert not any(item.get("preference_prompt") for item in client.get(f"/api/conversations/{third['id']}").json()["messages"])

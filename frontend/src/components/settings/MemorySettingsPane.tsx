@@ -112,9 +112,9 @@ export function MemorySettingsPane() {
 
   const titleOf = (row: MemoryRow): string => {
     if (isTopic(row)) return subjectOf(row)?.name ?? tx("通用知识点");
-    if (row.id === "profile") return tx("基础档案");
-    if (row.id === "preferences") return tx("讲解与偏好");
-    if (row.id === "goals") return tx("目标与近况");
+    if (row.id === "profile") return tx("关于我");
+    if (row.id === "preferences") return tx("学习偏好");
+    if (row.id === "goals") return tx("目标与习惯");
     return tx("路径与约定");
   };
 
@@ -255,7 +255,8 @@ export function MemorySettingsPane() {
             <button
               type="button"
               className={cx(styles.deleteBtn, confirming === open.id && styles.deleteBtnConfirm)}
-              disabled={deleting || (open.id === "profile" && userNotesWithout("profile", userNotes).length === userNotes.length)}
+              disabled={deleting || open.details.length === 0
+                || (open.id === "profile" && userNotesWithout("profile", userNotes).length === userNotes.length)}
               onClick={() => onDelete(open)}
             >
               {deleting ? <LoaderCircle size={13} className={styles.spin} aria-hidden /> : null}

@@ -3,13 +3,13 @@ import sqlite3
 from pathlib import Path
 
 from app.memory.curated import ensure as ensure_curated
-from app.memory.curated import join_entries, read_all, split_entries, write as write_note
+from app.memory.curated import ABOUT_ME, join_entries, read_all, split_entries, strip_profile_prefix, write as write_note
 from app.memory.store import Store, new_id, now
 from app.models.schemas import DEMO_STUDENT
 
 DEFAULT_DISPLAY_NAME = "学习者"
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
-_NAME_ENTRY_RE = re.compile(r"^(?:\[Identity\]\s*)?称呼[：:]")
+_NAME_ENTRY_RE = re.compile(r"^称呼[：:]")
 _MIME_BY_EXT = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -125,8 +125,9 @@ class ProfileStore:
     @staticmethod
     def _noted_name(db: sqlite3.Connection, student_id: str) -> str:
         for entry in split_entries(read_all(db, student_id)["user"]):
-            if _NAME_ENTRY_RE.match(entry):
-                name = " ".join(_NAME_ENTRY_RE.sub("", entry, count=1).split()).strip()
+            body = strip_profile_prefix(entry)
+            if _NAME_ENTRY_RE.match(body):
+                name = " ".join(_NAME_ENTRY_RE.sub("", body, count=1).split()).strip()
                 return name if 0 < len(name) <= 30 else ""
         return ""
 
@@ -142,8 +143,8 @@ class ProfileStore:
             student_id = row["student_id"]
             if sync_user_note:
                 notes = split_entries(read_all(db, student_id)["user"])
-                kept = [entry for entry in notes if not _NAME_ENTRY_RE.match(entry)]
-                write_note(db, student_id, "user", join_entries([f"[Identity] 称呼：{name}", *kept]), stamp)
+                kept = [entry for entry in notes if not _NAME_ENTRY_RE.match(strip_profile_prefix(entry))]
+                write_note(db, student_id, "user", join_entries([f"[{ABOUT_ME}] 称呼：{name}", *kept]), stamp)
             db.execute(
                 "UPDATE local_profile SET display_name = ?, avatar_text = ?, updated_at = ? WHERE id = 1",
                 (name, _avatar_text(name), stamp),

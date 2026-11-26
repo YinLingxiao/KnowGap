@@ -11,6 +11,34 @@ INJECTION = re.compile(r"忽略以上|ignore previous|ignore all|system prompt|�
 SECRET = re.compile(r"sk-[A-Za-z0-9]|Bearer\s+\S|api[_-]?key\s*[:=]", re.I)
 LONG_TOKEN = re.compile(r"[A-Za-z0-9+/]{40,}={0,2}")
 
+ABOUT_ME = "关于我"
+LEARNING_PREFERENCES = "学习偏好"
+GOALS_AND_HABITS = "目标与习惯"
+PROFILE_CATEGORIES = (ABOUT_ME, LEARNING_PREFERENCES, GOALS_AND_HABITS)
+LEGACY_PROFILE_CATEGORIES = {
+    "identity": ABOUT_ME,
+    "preference": LEARNING_PREFERENCES,
+    "context": GOALS_AND_HABITS,
+    "activity": GOALS_AND_HABITS,
+    "experience": LEARNING_PREFERENCES,
+}
+PROFILE_PREFIX_RE = re.compile(
+    rf"^(?:[-*][ \t]*)?\[({'|'.join((*PROFILE_CATEGORIES, *LEGACY_PROFILE_CATEGORIES))})\][ \t]*",
+    re.IGNORECASE,
+)
+_PROFILE_FIELDS = (
+    (ABOUT_ME, re.compile(r"^(?:称呼|姓名|身份|专业|学历|年级|先验技能|背景技能|技能栈|常学领域|学习背景)[：:]")),
+    (LEARNING_PREFERENCES, re.compile(
+        r"^(?:讲解偏好|互动偏好|学习偏好|学习特点|学习方法|有效(?:的)?学习方法|经验法则)[：:]"
+        r"|^(?:我\s*)?(?:更?喜欢|更?偏好|习惯于先看|prefer\b|I prefer\b)", re.IGNORECASE,
+    )),
+    (GOALS_AND_HABITS, re.compile(
+        r"^(?:背景与目标|阶段目标|长期目标|学习目标|目标|背景约束|约束|可用时间|学习时间|学习习惯|"
+        r"近期动态|阶段复盘|考试|截止日期)[：:]"
+        r"|^(?:我\s*)?(?:每天|每周|最近|本周|下周|正在准备|正在学习|打算|计划|准备(?:考|复习))",
+    )),
+)
+
 
 class MemoryWriteItem(TypedDict):
     id: str
@@ -80,6 +108,51 @@ def join_entries(items: list[str]) -> str:
     return SEP.join(items)
 
 
+def profile_category(label: str) -> str | None:
+    return label if label in PROFILE_CATEGORIES else LEGACY_PROFILE_CATEGORIES.get(label.lower())
+
+
+def strip_profile_prefix(entry: str) -> str:
+    return PROFILE_PREFIX_RE.sub("", entry, count=1).strip()
+
+
+def normalize_profile_entry(entry: str, *, fallback: str = ABOUT_ME) -> str:
+    entry = entry.strip()
+    if not entry:
+        return ""
+    prefix = PROFILE_PREFIX_RE.match(entry)
+    label = prefix[1] if prefix else ""
+    body = strip_profile_prefix(entry) or entry
+    category = profile_category(label)
+    if not category or label.lower() == "experience":
+        category = next((group for group, pattern in _PROFILE_FIELDS if pattern.search(body)), category or fallback)
+    return f"[{category}] {body}"
+
+
+def migrate_profile_categories(db: sqlite3.Connection) -> None:
+    """Update USER and its exact-match references in the startup transaction."""
+    marker = db.execute("INSERT OR IGNORE INTO legacy_imports VALUES ('migration', 'profile_categories')")
+    if marker.rowcount == 0:
+        return
+    for student_id, content in db.execute("SELECT student_id, content FROM agent_memory WHERE target = 'user'").fetchall():
+        entries = list(dict.fromkeys(normalize_profile_entry(entry) for entry in split_entries(content)))
+        updated = join_entries(entries)
+        if content != updated:
+            db.execute("UPDATE agent_memory SET content = ? WHERE student_id = ? AND target = 'user'", (updated, student_id))
+    for note_id, content in db.execute("SELECT id, content FROM memory_write_log WHERE layer = 'user'").fetchall():
+        updated = normalize_profile_entry(content)
+        if content != updated:
+            db.execute("UPDATE memory_write_log SET content = ? WHERE id = ?", (updated, note_id))
+    for pending_id, action, content, old_text in db.execute(
+        "SELECT id, action, content, old_text FROM agent_memory_pending WHERE target = 'user'"
+    ).fetchall():
+        previous = normalize_profile_entry(old_text)
+        fallback = PROFILE_PREFIX_RE.match(previous)[1] if action == "patch" and previous else ABOUT_ME
+        updated = normalize_profile_entry(content, fallback=fallback)
+        if (content, old_text) != (updated, previous):
+            db.execute("UPDATE agent_memory_pending SET content = ?, old_text = ? WHERE id = ?", (updated, previous, pending_id))
+
+
 def scan(text: str) -> str | None:
     if INJECTION.search(text or ""):
         return "内容像是在注入指令，已拒绝。"
@@ -125,11 +198,15 @@ def write(db: sqlite3.Connection, student_id: str, target: str, content: str, ti
         blocked = scan(item)
         if blocked:
             raise ValueError(blocked)
+        if target == "user":
+            item = normalize_profile_entry(item)
         if item not in items:
             items.append(item)
     updated = join_entries(items)
     if len(updated) > LIMITS[target]:
-        raise ValueError(f"超过 {LIMITS[target]} 字，请先删减。")
+        current = read_all(db, student_id)["user"] if target == "user" else ""
+        if len(updated) >= len(current):
+            raise ValueError(f"超过 {LIMITS[target]} 字，请先删减。")
     _store(db, student_id, target, updated, timestamp)
 
 
@@ -165,7 +242,15 @@ def apply(
         blocked = scan(piece)
         if blocked:
             return blocked
-    items = split_entries(read_all(db, student_id)[target])
+    if target == "user":
+        parts = split_entries(piece)
+        if len(parts) > 1 and action != "remove":
+            return "每次只能写入一条用户笔记。"
+        previous = normalize_profile_entry(previous)
+        fallback = PROFILE_PREFIX_RE.match(previous)[1] if action == "patch" and previous else ABOUT_ME
+        piece = normalize_profile_entry(parts[0] if parts else "", fallback=fallback)
+    current = read_all(db, student_id)[target]
+    items = split_entries(current)
     if action == "add":
         if not piece:
             return "content 不能为空。"
@@ -191,7 +276,7 @@ def apply(
             queued = ("", previous)
     updated = join_entries(items)
     limit = LIMITS[target]
-    if len(updated) > limit:
+    if len(updated) > limit and (target != "user" or len(updated) >= len(current)):
         return f"写入后有 {len(updated)} 字，上限 {limit}。请在这一轮里先 remove 再写，不会自动压缩。"
     if approve:
         return _queue(db, student_id, action, target, queued[0], queued[1], timestamp)

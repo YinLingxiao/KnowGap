@@ -74,7 +74,7 @@ def _assert_demo(store, student):
     assert circuit_insights["stats"]["threads_resolved"] == 0
     profile = [item for item in split_entries(store.agent_notes(student)["user"]) if PROFILE_MARK in item]
     assert len(profile) == 5
-    for prefix in ("[Identity]", "[Preference]", "[Context]", "[Activity]", "[Experience]"):
+    for prefix in ("[关于我]", "[学习偏好]", "[目标与习惯]"):
         assert any(item.startswith(prefix) for item in profile)
 
 

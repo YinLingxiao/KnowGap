@@ -26,7 +26,7 @@ def test_entries_dedupe_limit_and_scan(tmp_path):
     assert scan("sk-abc123")
     huge = "甲" * (LIMITS["user"] + 1)
     assert "上限" in store.apply_agent_memory(STUDENT, "add", "user", huge, None)
-    assert store.agent_notes(STUDENT)["user"] == "喜欢先看例子"
+    assert store.agent_notes(STUDENT)["user"] == "[学习偏好] 喜欢先看例子"
 
 
 def test_snapshot_refreshes_on_each_turn_in_the_main_conversation(tmp_path):
@@ -225,7 +225,7 @@ def test_memory_writes_wait_for_approval(tmp_path):
         notes = ChatStore(Store(isolated_settings(tmp_path).resolved_database_path()))
         assert notes.bump_note_turns(STUDENT, False, conversation) == 2
         pending = client.get("/api/agent-memory/pending").json()
-        assert len(pending) == 1 and pending[0]["content"] == "喜欢先看例子"
+        assert len(pending) == 1 and pending[0]["content"] == "[学习偏好] 喜欢先看例子"
         assert client.get("/api/agent-memory").json()["user"] == ""
         decided = client.post(f"/api/agent-memory/pending/{pending[0]['id']}", json={"allow": True}).json()
         assert "喜欢先看例子" in decided["user"]
@@ -243,7 +243,7 @@ def test_rejected_pending_note_never_changes_snapshot_and_cannot_be_replayed(tmp
     assert store.decide_pending("other-student", pending["id"], True) is None
     assert len(store.pending_notes(STUDENT)) == 1
     assert store.decide_pending(STUDENT, pending["id"], False) == "已拒绝。"
-    assert store.agent_notes(STUDENT)["user"] == "喜欢简短回答"
+    assert store.agent_notes(STUDENT)["user"] == "[学习偏好] 喜欢简短回答"
     assert store.pending_notes(STUDENT) == []
     assert store.decide_pending(STUDENT, pending["id"], True) is None
 

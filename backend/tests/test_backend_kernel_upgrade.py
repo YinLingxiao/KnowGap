@@ -239,9 +239,9 @@ def test_delegated_thread_task_probes_without_forcing_main_to_render_a_widget():
     assert "comparison_matrix" in turn["transfer_learning_hint"]
 
 
-def test_five_layer_review_keeps_existing_white_box_storage_contract():
-    for label in ("Identity", "Preference", "Context", "Activity", "Experience",
-                  "先验技能：", "常学领域：", "讲解偏好：", "互动偏好：", "阶段目标：", "背景约束：", "近期动态：", "经验法则："):
+def test_profile_review_uses_three_categories_and_keeps_memory_storage_contract():
+    for label in ("[关于我]", "[学习偏好]", "[目标与习惯]",
+                  "先验技能：", "常学领域：", "讲解偏好：", "互动偏好：", "阶段目标：", "背景约束：", "学习习惯：", "经验法则："):
         assert label in REVIEW_PROMPT
     assert "MEMORY 只记环境事实" in REVIEW_PROMPT
     assert "知识点的误区、掌握不要写" in REVIEW_PROMPT

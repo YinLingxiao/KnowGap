@@ -15,8 +15,8 @@ fs.writeFileSync(output, ts.transpileModule(fs.readFileSync(source, 'utf8'), {
 const { userRows, environmentRow, topicRows, userNotesWithout, splitEntries } = require(output);
 
 const notes = splitEntries([
-  '[Identity] 称呼：小林', '[Identity] 先验技能：C语言、高等数学',
-  '[Preference] 讲解偏好：先举例', '学习特点：看图快（推断）', '[Context] 阶段目标：下周三考数据结构',
+  '[关于我] 称呼：小林', '[关于我] 先验技能：C语言、高等数学',
+  '[学习偏好] 讲解偏好：先举例', '[学习偏好] 学习特点：看图快（推断）', '[目标与习惯] 阶段目标：下周三考数据结构',
 ].join('\n§\n'));
 
 test('user notes split into profile, preferences and goals with prefixes stripped', () => {
@@ -26,14 +26,14 @@ test('user notes split into profile, preferences and goals with prefixes strippe
     ['preferences', ['讲解偏好：先举例', '学习特点：看图快（推断）']],
     ['goals', ['阶段目标：下周三考数据结构']],
   ]);
-  assert.deepEqual(userRows([], null).map((r) => r.id), ['profile'], 'empty groups other than the profile are hidden');
+  assert.deepEqual(userRows([], null).map((r) => r.id), ['profile', 'preferences', 'goals']);
   assert.equal(environmentRow([], null), null);
   assert.deepEqual(environmentRow(['资料位置：D:\\课程'], null).details, ['资料位置：D:\\课程']);
 });
 
 test('deleting a group keeps the name and every other group', () => {
   assert.deepEqual(userNotesWithout('profile', notes), [
-    '[Identity] 称呼：小林', '[Preference] 讲解偏好：先举例', '学习特点：看图快（推断）', '[Context] 阶段目标：下周三考数据结构',
+    '[关于我] 称呼：小林', '[学习偏好] 讲解偏好：先举例', '[学习偏好] 学习特点：看图快（推断）', '[目标与习惯] 阶段目标：下周三考数据结构',
   ]);
   assert.deepEqual(userNotesWithout('preferences', notes).length, 3);
 });
