@@ -10,7 +10,7 @@ import asyncio
 import json
 from collections import OrderedDict
 
-from app.memory.store import new_id, now
+from app.memory.store import ensure_column, new_id, now
 
 MAX_QUEUED = 10
 # Finished journals kept for readers that reconnect just after the reply ended.
@@ -29,7 +29,9 @@ def ensure(db):
         client_request_id TEXT NOT NULL, content TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending', run_id TEXT,
         created_at TEXT NOT NULL,
+        allow_run_code INTEGER NOT NULL DEFAULT 0,
         UNIQUE(conversation_id, client_request_id))''')
+    ensure_column(db, "chat_outbox", "allow_run_code", "INTEGER NOT NULL DEFAULT 0")
 
 
 class EventJournal:
@@ -127,28 +129,29 @@ class StreamStore:
             row = db.execute("SELECT * FROM chat_outbox WHERE id = ?", (item_id,)).fetchone()
             return dict(row) if row else None
 
-    def enqueue(self, cid, content, request_id):
+    def enqueue(self, cid, content, request_id, *, allow_run_code=False):
         with self.store.connection() as db:
             existing = db.execute("SELECT * FROM chat_outbox WHERE conversation_id = ? AND client_request_id = ?", (cid, request_id)).fetchone()
             if not existing and db.execute("SELECT COUNT(*) FROM chat_outbox WHERE conversation_id = ? AND status = 'pending'",
                                            (cid,)).fetchone()[0] >= MAX_QUEUED:
                 raise ValueError(f"最多暂存 {MAX_QUEUED} 条待发送消息，请先撤回或等待发送。")
-            db.execute("INSERT OR IGNORE INTO chat_outbox(id, conversation_id, client_request_id, content, created_at) "
-                       "VALUES (?, ?, ?, ?, ?)", (new_id("queued"), cid, request_id, content, now()))
+            db.execute("INSERT OR IGNORE INTO chat_outbox(id, conversation_id, client_request_id, content, created_at, allow_run_code) "
+                       "VALUES (?, ?, ?, ?, ?, ?)", (new_id("queued"), cid, request_id, content, now(), int(allow_run_code)))
             row = db.execute("SELECT * FROM chat_outbox WHERE conversation_id = ? AND client_request_id = ?",
                              (cid, request_id)).fetchone()
             if row["content"] != content:
                 raise ValueError("相同发送编号对应的内容已变化，请重新发送。")
             return dict(row)
 
-    def change(self, cid, item_id, content=None):
+    def change(self, cid, item_id, content=None, *, allow_run_code=False):
         with self.store.connection() as db:
             if content is None:
                 cursor = db.execute("UPDATE chat_outbox SET status = 'cancelled' "
                                     "WHERE id = ? AND conversation_id = ? AND status = 'pending'", (item_id, cid))
             else:
-                cursor = db.execute("UPDATE chat_outbox SET content = ? "
-                                    "WHERE id = ? AND conversation_id = ? AND status = 'pending'", (content, item_id, cid))
+                cursor = db.execute("UPDATE chat_outbox SET content = ?, allow_run_code = ? "
+                                    "WHERE id = ? AND conversation_id = ? AND status = 'pending'",
+                                    (content, int(allow_run_code), item_id, cid))
             return cursor.rowcount > 0
 
     def dispatched(self, item_id, run_id):

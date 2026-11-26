@@ -84,6 +84,7 @@ class CompileResult(BaseModel):
     stderr: str
     diagnostics: list[Diagnostic]
     duration_ms: int
+    timed_out: bool = False
 
 
 CaseStatus = Literal["passed", "failed", "ok", "runtime_error", "timeout", "output_limit", "skipped"]

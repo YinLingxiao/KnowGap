@@ -538,6 +538,7 @@ def _compile(toolchain: Toolchain, workdir: Path) -> tuple[CompileResult, list[s
         diagnostics.append(Diagnostic(line=None, severity="error", message=message[:300]))
     compile_result = CompileResult(
         ok=ok, stdout=stdout, stderr=stderr, diagnostics=diagnostics, duration_ms=result.duration_ms,
+        timed_out=result.timed_out,
     )
     return compile_result, (run_command if ok else None)
 

@@ -12,7 +12,7 @@ from app.memory.store import new_id, now
 
 def dispatch(store: ChatStore, student: str, main_id: str, source_id: str,
              title: str, task: str, thread_id: str | None, *, task_key: str | None = None,
-             skill: str | None = None) -> tuple[str, str]:
+             skill: str | None = None, allow_run_code: bool = False) -> tuple[str, str]:
     # Creation and delivery are atomic. Replaying a coordinator turn cannot deliver twice.
     # A hidden system event is not a learner message: a new Thread leaves its anchor empty
     # and the copied turn uses the task text instead of the event.
@@ -59,6 +59,8 @@ def dispatch(store: ChatStore, student: str, main_id: str, source_id: str,
         else:
             db.execute("UPDATE conversations SET thread_status = 'open', resolved_at = NULL WHERE id = ?", (thread_id,))
         meta = {"delegated_task": task, "source_message_id": source_id, "source_conversation_id": main_id}
+        if allow_run_code:
+            meta["allow_run_code"] = True
         if skill:
             meta["delegated_skill"] = skill
         message_id = store._insert(

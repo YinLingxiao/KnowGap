@@ -40,7 +40,7 @@ import base from "../LearningWidget.module.css";
 import { askInComposer, sendNow, useWidgetScope } from "./widgetEvents";
 import styles from "./CodePlaygroundWidget.module.css";
 import {
-  LANGUAGE_LABELS, buildDiagnosisPrompt, buildRunReport, countTodos, detectIndentUnit, parseCodePlaygroundSpec,
+  LANGUAGE_LABELS, RUN_STATUS_LABELS, buildDiagnosisPrompt, buildRunReport, countTodos, detectIndentUnit, parseCodePlaygroundSpec,
   type PlaygroundLanguage, type PlaygroundSpec,
 } from "./codePlaygroundModel";
 
@@ -181,16 +181,6 @@ function languageExtension(language: PlaygroundLanguage): Extension {
 
 // ------------------------------------------------------------------- 展示文案
 
-const STATUS_TITLE: Record<SandboxStatus, string> = {
-  blocked: "被安全黑名单拦截",
-  compile_error: "编译失败",
-  timeout: "运行超时",
-  runtime_error: "运行出错",
-  failed: "输出和预期不一致",
-  passed: "全部通过",
-  ok: "运行完成",
-};
-
 const CASE_LABEL: Record<SandboxCaseStatus, string> = {
   passed: "通过", failed: "输出不一致", ok: "已运行", runtime_error: "运行出错",
   timeout: "超时", output_limit: "输出过多", skipped: "未运行",
@@ -276,7 +266,7 @@ function ResultPanel({
   const { tx } = useI18n();
   const compiled = language === "c" || language === "cpp";
   const warnings = result.compile?.ok ? result.compile.diagnostics.filter((item) => item.severity === "warning") : [];
-  const title = result.status === "compile_error" && !compiled ? tx("语法错误") : tx(STATUS_TITLE[result.status]);
+  const title = result.status === "compile_error" && !compiled ? tx("语法错误") : tx(RUN_STATUS_LABELS[result.status]);
   const tone = result.ok ? styles.bannerGood : result.status === "blocked" ? styles.bannerWarn : styles.bannerBad;
   const Icon = result.ok ? CircleCheck : result.status === "blocked" ? ShieldAlert : CircleAlert;
   return (
@@ -533,7 +523,7 @@ function PlaygroundPanel({ spec, onAsk }: { spec: PlaygroundSpec; onAsk?: (promp
   // 脚手架里本来就没有 TODO 时不显示进度徽章，否则会对一段没有挖空的代码说「已全部补全」。
   const hasTodos = countTodos(spec.starterCode) > 0;
   const failed = last !== null && !last.result.ok;
-  const restoredStatus = restored && restored.status in STATUS_TITLE ? tx(STATUS_TITLE[restored.status as SandboxStatus]) : "";
+  const restoredStatus = restored && restored.status in RUN_STATUS_LABELS ? tx(RUN_STATUS_LABELS[restored.status as SandboxStatus]) : "";
 
   return (
     <section className={base.widgetCard} aria-label={spec.title}>

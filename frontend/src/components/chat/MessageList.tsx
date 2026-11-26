@@ -32,6 +32,7 @@ import { VisionMarkedText } from "./widgets/ImageMarker";
 import type { PlanChange } from "@/lib/chat/plan";
 import { AGENDA_TOOLS, AgendaToolCard } from "./AgendaToolCard";
 import { WEB_SEARCH_TOOL, WebSearchCard, parseWebSearch } from "./WebSearchCard";
+import { CHEATSHEET_TOOL, RUN_CODE_TOOL, CheatSheetToolCard, CodeRunToolCard, parseCheatSheetResult, parseCodeRun } from "./ToolResultCards";
 import { hasVisionMarker } from "./widgets/visionData";
 import { MessageNav } from "./MessageNav";
 import { navTurns } from "@/lib/chat/messageNav";
@@ -50,6 +51,8 @@ const TOOL_LABELS: Record<string, string> = {
   write: "写入工作区文件",
   edit: "修改工作区文件",
   bash: "执行终端命令",
+  [RUN_CODE_TOOL]: "运行代码",
+  [CHEATSHEET_TOOL]: "生成一页纸",
   session_search: "检索历史会话",
   web_search: "联网搜索",
   memory: "更新长期笔记",
@@ -664,9 +667,19 @@ export function MessageList({
             const planMarks = planMarksOf(message.planChanges);
             // 联网搜索有自己的结果卡片；输出解析不了的那几次留在下面的通用清单里
                const webCalls = message.toolCalls.filter((call) => call.name === WEB_SEARCH_TOOL && (!call.output || parseWebSearch(call.output)));
+            const resultCards = new Map<string, ReactNode>();
+            for (const call of message.toolCalls) {
+              if (call.name === RUN_CODE_TOOL) {
+                const result = parseCodeRun(call.output);
+                if (result) resultCards.set(call.id, <CodeRunToolCard key={call.id} result={result} />);
+              } else if (call.name === CHEATSHEET_TOOL) {
+                const sheet = parseCheatSheetResult(call.output, conversationSubjectId);
+                if (sheet) resultCards.set(call.id, <CheatSheetToolCard key={call.id} sheet={sheet} />);
+              }
+            }
                const visibleTools = message.toolCalls.filter((call) => ![
               "dispatch_thread", "propose_threads", "report_progress", "exercise_reference", "plan_steps", "update_plan",
-            ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !webCalls.includes(call));
+            ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !webCalls.includes(call) && !resultCards.has(call.id));
             const runningTool = streaming ? visibleTools.find((call) => !call.output) : undefined;
             const agendaCalls = message.toolCalls.filter((call) => AGENDA_TOOLS.has(call.name) && call.name !== "agenda_list");
             const used = message.usedMemoryIds.filter((id) => memoriesById[id]);
@@ -699,6 +712,7 @@ export function MessageList({
                 {message.toolContextSummary && <ContextCompressedMarker summary={message.toolContextSummary} />}
                 {agendaCalls.map((call) => <AgendaToolCard key={call.id} call={call} />)}
                {webCalls.map((call) => <WebSearchCard key={call.id} call={call} />)}
+                {Array.from(resultCards.values())}
                 {visibleTools.length > 0 && (
                   <div className={cx(styles.toolChecklist, styles.traceBox)}>
                     <div className={styles.traceHead}>

@@ -6,9 +6,11 @@ from pathlib import Path
 
 from app.agent_tools import agenda as agenda_tools
 from app.agent_tools import bash as bash_tool
+from app.agent_tools import cheatsheet_tool
 from app.agent_tools import documents as document_tools
 from app.agent_tools import files
 from app.agent_tools import material_search
+from app.agent_tools import run_code
 from app.chat import history as conversation_history
 from app.chat.skills import system_skills
 from app.agent_tools import problem_search
@@ -217,6 +219,8 @@ DEFINITIONS = [
     },
     problem_search.DEFINITION,
     material_search.DEFINITION,
+    run_code.DEFINITION,
+    cheatsheet_tool.DEFINITION,
     system_skills.definition(),
     problem_drill_skill.VERIFY_DEFINITION,
     web_search.DEFINITION,
@@ -402,6 +406,10 @@ async def run(name: str, arguments: dict, ctx) -> str:
             text = await asyncio.to_thread(system_skills.run, arguments, ctx)
         elif name == material_search.TOOL_NAME:
             return await asyncio.to_thread(material_search.run, arguments, ctx)
+        elif name == run_code.TOOL_NAME:
+            return await run_code.run(arguments)
+        elif name == cheatsheet_tool.TOOL_NAME:
+            return await cheatsheet_tool.run(arguments, ctx)
         elif name == problem_drill_skill.VERIFY_TOOL:
             text = await problem_drill_skill.run_verify(arguments, ctx)
         elif name == web_search.TOOL_NAME:

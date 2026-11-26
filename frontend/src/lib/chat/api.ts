@@ -463,13 +463,14 @@ export const chatApi = {
       method: "POST", body: JSON.stringify({ allow }),
     });
   },
-  async agentSettings(): Promise<{ workspace: string; autoApprove: boolean; memoryWriteApproval: boolean; reasoningEffort: "off" | "low" | "medium" | "high" }> {
+  async agentSettings(): Promise<{ workspace: string; autoApprove: boolean; memoryWriteApproval: boolean; runCodeApproval: boolean; reasoningEffort: "off" | "low" | "medium" | "high" }> {
     const data = await request<Wire>(root, "/api/agent/settings", { cache: "no-store" });
     const effort = data.reasoning_effort;
     return {
       workspace: data.workspace ?? "",
       autoApprove: Boolean(data.auto_approve),
       memoryWriteApproval: Boolean(data.memory_write_approval),
+      runCodeApproval: Boolean(data.run_code_approval),
       reasoningEffort: effort === "off" || effort === "low" || effort === "medium" || effort === "high" ? effort : "medium",
     };
   },
@@ -492,6 +493,12 @@ export const chatApi = {
     await request<Wire>(root, "/api/agent/settings", {
       method: "PUT", body: JSON.stringify({ reasoning_effort: effort }),
     });
+  },
+  async saveRunCodeApproval(enabled: boolean): Promise<boolean> {
+    const data = await request<Wire>(root, "/api/agent/settings", {
+      method: "PUT", body: JSON.stringify({ run_code_approval: enabled }),
+    });
+    return Boolean(data.run_code_approval);
   },
   async onboardingStatus(): Promise<{ onboarded: boolean; conversationId: string | null; hasUserProfile: boolean; status: string; stage: string | null; ready: boolean; version: number; draft: Record<string, { value: string; quote: string; declined: boolean }> }> {
     const data = await request<Wire>(root, "/api/onboarding", { cache: "no-store" });

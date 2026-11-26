@@ -23,6 +23,8 @@ from app.agent_tools import (
     DEFINITIONS, NEEDS_APPROVAL, parse_arguments, preflight_blacklist, run as run_tool, workspace_of,
 )
 from app.agent_tools.guard import ToolError
+from app.agent_tools.cheatsheet_tool import TOOL_NAME as CHEATSHEET_TOOL
+from app.agent_tools.run_code import TOOL_NAME as RUN_CODE_TOOL
 from app.agents.llm import ChatCompletionsChat, ChatModel, ProviderError
 from app.chat.agent import (
     SUMMARY_SECTIONS, active_exercise, analysis_messages, chat_messages, compact_tool_results,
@@ -49,6 +51,7 @@ from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
 from app.memory.store import new_id
 from app.services.materials import MaterialStore
+from app.services.prompt import get_prompt_manager, prompt_text
 from app.vision.pipeline import analyze_image_for_relay
 from app.vision.schemas import VisionAnalyzeRequest
 from app.vision.settings import ServiceModels
@@ -68,6 +71,7 @@ REVIEW_MAX_TURNS = 10
 REVIEW_IDLE_SECONDS = 300
 REVIEW_STARTUP_DELAY = 60
 THREAD_CONCURRENCY = 2
+LEARNING_TOOL_PROMPTS = get_prompt_manager().load_prompts("chat", "learning_tools")
 
 
 MAX_REASONING_CHARS = 20_000
@@ -151,6 +155,7 @@ class Generation:
         self.silent = False
         self.preempted = False
         self.mode: str | None = None
+        self.allow_run_code = False
 
 
 class ToolContext:
@@ -184,7 +189,7 @@ class ChatService:
         # FileStore，由 main.py 挂上；没有时不提供文件生成工具
         self.files = None
         self.active: dict[str, Generation] = {}
-        self.approvals: dict[str, asyncio.Future] = {}
+        self.approvals: dict[str, tuple[str, asyncio.Future]] = {}
         self.reviews: set[asyncio.Task] = set()
         self.tasks: set[asyncio.Task] = set()
         # One pending quiet-period timer per main conversation; replaced on every re-schedule.
@@ -246,9 +251,12 @@ class ChatService:
     def is_generating(self, conversation_id: str) -> bool:
         return conversation_id in self.active
 
-    def resolve_approval(self, approval_id: str, allow: bool) -> bool:
-        future = self.approvals.get(approval_id)
-        if future is None or future.done():
+    def resolve_approval(self, approval_id: str, allow: bool, *, allow_run_code: bool = True) -> bool:
+        pending = self.approvals.get(approval_id)
+        if pending is None:
+            return False
+        name, future = pending
+        if future.done() or (name == RUN_CODE_TOOL and not allow_run_code):
             return False
         future.set_result(allow)
         return True
@@ -342,11 +350,11 @@ class ChatService:
 
     async def _await_approval(self, generation: Generation, name: str, arguments: str) -> bool:
         # A working directory is not a shell sandbox. Commands always require consent.
-        if name != "bash" and self._auto_approve():
+        if name not in {"bash", RUN_CODE_TOOL} and self._auto_approve():
             return True
         approval_id = new_id("approval")
         future: asyncio.Future = asyncio.get_running_loop().create_future()
-        self.approvals[approval_id] = future
+        self.approvals[approval_id] = (name, future)
         approval = {"id": approval_id, "name": name, "arguments": arguments}
         self.store.merge_meta(generation.assistant_message_id, {"pending_approval": approval})
         generation.queue.put_nowait(("tool_approval", {"id": approval_id, "name": name, "arguments": arguments}))
@@ -369,7 +377,8 @@ class ChatService:
                 return  # Stay queued until a slot opens
         user_id = next_delivery(self.store, thread_id)
         if user_id:
-            self.begin(student_id, thread_id, user_id, [], detached=True)
+            allow_run_code = self.store.message_meta(user_id).get("allow_run_code") is True
+            self.begin(student_id, thread_id, user_id, [], detached=True, allow_run_code=allow_run_code)
 
     def _thread_parent_id(self, student_id: str, conversation_id: str) -> str | None:
         # Bind the scheduler to its space before deletion can remove the worker's row.
@@ -422,7 +431,7 @@ class ChatService:
         body = DispatchThread(**arguments)
         thread_id, message_id = dispatch(
             self.store, student_id, generation.conversation_id, generation.user_message_id,
-            body.title, body.task, body.thread_id, skill=body.skill,
+            body.title, body.task, body.thread_id, skill=body.skill, allow_run_code=generation.allow_run_code,
         )
         self._start_delivery(student_id, thread_id)
         generation.queue.put_nowait(("thread_dispatched", {"thread_id": thread_id}))
@@ -443,7 +452,8 @@ class ChatService:
         self.store.merge_meta(generation.assistant_message_id, {"thread_proposals": proposals})
         return "已展示建议卡片，尚未创建或执行支线；等待用户选择。"
 
-    def confirm_proposal(self, student_id: str, conversation_id: str, message_id: str, proposal_id: str) -> str:
+    def confirm_proposal(self, student_id: str, conversation_id: str, message_id: str, proposal_id: str, *,
+                         allow_run_code: bool = True) -> str:
         # Never trust client-supplied titles/tasks or the *latest* user input. Older cards stay
         # tied to their original source. dispatch's durable task_key also makes crash retries safe.
         message = self.store.message(message_id, student_id)
@@ -463,7 +473,7 @@ class ChatService:
             return proposal["thread_id"]
         thread_id, _ = dispatch(
             self.store, student_id, conversation_id, message.reply_to, proposal["title"], proposal["task"], None,
-            task_key=f"{PROPOSAL_TASK_PREFIX}{proposal_id}",
+            task_key=f"{PROPOSAL_TASK_PREFIX}{proposal_id}", allow_run_code=allow_run_code,
         )
         proposal["thread_id"] = thread_id
         self.store.merge_meta(message_id, {"thread_proposals": proposals})
@@ -652,10 +662,12 @@ class ChatService:
         conversation = self.store.conversation(conversation_id, student_id)
         return conversation.model_dump(mode="json", exclude={"messages", "context_summary"}) if conversation else None
 
-    def begin(self, student_id: str, conversation_id: str, user_message_id: str, discard: list[str], *, detached: bool = False) -> Generation:
+    def begin(self, student_id: str, conversation_id: str, user_message_id: str, discard: list[str], *,
+              detached: bool = False, allow_run_code: bool = True) -> Generation:
         # Called without awaiting in between the caller's is_generating() check, so registration is atomic.
         assistant_id = self.store.start_reply(conversation_id, user_message_id, discard)
         generation = Generation(conversation_id, user_message_id, assistant_id)
+        generation.allow_run_code = allow_run_code
         generation.mode = self.store.message_meta(user_message_id).get("mode")
         generation.queue = self.streams.journal(conversation_id, generation.assistant_message_id)
         if not self.streams.listing(conversation_id)["items"]:
@@ -694,7 +706,7 @@ class ChatService:
         if is_system_event(self.store.message_meta(generation.user_message_id)):
             self._settle_wake(generation)
 
-    def resume(self, student_id: str, conversation_id: str, message_id: str) -> Generation:
+    def resume(self, student_id: str, conversation_id: str, message_id: str, *, allow_run_code: bool = True) -> Generation:
         message = self.store.message(message_id, student_id)
         if message is None or message.conversation_id != conversation_id:
             raise LookupError("断点不存在或不属于当前对话。")
@@ -720,6 +732,7 @@ class ChatService:
         self.store.finish_reply(message_id, content="".join(checkpoint["parts"]), status="streaming",
                                 meta={"pending_approval": None})
         generation = Generation(conversation_id, message.reply_to, message_id)
+        generation.allow_run_code = allow_run_code
         generation.queue = self.streams.journal(conversation_id, generation.assistant_message_id)
         generation.student_id = student_id
         generation.parent_id = self._thread_parent_id(student_id, conversation_id)
@@ -758,6 +771,8 @@ class ChatService:
                 blocked = preflight_blacklist(name, raw_args)
                 if not blocked:
                     allowed = await self._await_approval(generation, name, raw_args)
+            elif name == RUN_CODE_TOOL and supported and self._agent_flag("run_code_approval"):
+                allowed = await self._await_approval(generation, name, raw_args)
             output, ok = "用户拒绝了这次操作。", False
             if blocked:
                 output = blocked
@@ -771,6 +786,8 @@ class ChatService:
                     self._save_checkpoint(generation, state)
                     output = await run_tool(name, arguments, ctx)
                     ok = (output.startswith(("已更新", "已存在")) if name == "memory" else True)
+                    if name == RUN_CODE_TOOL:
+                        ok = json.loads(output)["ok"]
                 except (ToolError, json.JSONDecodeError, ValueError) as exc:
                     output = str(exc) or "工具参数无效。"
             record = {"id": call["id"], "name": name, "arguments": raw_args, "output": output, "ok": ok}
@@ -814,7 +831,7 @@ class ChatService:
             self.streams.dispatched(item["id"], replies[-1]["id"])
             self.streams.pause(conversation_id)
             return
-        generation = self.begin(student_id, conversation_id, user_id, [])
+        generation = self.begin(student_id, conversation_id, user_id, [], allow_run_code=bool(item["allow_run_code"]))
         self.streams.dispatched(item["id"], generation.assistant_message_id)
 
     async def replay(self, student_id: str, conversation_id: str, user_id: str, assistant_id: str) -> AsyncIterator[str]:
@@ -996,6 +1013,7 @@ class ChatService:
             ctx.on_memory_write = lambda items: queue.put_nowait(("memory_write", {"items": items}))
             # search_good_problems 用当前对话的模型抽题、用讲义库做本地检索
             ctx.model = model
+            ctx.cheatsheet_service = self
             ctx.library = self.library
             ctx.sources = sources  # search_materials 追加的片段续编号，引用过滤时一并保存
             ctx.files = self.files
@@ -1020,11 +1038,16 @@ class ChatService:
                 definitions = [tool for tool in DEFINITIONS if (
                     tool["function"]["name"] in {"dispatch_thread", "propose_threads", "session_search", "memory", "update_plan",
                                                  "agenda_list", "agenda_add", "agenda_update", "search_materials",
-                                                 "create_document", "edit_document", "read_document", "load_skill"}
+                                                 "create_document", "edit_document", "read_document", "load_skill",
+                                                 RUN_CODE_TOOL, CHEATSHEET_TOOL}
                     if role["role"] == "main" else tool["function"]["name"] not in {
                         "dispatch_thread", "propose_threads", "stay_silent"}
                     and (role["role"] == "thread" or tool["function"]["name"] != "report_progress")
                 )]
+            if not generation.allow_run_code:
+                definitions = [tool for tool in definitions if tool["function"]["name"] != RUN_CODE_TOOL]
+            if subject_id is None or role["role"] == "chat":
+                definitions = [tool for tool in definitions if tool["function"]["name"] != CHEATSHEET_TOOL]
             if exercise is None:
                 definitions = [tool for tool in definitions if tool["function"]["name"] != "exercise_reference"]
             if self.files is None:
@@ -1038,17 +1061,25 @@ class ChatService:
                 if generation.mode != "research":
                     blocked |= {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in blocked]
+            def with_tool_prompts(built: list[dict]) -> list[dict]:
+                for tool in definitions:
+                    name = tool["function"]["name"]
+                    if name in LEARNING_TOOL_PROMPTS:
+                        built[0]["content"] += "\n\n" + prompt_text(LEARNING_TOOL_PROMPTS, name)
+                return built
+
             definition_tokens = estimate_context_tokens(definitions)
             budget = context_budget(model) - definition_tokens
-            messages = generation.checkpoint["messages"] if generation.checkpoint else build_messages(
+            # A checkpoint already carries the tool prompts appended when it was first built.
+            messages = generation.checkpoint["messages"] if generation.checkpoint else with_tool_prompts(build_messages(
                 compressed_summary, compressed_seq,
-            )
+            ))
             if not generation.checkpoint and not event_turn and estimate_context_tokens(messages) > budget:
                 folded = await self.compress_conversation(
                     student_id, generation.conversation_id, model=self._background_model(model), history=history,
                 )
                 if folded["up_to_seq"] > compressed_seq:
-                    messages = build_messages(folded["summary"], folded["up_to_seq"])
+                    messages = with_tool_prompts(build_messages(folded["summary"], folded["up_to_seq"]))
                     queue.put_nowait(("context_compressed", {
                         "summary": folded["summary"], "up_to_seq": folded["up_to_seq"],
                     }))

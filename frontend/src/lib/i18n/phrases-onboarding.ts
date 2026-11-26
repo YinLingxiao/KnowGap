@@ -96,6 +96,7 @@ export const onboardingPhrases: Record<string, string> = {
   "打开空间里的知识图谱": "Open the knowledge graph in a space",
   "误区和已掌握的概念会画在这里。": "Misconceptions and mastered concepts are mapped here.",
   "考前一页纸": "Pre-exam one-pager",
+  "生成一页纸": "Generate a one-pager",
   "在空间顶栏打开": "Open from the space header",
   "把易错点和结论收成一页。": "Keeps tricky points and conclusions on one page.",
   "规划": "Plan",
