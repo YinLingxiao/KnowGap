@@ -1455,8 +1455,11 @@ class ChatService:
         if prompt:
             assistant_meta["preference_prompt"] = prompt
         self.store.merge_meta(generation.assistant_message_id, assistant_meta)
-        # Topic naming: once, on the first turn. Manual renames and exercise titles stay untouched.
-        if result.get("topic_title") and user_turns == 1 and exercise is None:
+        # Topic naming: once on the first turn, or later while the title is still a fallback/marker.
+        # Manual renames and exercise titles stay untouched.
+        if result.get("topic_title") and exercise is None and (
+            user_turns == 1 or self.store.has_fallback_title(generation.conversation_id)
+        ):
             self.store.set_auto_title(generation.conversation_id, result["topic_title"])
         # Compress only when the verbatim part (rows after the last summary) reaches the window limits.
         _, compressed_seq = self.store.get_context_summary(generation.conversation_id)
