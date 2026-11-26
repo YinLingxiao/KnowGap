@@ -22,12 +22,13 @@ import { SPACE_PAGES_EVENT, spacePagesKey } from "@/lib/spacePages";
 import { cx } from "@/lib/cx";
 import type { Problem } from "@/lib/types";
 import { Button } from "../ui/Button";
+import { MaterialPreviewPanel } from "../MaterialPreviewPanel";
 import { CHEATSHEET_OPENED_EVENT, GUIDES_RESET_EVENT, OPEN_SPACE_PANEL_EVENT, coachSeenKey } from "../onboarding/coach";
 import { CheatSheet } from "./CheatSheet";
 import { ConceptGraph, type AttackTarget } from "./ConceptGraph";
 import { SpaceTasks } from "../agenda/SpaceTasks";
 import { Composer } from "./Composer";
-import { Markdown } from "./Markdown";
+import { Markdown, type CitationOpenRequest } from "./Markdown";
 import { MemoryItem } from "./MemoryDrawer";
 import { Library } from "./Library";
 import { MessageList } from "./MessageList";
@@ -152,6 +153,9 @@ export function SubjectPage({
   const [customAnchor, setCustomAnchor] = useState("");
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
   const [fogReady, setFogReady] = useState(false);
+  const [citationPreview, setCitationPreview] = useState<{
+    context: string; conversationId: string; request: CitationOpenRequest;
+  } | null>(null);
 
   const showPanel = (next: Panel) => {
     setPanel(next);
@@ -456,6 +460,31 @@ export function SubjectPage({
   );
   const failureFor = (id: string | null) => chat.sendFailure?.conversationId === id ? chat.sendFailure : null;
   const panelVisible = (!narrow && !panelCollapsed) || overlay;
+  // 主线和支线不使用 chat.activeId；切换空间、对话或收起支线时不能复用旧引用。
+  const citationContext = JSON.stringify([subject.id, mainId, threadId, panelVisible]);
+  useEffect(() => { setCitationPreview(null); }, [citationContext]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCitationPreview(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  const openCitationPreview = (conversationId: string, request: CitationOpenRequest) => {
+    setCitationPreview({ context: citationContext, conversationId, request });
+  };
+  // effect 清理前的第一帧也不显示上一上下文的预览。
+  const activeCitationPreview = citationPreview?.context === citationContext ? citationPreview : null;
+  const citationPanel = activeCitationPreview && (
+    <div className={styles.citationPreview}>
+      <MaterialPreviewPanel
+        citation={activeCitationPreview.request}
+        initialPage={activeCitationPreview.request.page}
+        quote={activeCitationPreview.request.excerpt}
+        onClose={() => setCitationPreview(null)}
+      />
+    </div>
+  );
   const isOverviewOn = panelVisible && panel.mode === "info" && panel.section === "about";
   const libraryOpen = panel.mode === "pages" || (panel.mode === "info" && panel.section === "files");
   // 只有选中的标签显示名字，其余只留图标（名字放在悬停提示和无障碍标签里）
@@ -693,12 +722,14 @@ export function SubjectPage({
             }}
             onDecideTool={(approvalId, allow) => void chat.decideTool(approvalId, allow)}
             onSendText={(text) => chat.sendTo(mainId, text)}
+            onOpenCitation={(request) => openCitationPreview(mainId, request)}
             onOpenWeakPoints={() => showPanel({ mode: "graph" })}
             scrollTarget={scrollTarget}
           />
         ) : (
           <div className={styles.center}><p>{t("space.loadingMainShort")}</p></div>
         )}
+        {activeCitationPreview?.conversationId === mainId && citationPanel}
         {mainId && (
           <div className={styles.dock}>
             {activeMergeNotice && (
@@ -968,9 +999,11 @@ export function SubjectPage({
                   onOpenMemories={() => showPanel({ mode: "info", section: "memory" })}
                   onDecideTool={(approvalId, allow) => void chat.decideTool(approvalId, allow)}
                   onSendText={(text) => chat.sendTo(threadId, text)}
+                  onOpenCitation={(request) => openCitationPreview(threadId, request)}
                   onOpenWeakPoints={() => showPanel({ mode: "graph" })}
                 />
               )}
+              {activeCitationPreview?.conversationId === threadId && citationPanel}
               <div className={styles.dock}>
                 {failureFor(threadId) && <p className={styles.error}>{failureFor(threadId)?.error.message}</p>}
                 <Composer

@@ -480,6 +480,24 @@
   padding: 0 16px 12px;
 }
 
+/* 引用在所属对话内上下分区，保留回答和输入框，不另挤出一列支线。 */
+.citationPreview {
+  display: flex;
+  flex: 0 1 42%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--border-strong);
+}
+
+/* 覆盖引用组件的窄屏浮层规则；其主动全屏预览仍使用原有布局。 */
+.citationPreview > aside:not([aria-modal="true"]) {
+  position: static;
+  width: 100%;
+  min-width: 0;
+  border-left: 0;
+}
+
 /* ---------- 右侧 Peek Inspector 面板 ---------- */
 .panel {
   display: flex;
