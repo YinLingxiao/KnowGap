@@ -20,7 +20,7 @@ export interface ModelTags {
 }
 
 export const EMPTY_TAGS: ModelTags = { reasoning: "none", vision: false, tools: false, label: null };
-export const DEFAULT_CONTEXT_WINDOW = 32_768;
+export const DEFAULT_CONTEXT_WINDOW = 262_144;
 
 export function isContextWindow(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;

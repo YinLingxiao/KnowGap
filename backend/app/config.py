@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
-DEFAULT_CONTEXT_WINDOW = 32_768
+DEFAULT_CONTEXT_WINDOW = 262_144
 
 
 class Settings(BaseSettings):
