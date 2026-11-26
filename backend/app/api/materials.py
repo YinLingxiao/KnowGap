@@ -1,18 +1,22 @@
-"""Course material endpoints for the existing fixed local-demo identity."""
+"""Course material endpoints for the current local student."""
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
-from starlette.concurrency import run_in_threadpool
+from pydantic import BaseModel
 
 from app.auth.deps import current_student
-from app.models.schemas import DEMO_STUDENT, SourceReference
+from app.models.schemas import SourceReference
 from app.services.materials import MAX_UPLOAD_BYTES, Material, MaterialStore, UploadCancelled, UploadGuard
 
 
 DISCONNECT_POLL_SECONDS = 0.5
+
+
+class MoveMaterial(BaseModel):
+    subject_id: str | None
 
 
 async def unless_disconnected(library: MaterialStore, guard: UploadGuard, job: Awaitable[Material],
@@ -35,19 +39,14 @@ async def unless_disconnected(library: MaterialStore, guard: UploadGuard, job: A
     raise HTTPException(499, '上传已取消。')
 
 
-def material_router(library: MaterialStore, subject_exists: Callable[[str], bool] = lambda _: False) -> APIRouter:
+def material_router(library: MaterialStore, subject_exists: Callable[[str, str], bool]) -> APIRouter:
     router = APIRouter(prefix='/api/materials', tags=['课程资料'])
 
     def owner(request: Request, student_id: str | None) -> str:
-        if request.headers.get("authorization"):
-            return current_student()
-        if student_id not in (None, DEMO_STUDENT):
+        student = current_student()
+        if not request.headers.get("authorization") and student_id not in (None, student):
             raise HTTPException(422, 'student_id 无效。')
-        return DEMO_STUDENT
-
-    def check_subject(subject_id: str | None) -> None:
-        if subject_id is not None and not subject_exists(subject_id):
-            raise HTTPException(404, 'Subject 不存在或已删除。')
+        return student
 
     @router.get('', response_model=list[Material])
     def list_materials(request: Request, student_id: str | None = None, subject_id: str | None = None, unassigned: bool = False):
@@ -56,12 +55,13 @@ def material_router(library: MaterialStore, subject_exists: Callable[[str], bool
     @router.post('', response_model=Material, status_code=201)
     async def upload_material(request: Request, file: Annotated[UploadFile, File()], student_id: str | None = None,
                               subject_id: str | None = None):
-        check_subject(subject_id)
         try:
+            student = owner(request, student_id)
+            if subject_id is not None and not subject_exists(subject_id, student):
+                raise HTTPException(404, 'Subject 不存在或已删除。')
             data = await file.read(MAX_UPLOAD_BYTES + 1)
             if len(data) > MAX_UPLOAD_BYTES:
                 raise HTTPException(413, '单份资料不能超过 100 MB。')
-            student = owner(request, student_id)
             guard = UploadGuard(student_id=student)
             return await unless_disconnected(
                 library, guard, library.add_with_ocr(student, file.filename or '', data, subject_id, guard),
@@ -91,6 +91,13 @@ def material_router(library: MaterialStore, subject_exists: Callable[[str], bool
         if not query:
             raise HTTPException(422, '搜索内容不能为空。')
         return library.search(owner(request, student_id), query, limit)
+
+    @router.patch('/{document_id}', response_model=Material)
+    def move_material(document_id: str, body: MoveMaterial):
+        material = library.move(document_id, current_student(), body.subject_id)
+        if material is None:
+            raise HTTPException(404, '资料不存在或已删除。')
+        return material
 
     @router.delete('/{document_id}', status_code=204)
     def delete_material(document_id: str, request: Request, student_id: str | None = None):

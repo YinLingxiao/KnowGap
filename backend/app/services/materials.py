@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import sqlite3
 import threading
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -12,7 +13,7 @@ from pypdf import PdfReader
 
 from app.agents.llm import ProviderError
 from app.memory.store import Store, ensure_column, new_id, now
-from app.models.schemas import Material as BaseMaterial, SourceReference
+from app.models.schemas import DEMO_STUDENT, Material as BaseMaterial, SourceReference
 from app.services.office_readers import (
     Reading, read_doc, read_docx, read_ppt, read_pptx, read_xls, read_xlsx,
 )
@@ -232,6 +233,21 @@ class MaterialStore:
             # 原始文件字节数：预览面板用它判断要不要降级，历史记录没有这列时统一按 0（会直接尝试渲染，不影响正确性）
             ensure_column(db, 'course_materials', 'size_bytes', 'INTEGER NOT NULL DEFAULT 0')
 
+    def migrate_legacy_owner(self, student_id: str) -> None:
+        """Reassign uploads from the old fixed API identity to the local profile."""
+        if student_id == DEMO_STUDENT:
+            return
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('''
+                UPDATE stored_files SET student_id = ?
+                WHERE student_id = ? AND origin = 'upload'
+                  AND id IN (SELECT id FROM course_materials WHERE student_id = ?)
+            ''', (student_id, DEMO_STUDENT, DEMO_STUDENT))
+            # Chunks and FTS entries follow the unchanged material and chunk IDs.
+            db.execute('UPDATE course_materials SET student_id = ? WHERE student_id = ?',
+                       (student_id, DEMO_STUDENT))
+
     async def add_with_ocr(self, student_id: str, filename: str, data: bytes, subject_id: str | None = None,
                            guard: UploadGuard | None = None) -> Material:
         """上传入口用这个：扫描版 PDF 先尝试让识图模型转写，其余和 add 一样。"""
@@ -242,7 +258,8 @@ class MaterialStore:
         if self.slide_ocr is not None and extension in ('.ppt', '.pptx', '.docx'):
             return await self._add_slides(student_id, filename, data, subject_id, guard)
         try:
-            return await run_in_threadpool(self.add, student_id, filename, data, subject_id, None, guard)
+            return await run_in_threadpool(self.add, student_id, filename, data, subject_id, None, guard,
+                                           validate_subject=True)
         except ScannedPdfError:
             if self.ocr is None:
                 raise
@@ -250,7 +267,8 @@ class MaterialStore:
                 reading = await self.ocr(data)
             except ProviderError as exc:
                 raise HTTPException(422 if exc.status_code == 503 else 502, exc.detail) from None
-            return await run_in_threadpool(self.add, student_id, filename, data, subject_id, ('pdf', reading), guard)
+            return await run_in_threadpool(self.add, student_id, filename, data, subject_id, ('pdf', reading), guard,
+                                           validate_subject=True)
 
     async def _add_slides(self, student_id: str, filename: str, data: bytes, subject_id: str | None,
                           guard: UploadGuard | None = None) -> Material:
@@ -264,10 +282,19 @@ class MaterialStore:
             pass
         if not any(text.strip() for _, text in reading.pages):
             raise HTTPException(422, '没有提取到文字，请选择包含文字的资料。')
-        return await run_in_threadpool(self.add, student_id, filename, data, subject_id, (kind, reading), guard)
+        return await run_in_threadpool(self.add, student_id, filename, data, subject_id, (kind, reading), guard,
+                                       validate_subject=True)
+
+    @staticmethod
+    def _check_subject(db: sqlite3.Connection, student_id: str, subject_id: str | None) -> None:
+        if subject_id is not None and not db.execute(
+            'SELECT 1 FROM subjects WHERE id = ? AND student_id = ?', (subject_id, student_id),
+        ).fetchone():
+            raise HTTPException(404, 'Subject 不存在或已删除。')
 
     def add(self, student_id: str, filename: str, data: bytes, subject_id: str | None = None,
-            preread: tuple[str, Reading] | None = None, guard: UploadGuard | None = None) -> Material:
+            preread: tuple[str, Reading] | None = None, guard: UploadGuard | None = None,
+            *, validate_subject: bool = False) -> Material:
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, '单份资料不能超过 100 MB。')
         title = PurePosixPath(filename.replace('\\', '/')).name
@@ -285,6 +312,8 @@ class MaterialStore:
             db.execute('BEGIN IMMEDIATE')
             if guard is not None and guard.cancelled.is_set():
                 raise UploadCancelled()
+            if validate_subject:
+                self._check_subject(db, student_id, subject_id)
             count = db.execute('SELECT COUNT(*) FROM course_materials WHERE student_id = ?', (student_id,)).fetchone()[0]
             if count >= MAX_DOCUMENTS:
                 raise HTTPException(409, f'最多保存 {MAX_DOCUMENTS} 份资料，请删除不需要的资料后再上传。')
@@ -403,15 +432,39 @@ class MaterialStore:
             ''', (student_id, int(unassigned), subject_id, subject_id)).fetchall()
             return [Material(**dict(row)) for row in rows]
 
+    def move(self, document_id: str, student_id: str, subject_id: str | None) -> Material | None:
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT * FROM course_materials WHERE id = ? AND student_id = ?',
+                             (document_id, student_id)).fetchone()
+            if row is None:
+                return None
+            self._check_subject(db, student_id, subject_id)
+            db.execute('UPDATE course_materials SET subject_id = ? WHERE id = ?', (subject_id, document_id))
+            return Material(**(dict(row) | {'subject_id': subject_id}))
+
+    def _delete_records(self, db: sqlite3.Connection, student_id: str, document_ids: list[str]) -> None:
+        if not document_ids:
+            return
+        placeholders = ','.join('?' for _ in document_ids)
+        db.execute('DELETE FROM course_index WHERE chunk_id IN (SELECT id FROM course_chunks '
+                   f'WHERE document_id IN ({placeholders}))', document_ids)
+        # Foreign keys cascade the document deletion to the extracted chunks.
+        db.execute(f'DELETE FROM course_materials WHERE id IN ({placeholders})', document_ids)
+        if self.originals is not None:
+            self.originals.delete_originals(db, student_id, document_ids)
+
+    def delete_for_subject(self, db: sqlite3.Connection, subject_id: str, student_id: str) -> None:
+        rows = db.execute('SELECT id FROM course_materials WHERE subject_id = ? AND student_id = ?',
+                          (subject_id, student_id)).fetchall()
+        self._delete_records(db, student_id, [row['id'] for row in rows])
+
     def delete(self, document_id: str, student_id: str) -> bool:
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if not db.execute('SELECT id FROM course_materials WHERE id = ? AND student_id = ?', (document_id, student_id)).fetchone():
                 return False
-            db.execute('DELETE FROM course_index WHERE chunk_id IN (SELECT id FROM course_chunks WHERE document_id = ?)', (document_id,))
-            db.execute('DELETE FROM course_materials WHERE id = ?', (document_id,))
-        if self.originals is not None:
-            self.originals.delete(document_id, student_id)
+            self._delete_records(db, student_id, [document_id])
         return True
 
     def search_scoped(self, student_id: str, query: str, limit: int, subject_id: str | None) -> list[SourceReference]:

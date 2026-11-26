@@ -231,15 +231,17 @@
   font-size: var(--text-xs);
 }
 
-/* 悬停时才出现的行内操作，盖在「类型」列上 */
+/* 悬停或键盘聚焦时出现的行内操作，盖在「类型」列上 */
 .actions {
   position: absolute;
   top: 50%;
   right: 4px;
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
   padding-left: 16px;
+  opacity: 0;
+  pointer-events: none;
   transform: translateY(-50%);
   background: linear-gradient(90deg, transparent, var(--bg-hover) 16px);
 }
@@ -248,7 +250,15 @@
 .row:focus-within .actions,
 .card:hover .actions,
 .card:focus-within .actions {
-  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .actions button {

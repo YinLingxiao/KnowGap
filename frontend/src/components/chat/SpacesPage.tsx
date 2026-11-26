@@ -6,11 +6,12 @@ import {
   Plus, Search, X,
 } from "lucide-react";
 import { levelLabel, studiedLabel } from "@/lib/chat/space";
-import type { Subject } from "@/lib/chat/types";
+import type { SpaceMaterialDisposition, Subject } from "@/lib/chat/types";
 import { useI18n } from "@/components/LanguageProvider";
 import { localeOf, type MessageKey } from "@/lib/i18n";
 import { cx } from "@/lib/cx";
 import { SpaceIcon } from "./SpaceIcon";
+import { SpaceDeleteConfirmation } from "./SpaceDeleteConfirmation";
 import styles from "./SpacesPage.module.css";
 
 type SortKey = "studied" | "created" | "name";
@@ -28,7 +29,7 @@ interface SpacesPageProps {
   onOpen: (id: string) => void;
   onCreate: () => void;
   onEdit: (id: string) => void;
-  onDelete: (id: string) => Promise<boolean>;
+  onDelete: (id: string, materials?: SpaceMaterialDisposition) => Promise<boolean>;
 }
 
 export function SpacesPage(props: SpacesPageProps) {
@@ -256,23 +257,12 @@ export function SpacesPage(props: SpacesPageProps) {
                   </div>
                 )}
                 {confirmId === subject.id && (
-                  <div className={cx(styles.menu, styles.confirm)}>
-                    <span>{t("spaces.deleteWarning")}</span>
-                    <div className={styles.confirmBtns}>
-                      <button onClick={() => { setConfirmId(null); setMenuId(null); }}>{t("common.cancel")}</button>
-                      <button
-                        className={styles.danger}
-                        onClick={async () => {
-                          if (await props.onDelete(subject.id)) {
-                            setConfirmId(null);
-                            setMenuId(null);
-                          }
-                        }}
-                      >
-                        {t("common.delete")}
-                      </button>
-                    </div>
-                  </div>
+                  <SpaceDeleteConfirmation materialCount={subject.materialCount}
+                    className={cx(styles.menu, styles.confirm)} buttonsClassName={styles.confirmBtns}
+                    dangerClassName={styles.danger} warning={t("spaces.deleteWarning")}
+                    onCancel={() => { setConfirmId(null); setMenuId(null); }}
+                    onDelete={(materials) => props.onDelete(subject.id, materials)}
+                  />
                 )}
               </article>
             ))}

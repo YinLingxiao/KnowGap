@@ -8,7 +8,7 @@ import { parseFileMarkers } from "@/lib/chat/attachments";
 import { PLAN_EVENT, type PlanEventDetail } from "@/lib/chat/plan";
 import type { ChatMode } from "@/lib/chat/modes";
 import type {
-  ChatMessage, Conversation, ConversationSummary, LearnerMemory, LearnerMemoryStatus, SpaceInput, StreamEvent, Subject,
+  ChatMessage, Conversation, ConversationSummary, LearnerMemory, LearnerMemoryStatus, SpaceInput, SpaceMaterialDisposition, StreamEvent, Subject,
 } from "@/lib/chat/types";
 import { MEMORY_CHANGED_EVENT } from "@/components/chat/widgets/memoryContext";
 import { MODELS_CHANGED_EVENT } from "@/lib/api/model-library";
@@ -733,9 +733,9 @@ export function useChat(notify: Notify, userId: string) {
     }
   }, [lang, notify, t]);
 
-  const deleteSubject = useCallback(async (id: string) => {
+  const deleteSubject = useCallback(async (id: string, materials?: SpaceMaterialDisposition) => {
     try {
-      await chatApi.deleteSubject(id);
+      await chatApi.deleteSubject(id, materials);
       setSubjects((items) => items.filter((item) => item.id !== id));
       setConversations((items) => items.map((item) => (item.subjectId === id ? { ...item, subjectId: null } : item)));
       setMemories((items) => items.map((item) => (item.subjectId === id ? { ...item, subjectId: null } : item)));

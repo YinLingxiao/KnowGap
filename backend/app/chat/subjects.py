@@ -1,5 +1,7 @@
 """Subjects: Project-like folders that own conversations, instructions, course files and memories."""
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
@@ -10,6 +12,7 @@ from app.chat.insights import subject_insights
 from app.chat.schemas import Conversation, ConversationSummary, CreateSubject, CreateThread, Subject, UpdateSubject
 from app.chat.store import ChatStore
 from app.auth.deps import current_student
+from app.services.materials import MaterialStore
 
 
 class CheatSheetRequest(BaseModel):
@@ -22,7 +25,7 @@ class ConceptGraphRequest(BaseModel):
     force: bool = False
 
 
-def subject_router(store: ChatStore, service=None) -> APIRouter:
+def subject_router(store: ChatStore, service=None, *, library: MaterialStore) -> APIRouter:
     router = APIRouter(prefix="/api/subjects", tags=["Subject"])
     @router.get("", response_model=list[Subject])
     def list_subjects():
@@ -103,8 +106,9 @@ def subject_router(store: ChatStore, service=None) -> APIRouter:
         return conversation
 
     @router.delete("/{subject_id}", status_code=204)
-    def delete_subject(subject_id: str):
-        if not store.delete_subject(subject_id, current_student()):
+    def delete_subject(subject_id: str, materials: Literal["general", "delete"] = "general"):
+        cleanup = library.delete_for_subject if materials == "delete" else None
+        if not store.delete_subject(subject_id, current_student(), delete_materials=cleanup):
             raise HTTPException(404, "Subject 不存在或已删除。")
         return Response(status_code=204)
 

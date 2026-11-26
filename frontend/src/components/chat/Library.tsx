@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
-  AlertCircle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileSpreadsheet, FileText, FileType, Folder, LayoutGrid, List,
+  AlertCircle, ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, FileSpreadsheet, FileText, FileType, Folder, LayoutGrid, List,
   Loader2, MessageSquareText, NotebookPen, Plus, Presentation, RotateCw, Trash2, Upload, X,
 } from "lucide-react";
 import { uploadQueue, useUploads } from "@/hooks/useUploads";
@@ -10,11 +10,13 @@ import { createMaterialClient } from "@/lib/api/material-client";
 import { toApiError } from "@/lib/api/errors";
 import { chatApi } from "@/lib/chat/api";
 import { DOCUMENT_EXTENSIONS } from "@/lib/chat/attachments";
+import type { Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
 import { localeOf, type Language } from "@/lib/i18n";
 import { sizeText, splitName } from "@/lib/materials/uploads";
 import type { CourseMaterial } from "@/lib/types";
 import { useI18n } from "@/components/LanguageProvider";
+import { MaterialMoveDialog } from "@/components/MaterialMoveDialog";
 import { askInComposer } from "./widgets/widgetEvents";
 import styles from "./Library.module.css";
 
@@ -70,6 +72,7 @@ interface WorkspaceTree {
 
 interface LibraryProps {
   subjectId: string;
+  subjects: Subject[];
   /** 空间笔记的字数；0 表示还没有内容 */
   notesChars: number;
   onOpenNotes: () => void;
@@ -91,8 +94,8 @@ const kindOfEntry = (
  * 空间资料库：上传的讲义、空间笔记和本地工作区放在同一张文件列表里，
  * 可以按类型筛选、按列排序，在列表和卡片之间切换，也可以直接把文件拖进来。
  */
-export function Library({ subjectId, notesChars, onOpenNotes, onChange }: LibraryProps) {
-  const { tx, lang } = useI18n();
+export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange }: LibraryProps) {
+  const { t, tx, lang } = useI18n();
   const client = useMemo(() => createMaterialClient(), []);
   const input = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<CourseMaterial[]>([]);
@@ -106,6 +109,7 @@ export function Library({ subjectId, notesChars, onOpenNotes, onChange }: Librar
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [movingItem, setMovingItem] = useState<CourseMaterial | null>(null);
   const jobs = useUploads(subjectId);
   const active = jobs.filter((job) => job.state !== "failed").length;
 
@@ -196,6 +200,10 @@ export function Library({ subjectId, notesChars, onOpenNotes, onChange }: Librar
         onClick={() => askAbout(tx("请基于课程资料「{title}」帮我梳理重点：", { title: item.title }))}
       >
         <MessageSquareText size={13} aria-hidden />
+      </button>
+      <button type="button" aria-label={t("materials.moveTitle", { title: item.title })} title={t("materials.move")}
+        onClick={() => { setConfirming(null); setMovingItem(item); }}>
+        <ArrowRight size={13} aria-hidden />
       </button>
       {confirming === item.id ? (
         <button type="button" className={styles.danger} onClick={() => void remove(item.id)}>{tx("确认删除")}</button>
@@ -394,6 +402,18 @@ export function Library({ subjectId, notesChars, onOpenNotes, onChange }: Librar
         <span>{active > 0 ? tx("正在上传并解析 {count} 个文件…", { count: active }) : tx("{count} 个文件", { count: total })}</span>
         {dragging && <span>{tx("松开即可上传")}</span>}
       </footer>
+      {movingItem && (
+        <MaterialMoveDialog
+          material={movingItem}
+          subjects={subjects}
+          onClose={() => setMovingItem((current) => current?.id === movingItem.id ? null : current)}
+          onMove={async (targetId) => {
+            await client.move(movingItem.id, targetId);
+            await refresh();
+            onChange();
+          }}
+        />
+      )}
     </div>
   );
 }

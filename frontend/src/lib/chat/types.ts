@@ -8,6 +8,7 @@ export type LearnerMemoryStatus = "suspected" | "needs_review" | "improving" | "
 export type Level = "beginner" | "some" | "fluent" | "exam";
 export type ConversationKind = "chat" | "main" | "thread";
 export type ThreadStatus = "open" | "resolved";
+export type SpaceMaterialDisposition = "general" | "delete";
 
 export interface ExerciseAttempt {
   problemId: string;
