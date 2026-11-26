@@ -357,13 +357,46 @@ function PdfView({ bytes, initialPage, fullscreen, material }: {
 const DOCX_IFRAME_HTML = `<!doctype html>
 <html><head><meta charset="utf-8" /><style>
   /* opaque origin 无法继承父页面 CSS 变量；此固定字体栈需与 --font-read 对应栈人工保持一致。 */
-  body { margin: 0; padding: 12px; font-family: "Source Serif 4 Variable", "Source Serif 4", "Noto Serif SC Variable", "Songti SC", "STSong", Georgia, serif; }
-  .docx-wrapper { background: transparent !important; }
+  html { overflow-x: hidden; scrollbar-gutter: stable; }
+  body { margin: 0; padding: 12px; overflow-x: hidden; font-family: "Source Serif 4 Variable", "Source Serif 4", "Noto Serif SC Variable", "Songti SC", "STSong", Georgia, serif; }
+  .docx-wrapper { background: transparent !important; padding-left: 0 !important; padding-right: 0 !important; width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; }
 </style></head>
 <body>
   <div id="styles"></div>
   <div id="container"></div>
   <script>
+    function docxPreviewScale(availableWidth, pageWidth) {
+      if (!isFinite(availableWidth) || !isFinite(pageWidth) || availableWidth <= 0 || pageWidth <= 0) return 1;
+      return Math.min(1, availableWidth / pageWidth);
+    }
+    function fitDocxPages() {
+      var sections = document.querySelectorAll("section.docx");
+      if (!sections.length) return;
+      var pageWidth = 0;
+      var i;
+      for (i = 0; i < sections.length; i++) {
+        var section = sections[i];
+        var stored = section.getAttribute("data-page-width");
+        if (!stored) {
+          var measured = section.offsetWidth;
+          if (!(measured > 0)) return;
+          stored = String(measured);
+          section.setAttribute("data-page-width", stored);
+        }
+        var parsed = parseFloat(stored);
+        if (parsed > pageWidth) pageWidth = parsed;
+      }
+      var available = document.documentElement.clientWidth;
+      var bodyStyle = getComputedStyle(document.body);
+      available -= (parseFloat(bodyStyle.paddingLeft) || 0) + (parseFloat(bodyStyle.paddingRight) || 0);
+      var wrapper = document.querySelector(".docx-wrapper");
+      if (wrapper) {
+        var wrapperStyle = getComputedStyle(wrapper);
+        available -= (parseFloat(wrapperStyle.paddingLeft) || 0) + (parseFloat(wrapperStyle.paddingRight) || 0);
+      }
+      var scale = docxPreviewScale(available, pageWidth);
+      for (i = 0; i < sections.length; i++) sections[i].style.zoom = String(scale);
+    }
     function locateCitation(initialPage, quote) {
       var container = document.getElementById("container");
       var sections = Array.from(container.querySelectorAll("section.docx"));
@@ -382,6 +415,8 @@ const DOCX_IFRAME_HTML = `<!doctype html>
       target = target || sections[Math.min(Math.max(initialPage - 1, 0), sections.length - 1)];
       if (target && target.scrollIntoView) target.scrollIntoView({ block: "start" });
     }
+    window.addEventListener("resize", fitDocxPages);
+    if (typeof ResizeObserver === "function") new ResizeObserver(fitDocxPages).observe(document.documentElement);
     window.addEventListener("message", async function (event) {
       if (event.source !== window.parent) return;
       if (event.data && event.data.docxLocate) {
@@ -396,6 +431,7 @@ const DOCX_IFRAME_HTML = `<!doctype html>
           document.getElementById("styles"),
           { inWrapper: true, ignoreWidth: false, className: "docx" },
         );
+        fitDocxPages();
         locateCitation(event.data.initialPage, event.data.quote || "");
         window.parent.postMessage({ docxPreview: "ready" }, "*");
       } catch (error) {
