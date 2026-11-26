@@ -4,6 +4,7 @@
 """
 
 import re
+import sqlite3
 from pathlib import Path
 
 from app.memory.store import Store, new_id, now
@@ -48,11 +49,17 @@ class FileStore:
                 data: bytes, origin: str, source_id: str | None) -> dict:
         if len(data) > MAX_FILE_BYTES:
             raise ValueError("文件超过 100 MB。")
-        self.directory.mkdir(parents=True, exist_ok=True)
-        self._path(file_id).write_bytes(data)
         record = {"id": file_id, "name": name, "kind": kind, "size": len(data), "origin": origin,
                   "source_id": source_id, "conversation_id": conversation_id, "created_at": now()}
         with self.store.connection() as db:
+            if origin == "upload":
+                # Serialize original writes with material deletion, including cancelled uploads.
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM course_materials WHERE id = ? AND student_id = ?",
+                                  (file_id, student_id)).fetchone():
+                    return record
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self._path(file_id).write_bytes(data)
             db.execute(
                 "INSERT OR REPLACE INTO stored_files(id, student_id, conversation_id, name, kind, size, origin, source_id, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -85,6 +92,13 @@ class FileStore:
         with self.store.connection() as db:
             db.execute("DELETE FROM stored_files WHERE id = ? AND student_id = ?", (file_id, student_id))
         self._path(file_id).unlink(missing_ok=True)
+
+    def delete_originals(self, db: sqlite3.Connection, student_id: str, material_ids: list[str]) -> None:
+        """Delete originals of owner-checked materials within the caller's write transaction."""
+        db.executemany("DELETE FROM stored_files WHERE id = ? AND student_id = ? AND origin = 'upload'",
+                       [(material_id, student_id) for material_id in material_ids])
+        for material_id in material_ids:
+            self._path(material_id).unlink(missing_ok=True)
 
     def _trim(self, student_id: str) -> None:
         with self.store.connection() as db:

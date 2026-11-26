@@ -621,6 +621,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             enabled
             unassigned
             subjects={chat.subjects}
+            onChange={() => void chat.loadSubjects()}
             sidebarOpen={sidebarOpen}
             onOpenSidebar={() => setSidebarOpen(true)}
             onBack={() => setView({ type: "chat" })}
@@ -667,8 +668,8 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               userId={user.id}
               onOpenSidebar={() => setSidebarOpen(true)}
               onEdit={() => setSpaceDialog({ editId: pageSubject.id, select: false })}
-              onDelete={async () => {
-                const ok = await chat.deleteSubject(pageSubject.id);
+              onDelete={async (materials) => {
+                const ok = await chat.deleteSubject(pageSubject.id, materials);
                 if (ok) setView({ type: "spaces" });
                 return ok;
               }}

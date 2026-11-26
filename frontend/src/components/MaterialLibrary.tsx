@@ -6,6 +6,7 @@ import {
   List, ListFilter, MoreHorizontal, PanelLeftOpen, Plus, Presentation, Search, Sheet, Trash2, Upload, X,
 } from "lucide-react";
 import { MaterialPreviewPanel } from "./MaterialPreviewPanel";
+import { MaterialMoveDialog } from "./MaterialMoveDialog";
 import { useI18n } from "@/components/LanguageProvider";
 import { createMaterialClient } from "@/lib/api/material-client";
 import { toApiError } from "@/lib/api/errors";
@@ -108,6 +109,7 @@ function FileKindIcon({ kind, size = "sm" }: { kind: MaterialKind; size?: "sm" |
 export function MaterialLibrary({
   enabled,
   onBack,
+  onChange,
   unassigned = false,
   subjects = [],
   sidebarOpen = true,
@@ -115,6 +117,7 @@ export function MaterialLibrary({
 }: {
   enabled: boolean;
   onBack?: () => void;
+  onChange?: () => void;
   unassigned?: boolean;
   subjects?: Subject[];
   sidebarOpen?: boolean;
@@ -135,11 +138,12 @@ export function MaterialLibrary({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [operation, setOperation] = useState<"upload" | "search" | "delete" | null>(null);
+  const [operation, setOperation] = useState<"upload" | "search" | "delete" | "move" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<CourseMaterial | null>(null);
+  const [movingDoc, setMovingDoc] = useState<CourseMaterial | null>(null);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
@@ -221,6 +225,7 @@ export function MaterialLibrary({
       // 后端按内容识别类型；类型缺失或不被认识时用后缀兜底，保证卡片、筛选和预览一致。
       const material: CourseMaterial = created.kind === kind ? created : { ...created, kind };
       setDocuments((current) => [material, ...current.filter((item) => item.id !== material.id)]);
+      onChange?.();
       // 自动归档：切到新资料按后缀归档的类型；如果当前在别的空间/归属里，也切到它的归属，
       // 保证上传后立刻能看到这份资料。
       setKindFilter(kind);
@@ -282,6 +287,7 @@ export function MaterialLibrary({
     try {
       await client.remove(document.id);
       setDocuments((current) => current.filter((item) => item.id !== document.id));
+      onChange?.();
       setResults((current) => current.filter((source) => source.documentId !== document.id));
       setPreviewDoc((current) => (current?.id === document.id ? null : current));
       setNotice(tx("已删除 {name}。", { name: document.title }));
@@ -294,6 +300,32 @@ export function MaterialLibrary({
       setOperation(null);
     }
   }
+
+  async function moveDocument(document: CourseMaterial, subjectId: string | null) {
+    pending.current = true;
+    setOperation("move");
+    setError(null);
+    setNotice(null);
+    try {
+      const moved = await client.move(document.id, subjectId);
+      setDocuments((current) => current.map((item) => item.id === moved.id ? moved : item));
+      setPreviewDoc((current) => current?.id === moved.id ? moved : current);
+      onChange?.();
+    } finally {
+      pending.current = false;
+      setOperation(null);
+    }
+  }
+
+  const moveAction = (doc: CourseMaterial) => (doc.subjectId !== null || subjects.length > 0) && (
+    <button type="button" role="menuitem" disabled={Boolean(operation)} onClick={() => {
+      setMenuDocId(null);
+      setConfirmId(null);
+      setMovingDoc(doc);
+    }}>
+      {t("materials.move")}
+    </button>
+  );
 
   const triggerUpload = (subjectId?: string) => {
     setUploadTargetSubjectId(subjectId);
@@ -741,6 +773,7 @@ export function MaterialLibrary({
                       >
                         {t("materials.searchSnippets")}
                       </button>
+                      {moveAction(doc)}
                       {confirmId === doc.id ? (
                         <button
                           type="button"
@@ -823,6 +856,7 @@ export function MaterialLibrary({
                         >
                           {t("materials.searchSnippets")}
                         </button>
+                        {moveAction(doc)}
                         {confirmId === doc.id ? (
                           <button
                             type="button"
@@ -854,6 +888,12 @@ export function MaterialLibrary({
         )}
       </div>
       <MaterialPreviewPanel material={previewDoc} onClose={() => setPreviewDoc(null)} />
+      {movingDoc && (
+        <MaterialMoveDialog material={movingDoc} subjects={subjects}
+          onClose={() => setMovingDoc((current) => current?.id === movingDoc.id ? null : current)}
+          onMove={(targetId) => moveDocument(movingDoc, targetId)}
+        />
+      )}
       </div>
     </section>
   );

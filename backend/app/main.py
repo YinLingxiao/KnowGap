@@ -23,7 +23,7 @@ from app.services.search_settings import SearchSettings
 from app.services.materials import MaterialStore
 from app.api.materials import material_router
 from app.api.validation import validation_detail
-from app.auth.deps import current_student, reset_student, set_student
+from app.auth.deps import reset_student, set_student
 from app.services.file_store import FileStore
 from app.profile.router import profile_router
 from app.profile.store import ProfileStore
@@ -76,6 +76,7 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
         file_store.initialize()
         chat_store.initialize()
         profile_store.ensure()
+        library.migrate_legacy_owner(profile_store.student_id())
         await run_in_threadpool(shared_ssl_context)
         chat_service.recover()
         try:
@@ -106,7 +107,7 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
         from app.services.slide_images import add_picture_text
         return await add_picture_text(kind, data, reading, service_models)
     library.slide_ocr = read_slide_pictures
-    app.include_router(material_router(library, lambda subject_id: chat_store.subject(subject_id, current_student()) is not None))
+    app.include_router(material_router(library, lambda subject_id, student_id: chat_store.subject(subject_id, student_id) is not None))
     app.include_router(chat_router(chat_store, chat_service, get_display_name=lambda: profile_store.get()["display_name"],
                                    sandbox_origins=settings.cors_origins))
     from app.chat.attachments import attachment_router; app.include_router(attachment_router(chat_store, library))
@@ -115,7 +116,7 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
     from app.chat.quizzes import quiz_router; app.include_router(quiz_router(chat_store))
     from app.chat.playgrounds import playground_router; app.include_router(playground_router(chat_store))
     app.include_router(agenda_router(chat_store, chat))
-    app.include_router(subject_router(chat_store, chat_service))
+    app.include_router(subject_router(chat_store, chat_service, library=library))
     app.include_router(profile_router(profile_store, chat_store))
     app.include_router(sandbox_router(allowed_origins=settings.cors_origins))
     app.include_router(vision_router(vision_store, service_models, cors_origins=settings.cors_origins))

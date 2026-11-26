@@ -1,0 +1,17 @@
+.choices {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices legend {
+  margin-bottom: 4px;
+}
+
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

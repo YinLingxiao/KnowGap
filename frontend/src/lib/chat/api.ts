@@ -7,7 +7,7 @@ import { mapPlan, mapPlanChanges } from "./plan";
 import type { ChatMode } from "./modes";
 import type {
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, LearnerMemory, LearnerMemoryStatus, MemoryChange,
-  MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
+  MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage, SpaceMaterialDisposition,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -358,8 +358,9 @@ export const chatApi = {
   async reopenThread(id: string): Promise<Conversation> {
     return mapConversation(await request(root, `${path(id)}/reopen`, { method: "POST" }));
   },
-  async deleteSubject(id: string): Promise<void> {
-    await request(root, `/api/subjects/${encodeURIComponent(id)}`, { method: "DELETE" });
+  async deleteSubject(id: string, materials?: SpaceMaterialDisposition): Promise<void> {
+    const query = materials ? `?materials=${materials}` : "";
+    await request(root, `/api/subjects/${encodeURIComponent(id)}${query}`, { method: "DELETE" });
   },
   async deleteConversation(id: string): Promise<void> {
     await request(root, path(id), { method: "DELETE" });

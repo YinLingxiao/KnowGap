@@ -51,6 +51,12 @@ export function createMaterialClient(baseUrl = API_BASE_URL) {
       return mapMaterial(await request<WireMaterial>(baseUrl, `/api/materials${query}`,
         { method: "POST", body, signal, timeoutMs: UPLOAD_TIMEOUT_MS }));
     },
+    async move(id: string, subjectId: string | null): Promise<CourseMaterial> {
+      const material = await request<WireMaterial>(baseUrl, `/api/materials/${encodeURIComponent(id)}`, {
+        method: "PATCH", body: JSON.stringify({ subject_id: subjectId }),
+      });
+      return mapMaterial(material);
+    },
     async search(query: string): Promise<SourceReference[]> {
       return (await request<WireSource[]>(baseUrl, `/api/materials/search?q=${encodeURIComponent(query)}`)).map(mapSource);
     },

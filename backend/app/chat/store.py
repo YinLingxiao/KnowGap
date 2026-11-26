@@ -10,6 +10,7 @@ import logging
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from app.demo.markers import AGENDA_PREFIX, REQUEST_PREFIX
@@ -836,8 +837,9 @@ class ChatStore:
             db.execute("UPDATE subjects SET updated_at = ? WHERE id = ?", (now(), subject_id))
             return self._subject(db, subject_id)
 
-    def delete_subject(self, subject_id: str, student_id: str) -> bool:
-        # Nothing learned is destroyed: conversations become ordinary chats, memories become general.
+    def delete_subject(self, subject_id: str, student_id: str, *,
+                       delete_materials: Callable[[sqlite3.Connection, str, str], None] | None = None) -> bool:
+        # Conversations become ordinary chats, and memories become general.
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if self._subject(db, subject_id, student_id) is None:
@@ -848,8 +850,11 @@ class ChatStore:
                 (subject_id,),
             )
             db.execute("UPDATE learner_memories SET subject_id = NULL WHERE subject_id = ?", (subject_id,))
-            db.execute("UPDATE course_materials SET subject_id = NULL WHERE subject_id = ?", (subject_id,))
             db.execute("DELETE FROM subjects WHERE id = ?", (subject_id,))
+            if delete_materials is None:
+                db.execute("UPDATE course_materials SET subject_id = NULL WHERE subject_id = ?", (subject_id,))
+            else:
+                delete_materials(db, subject_id, student_id)
             return True
 
     def threads(self, subject_id: str, student_id: str) -> list[ConversationSummary] | None:

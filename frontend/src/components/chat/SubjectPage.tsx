@@ -16,7 +16,7 @@ import { chatApi } from "@/lib/chat/api";
 import type { CheatSheet as Sheet } from "@/lib/chat/insights";
 import { PLAN_EVENT, planApi, type PlanEventDetail } from "@/lib/chat/plan";
 import { levelLabel, plainText } from "@/lib/chat/space";
-import type { ConversationSummary, LearnerMemory, Subject, SpaceUsage, TokenUsage } from "@/lib/chat/types";
+import type { ConversationSummary, LearnerMemory, Subject, SpaceMaterialDisposition, SpaceUsage, TokenUsage } from "@/lib/chat/types";
 import { latestPlanChangeId } from "@/lib/chat/wakeEvents";
 import { API_BASE_URL } from "@/lib/config";
 import { SPACE_PAGES_EVENT, spacePagesKey } from "@/lib/spacePages";
@@ -32,6 +32,7 @@ import { Composer } from "./Composer";
 import { Markdown, type CitationOpenRequest } from "./Markdown";
 import { MemoryItem } from "./MemoryDrawer";
 import { Library } from "./Library";
+import { SpaceDeleteConfirmation } from "./SpaceDeleteConfirmation";
 import { MessageList } from "./MessageList";
 import { UsageStats } from "./UsageStats";
 import { hasThreadsNeedingAttention, mergeNoticeFor } from "@/lib/chat/threadAlerts";
@@ -109,7 +110,7 @@ export function SubjectPage({
   userId: string;
   onOpenSidebar: () => void;
   onEdit: () => void;
-  onDelete: () => Promise<boolean>;
+  onDelete: (materials?: SpaceMaterialDisposition) => Promise<boolean>;
 }) {
   const { lang, t, tx } = useI18n();
   const mainId = subject.mainConversationId;
@@ -599,11 +600,10 @@ export function SubjectPage({
         )}
 
         {confirmDelete && (
-          <div className={styles.confirm} role="group">
-            <span>{t("space.deleteWarning")}</span>
-            <button onClick={() => setConfirmDelete(false)}>{t("common.cancel")}</button>
-            <button className={styles.danger} onClick={() => void onDelete()}>{t("common.delete")}</button>
-          </div>
+          <SpaceDeleteConfirmation key={subject.id} materialCount={subject.materialCount}
+            className={styles.confirm} dangerClassName={styles.danger} warning={t("space.deleteWarning")}
+            onCancel={() => setConfirmDelete(false)} onDelete={onDelete}
+          />
         )}
 
         {mainId && main ? (
@@ -1148,7 +1148,9 @@ export function SubjectPage({
               )}
               {panel.section === "files" && (
                 <Library
+                  key={subject.id}
                   subjectId={subject.id}
+                  subjects={chat.subjects}
                   notesChars={pages.id === subject.id ? pages.text.trim().length : 0}
                   onOpenNotes={() => setPanel({ mode: "pages" })}
                   onChange={() => void chat.loadSubjects()}
