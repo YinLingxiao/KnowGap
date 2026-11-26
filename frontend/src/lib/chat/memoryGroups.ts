@@ -27,7 +27,13 @@ interface TopicMemory {
   updatedAt: string;
 }
 
-const LAYER_PREFIX_RE = /^\[(Identity|Preference|Context|Activity|Experience)\]\s*/i;
+const PROFILE_GROUPS = {
+  "关于我": "profile",
+  "学习偏好": "preferences",
+  "目标与习惯": "goals",
+} as const satisfies Record<string, UserGroupId>;
+const PROFILE_PREFIX_RE = /^\[(关于我|学习偏好|目标与习惯)\]\s*/;
+const LEGACY_LAYER_PREFIX_RE = /^\[(Identity|Preference|Context|Activity|Experience)\]\s*/i;
 const NAME_RE = /^称呼[：:]/;
 
 export function splitEntries(content: string): string[] {
@@ -35,18 +41,13 @@ export function splitEntries(content: string): string[] {
 }
 
 export function stripLayer(entry: string): string {
-  return entry.replace(LAYER_PREFIX_RE, "").trim();
+  const prefix = PROFILE_PREFIX_RE.test(entry) ? PROFILE_PREFIX_RE : LEGACY_LAYER_PREFIX_RE;
+  return entry.replace(prefix, "").trim();
 }
 
-export function userGroupOf(entry: string): UserGroupId {
-  const explicit = LAYER_PREFIX_RE.exec(entry)?.[1]?.toLowerCase();
-  if (explicit === "identity") return "profile";
-  if (explicit === "context" || explicit === "activity") return "goals";
-  if (explicit === "preference" || explicit === "experience") return "preferences";
-  const body = stripLayer(entry);
-  if (/^(称呼|先验技能|常学领域|身份|专业|年级|技能栈)/.test(body)) return "profile";
-  if (/^(阶段目标|背景约束|近期动态|阶段复盘|目标|截止|约束|考试|最近|本周|正在学习|正在准备)/.test(body)) return "goals";
-  return "preferences";
+function userGroupOf(entry: string): UserGroupId | undefined {
+  const category = PROFILE_PREFIX_RE.exec(entry)?.[1] as keyof typeof PROFILE_GROUPS | undefined;
+  return category ? PROFILE_GROUPS[category] : undefined;
 }
 
 export function memoryState(memory: Pick<TopicMemory, "kind" | "status">): MemoryState {
@@ -68,16 +69,17 @@ export function latestIso(items: Array<string | null | undefined>): string | nul
   return best;
 }
 
-/** 关于你的三行：基础档案总在，其余没有内容就不出现 */
+/** 按后端前缀分组，空类别也可查看。 */
 export function userRows(userNotes: string[], updatedAt: string | null): MemoryRow[] {
-  const ids: UserGroupId[] = ["profile", "preferences", "goals"];
-  return ids
-    .map((id) => ({ id, details: userNotes.filter((entry) => userGroupOf(entry) === id).map(stripLayer), updatedAt }))
-    .filter((row) => row.id === "profile" || row.details.length > 0);
+  return Object.values(PROFILE_GROUPS).map((id) => {
+    const details = userNotes.filter((entry) => userGroupOf(entry) === id).map(stripLayer);
+    return { id, details, updatedAt: details.length ? updatedAt : null };
+  });
 }
 
 export function environmentRow(memoryNotes: string[], updatedAt: string | null): MemoryRow | null {
-  return memoryNotes.length ? { id: "environment", details: memoryNotes.map(stripLayer), updatedAt } : null;
+  const details = memoryNotes.map((entry) => entry.replace(LEGACY_LAYER_PREFIX_RE, "").trim());
+  return details.length ? { id: "environment", details, updatedAt } : null;
 }
 
 /** 学习主题：按空间分组（顺序跟空间列表一致），没有空间的知识点归到通用，排在最后 */

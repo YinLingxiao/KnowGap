@@ -1,7 +1,7 @@
 """讲解 / 互动偏好先问一句，记住才写入 USER。同一条拒绝后不再问。"""
 import json
 
-from app.memory.curated import apply as apply_note
+from app.memory.curated import LEARNING_PREFERENCES, apply as apply_note
 from app.memory.store import new_id, now
 
 
@@ -62,7 +62,7 @@ def decide(db, student_id: str, prompt_id: str, allow: bool) -> str | None:
         return None
     status = "accepted" if allow else "declined"
     if allow:
-        result = apply_note(db, student_id, "add", "user", f"[Preference] {row['content']}", "", now(), False)
+        result = apply_note(db, student_id, "add", "user", f"[{LEARNING_PREFERENCES}] {row['content']}", "", now(), False)
         if not (result.startswith("已更新") or result.startswith("已存在")):
             raise ValueError(result)
     else:

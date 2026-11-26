@@ -39,7 +39,7 @@ def test_profile_notes_skip_rewordings_and_later_turns(tmp_path):
         note = client.get("/api/agent-memory").json()["user"]
         messages = client.get(f"/api/conversations/{conversation['id']}").json()["messages"]
     assert note.count("大二计算机专业学生") == 1
-    assert "[Preference] 喜欢先看例子" not in note and "[Context] 下周考试" in note
+    assert "喜欢先看例子" not in note and "[目标与习惯] 下周考试" in note
     assert "第四轮不该写入" not in note
     prompts = [item.get("preference_prompt") for item in messages if item.get("preference_prompt")]
     assert len(prompts) == 1 and prompts[0]["content"] == "喜欢先看例子"

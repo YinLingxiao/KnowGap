@@ -21,7 +21,8 @@ from app.chat.schemas import (
 from app.memory.curated import LIMITS, MemoryWriteItem, apply as apply_note, bump_turns, decide, pending
 from app.memory.curated import ensure as ensure_notes
 from app.memory.curated import (
-    ensure_fts, read_all, read_updated_at, revoke_applied_note, search as search_notes, snapshot_text, write as write_note,
+    ensure_fts, migrate_profile_categories, read_all, read_updated_at, revoke_applied_note,
+    search as search_notes, snapshot_text, write as write_note,
 )
 from app.memory.store import Store, ensure_column, new_id, now
 from app.chat import history as conversation_history
@@ -331,6 +332,7 @@ class ChatStore:
             ensure_preferences(db)
             ensure_outbox(db)
             ensure_fts(db)
+            migrate_profile_categories(db)
             # A process that died mid-generation leaves "streaming" rows; they can never finish.
             db.execute(
                 "UPDATE conversation_messages SET status = 'failed', error = ?, updated_at = ? WHERE status = 'streaming'",
@@ -1798,9 +1800,9 @@ class ChatStore:
 
     def learning_preferences(self, student_id: str) -> dict:
         from app.chat.onboarding import FIELDS, LABELS
-        from app.memory.curated import split_entries
+        from app.memory.curated import split_entries, strip_profile_prefix
         with self.connection() as db:
-            notes = split_entries(read_all(db, student_id)["user"])
+            notes = [strip_profile_prefix(entry) for entry in split_entries(read_all(db, student_id)["user"])]
         found = {key: "" for key in FIELDS}
         for key in FIELDS:
             prefix = f"{LABELS[key]}："
@@ -1810,8 +1812,8 @@ class ChatStore:
         return found
 
     def save_learning_preferences(self, student_id: str, entries: dict) -> dict:
-        from app.chat.onboarding import FIELDS, LABELS
-        from app.memory.curated import join_entries, split_entries
+        from app.chat.onboarding import FIELDS, LABELS, PROFILE_CATEGORIES_BY_FIELD
+        from app.memory.curated import join_entries, split_entries, strip_profile_prefix
         if set(entries) - set(FIELDS):
             raise ValueError("画像字段无效。")
         additions = []
@@ -1819,12 +1821,12 @@ class ChatStore:
             if not isinstance(value, str) or len(value) > 220:
                 raise ValueError("画像条目过长或格式无效。")
             if value.strip():
-                additions.append(f"{LABELS[key]}：{value.strip()}")
+                additions.append(f"[{PROFILE_CATEGORIES_BY_FIELD[key]}] {LABELS[key]}：{value.strip()}")
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             notes = split_entries(read_all(db, student_id)["user"])
             replaced = tuple(f"{LABELS[key]}：" for key in entries)
-            kept = [entry for entry in notes if not entry.startswith(replaced)]
+            kept = [entry for entry in notes if not strip_profile_prefix(entry).startswith(replaced)]
             write_note(db, student_id, "user", join_entries(kept + additions), now())
         return self.learning_preferences(student_id)
 

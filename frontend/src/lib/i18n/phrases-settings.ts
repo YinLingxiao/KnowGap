@@ -225,6 +225,8 @@ export const settingsPhrases: Record<string, string> = {
   "待巩固": "To review",
   "正在读取记忆…": "Loading memories…",
   "关于你": "About you",
+  "关于我": "About me",
+  "目标与习惯": "Goals & habits",
   "基础档案": "Profile",
   "{count} 项": "{count} items",
   "讲解与偏好": "Preferences",

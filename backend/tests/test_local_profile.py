@@ -32,13 +32,13 @@ def test_local_profile_name_syncs_user_note_and_avatar_lifecycle(tmp_path):
         assert patched.json()["user"]["display_name"] == "小陈"
         assert patched.json()["user"]["avatar_text"] == "小"
         notes = client.get("/api/agent-memory").json()["user"]
-        assert "[Identity] 称呼：小陈" in notes
+        assert "[关于我] 称呼：小陈" in notes
 
         # 再次改名覆盖旧称呼，不重复追加
         patched2 = client.patch("/api/profile", json={"display_name": "陈同学"})
         assert patched2.status_code == 200
         notes2 = client.get("/api/agent-memory").json()["user"]
-        assert "[Identity] 称呼：陈同学" in notes2
+        assert "[关于我] 称呼：陈同学" in notes2
         assert "小陈" not in notes2
 
         # 拒绝非图片与超大文件
