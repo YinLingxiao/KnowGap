@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from pydantic import SecretStr, ValidationError
 
 from app.agents.llm import OPENCODE_USER_AGENT, ProviderError, is_opencode, is_vertex_native, opencode_session
-from app.config import Settings
+from app.config import DEFAULT_CONTEXT_WINDOW, Settings
 from app.models.model_library_schemas import (
     NO_MODEL_DETAIL, URL_KEY_RESET_DETAIL, SERVICE_ROLES, PROVIDER_ID, AffectedRefs, CatalogModel,
     DeleteProviderResult, ModelCandidate, ModelCreate, ModelEntry, ModelLibraryFile, ModelTags,
@@ -102,11 +102,12 @@ def _candidate(current: Settings, body: dict) -> Settings:
     return AISettings.candidate(holder, body)
 
 
-def _settings(provider: Provider, model_id: str) -> Settings:
+def _settings(provider: Provider, model_id: str, context_window: int = DEFAULT_CONTEXT_WINDOW) -> Settings:
     return Settings(
         _env_file=None,
         llm_base_url=provider.base_url,
         llm_model=model_id,
+        llm_context_window=context_window,
         llm_api_key=provider.api_key,
         llm_auth_mode=provider.auth_mode,
         llm_project_id=provider.project_id,
@@ -205,7 +206,8 @@ class ModelLibrary:
             found = _select(self._state, model_key)
             if found is None:
                 raise ProviderError(503, NO_MODEL_DETAIL)
-            return _settings(found[0], found[1].id)
+            provider, model = found
+            return _settings(provider, model.id, model.context_window)
 
     def effective_key(self, model_key: str | None) -> str | None:
         with self.lock:
@@ -239,7 +241,7 @@ class ModelLibrary:
                     items.append(CatalogModel(
                         key=key, provider_id=provider.id, provider_name=provider.name,
                         model_id=model.id, name=model.name, tags=model.tags.model_copy(deep=True),
-                        is_default=key == data.default_model,
+                        is_default=key == data.default_model, context_window=model.context_window,
                     ))
             return items
 
@@ -315,7 +317,8 @@ class ModelLibrary:
             provider = self._provider(data, provider_id)
             if any(item.id == body.id for item in provider.models):
                 raise HTTPException(409, "这个服务商下已经有相同的模型。")
-            entry = ModelEntry(id=body.id, name=body.name or body.id, tags=body.tags or ModelTags())
+            entry = ModelEntry(id=body.id, name=body.name or body.id, tags=body.tags or ModelTags(),
+                               context_window=body.context_window)
             provider.models.append(entry)
             self._commit(data)
             return entry
@@ -328,6 +331,8 @@ class ModelLibrary:
                 model.name = patch.name
             if patch.enabled is not None:
                 model.enabled = patch.enabled
+            if patch.context_window is not None:
+                model.context_window = patch.context_window
             if patch.tags is not None:
                 model.tags = patch.tags.apply(model.tags)
             self._commit(data)

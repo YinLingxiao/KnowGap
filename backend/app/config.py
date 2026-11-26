@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_ROOT.parent
+DEFAULT_CONTEXT_WINDOW = 32_768
 
 
 class Settings(BaseSettings):
@@ -25,6 +26,7 @@ class Settings(BaseSettings):
         default="", validation_alias=AliasChoices("LLM_BASE_URL", "OPENAI_BASE_URL")
     )
     llm_model: str = ""
+    llm_context_window: int = Field(default=DEFAULT_CONTEXT_WINDOW, gt=0)
     llm_auth_mode: Literal["api_key", "adc", "chatgpt"] = "api_key"
     llm_project_id: str = ""
     llm_location: str = "global"

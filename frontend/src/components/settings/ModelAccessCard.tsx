@@ -130,6 +130,7 @@ export function ModelAccessCard({
 
   const editing = editor ? providers.find((item) => item.id === editor) ?? null : null;
   const groups = groupCatalog(catalog);
+  const defaultWindow = catalog.find((model) => model.key === defaultKey)?.contextWindow;
   const defaultMissing = Boolean(defaultKey && !catalog.some((model) => model.key === defaultKey));
   const enabledProviders = providers.filter((p) => p.enabled).length;
 
@@ -245,6 +246,9 @@ export function ModelAccessCard({
                     {tx("默认模型")}
                   </label>
                   <p className={styles.settingDesc}>{tx("新对话及未单独指定的服务默认使用该模型。")}</p>
+                  {defaultWindow !== undefined && (
+                    <p className={styles.settingDesc}>{tx("上下文窗口 {count} tokens", { count: defaultWindow })}</p>
+                  )}
                 </div>
                 <div className={styles.defaultControls}>
                   <select

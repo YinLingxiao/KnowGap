@@ -11,7 +11,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, SerializationInfo, field_serializer, field_validator
 
-from app.config import Settings
+from app.config import DEFAULT_CONTEXT_WINDOW, Settings
 
 ProviderPreset = Literal["openai", "deepseek", "qwen", "ark", "moonshot", "zhipu", "opencode", "vertex", "chatgpt", "custom"]
 AuthMode = Literal["api_key", "adc", "chatgpt"]
@@ -19,6 +19,7 @@ ReasoningLevel = Literal["none", "low", "medium", "high"]
 ModelLabel = Literal["新", "Pro"]
 ServiceRole = Literal["logic", "vision", "memory"]
 SERVICE_ROLES: tuple[ServiceRole, ...] = ("logic", "vision", "memory")
+ContextWindow = Annotated[int, Field(strict=True, gt=0, le=2**53 - 1)]
 PROVIDER_ID = re.compile(r"^prov-[0-9a-f]{8}$")
 NO_MODEL_DETAIL = "没有可用的模型。请在设置里添加服务商、启用模型，并设为默认模型。"
 URL_KEY_RESET_DETAIL = "更换服务地址时需要重新填写密钥。"
@@ -136,6 +137,7 @@ class ModelEntry(StrictModel):
     name: str
     enabled: bool = True
     tags: ModelTags = Field(default_factory=ModelTags)
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
 
     @field_validator("id")
     @classmethod
@@ -329,6 +331,7 @@ class ModelCreate(StrictModel):
     id: str
     name: str | None = None
     tags: ModelTags | None = None
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
 
     @field_validator("id")
     @classmethod
@@ -345,6 +348,7 @@ class ModelUpdate(StrictModel):
     enabled: bool | None = None
     name: str | None = None
     tags: ModelTagsPatch | None = None
+    context_window: ContextWindow | None = None
 
     @field_validator("name")
     @classmethod
@@ -381,6 +385,7 @@ class CatalogModel(StrictModel):
     name: str
     tags: ModelTags
     is_default: bool
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
 
 
 class DefaultModelState(StrictModel):

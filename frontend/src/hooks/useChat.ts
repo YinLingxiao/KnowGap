@@ -8,7 +8,7 @@ import { parseFileMarkers } from "@/lib/chat/attachments";
 import { PLAN_EVENT, type PlanEventDetail } from "@/lib/chat/plan";
 import type { ChatMode } from "@/lib/chat/modes";
 import type {
-  ChatMessage, Conversation, ConversationSummary, LearnerMemory, LearnerMemoryStatus, SpaceInput, StreamEvent, Subject,
+  ChatMessage, ContextSummary, Conversation, ConversationSummary, LearnerMemory, LearnerMemoryStatus, SpaceInput, StreamEvent, Subject,
 } from "@/lib/chat/types";
 import { MEMORY_CHANGED_EVENT } from "@/components/chat/widgets/memoryContext";
 import { MODELS_CHANGED_EVENT } from "@/lib/api/model-library";
@@ -22,6 +22,7 @@ export interface Notify {
 
 export interface Thread {
   messages: ChatMessage[];
+  contextSummary?: ContextSummary | null;
   loading: boolean;
   error: ApiError | null;
 }
@@ -164,14 +165,18 @@ export function useChat(notify: Notify, userId: string) {
   }, []);
 
   const putConversation = useCallback((conversation: Conversation) => {
-    const { messages, ...summary } = conversation;
+    const { messages, contextSummary, ...summary } = conversation;
     upsertSummary(summary);
     setThreads((all) => ({ ...all, [conversation.id]: {
+      contextSummary: (all[conversation.id]?.contextSummary?.upToSeq ?? 0) > (contextSummary?.upToSeq ?? 0)
+        ? all[conversation.id]?.contextSummary : contextSummary,
       messages: messages.map((message) => {
         const local = all[conversation.id]?.messages.find((item) => item.id === message.id);
         // A slower snapshot must not rewind tokens already delivered by the live stream.
         return streamsRef.current[conversation.id] && local?.status === "streaming" && message.status === "streaming"
-          ? { ...message, content: local.content, reasoning: local.reasoning } : message;
+          ? { ...message, content: local.content, reasoning: local.reasoning,
+            toolContextSummary: (local.toolContextSummary?.length ?? 0) > (message.toolContextSummary?.length ?? 0)
+              ? local.toolContextSummary : message.toolContextSummary } : message;
       }), loading: false, error: null,
     } }));
   }, [upsertSummary]);
@@ -272,7 +277,7 @@ export function useChat(notify: Notify, userId: string) {
   }, [discardDraftConversation, setActiveId, setMode]);
 
   const loadConversation = useCallback(async (id: string) => {
-    setThreads((all) => ({ ...all, [id]: { messages: all[id]?.messages ?? [], loading: true, error: null } }));
+    setThreads((all) => ({ ...all, [id]: { ...all[id], messages: all[id]?.messages ?? [], loading: true, error: null } }));
     try {
       putConversation(await chatApi.getConversation(id));
     } catch (error) {
@@ -292,7 +297,7 @@ export function useChat(notify: Notify, userId: string) {
         notify({ tone: "info", title: t("toast.conversationMissing"), description: t("toast.conversationMissingDesc") });
         return;
       }
-      setThreads((all) => ({ ...all, [id]: { messages: all[id]?.messages ?? [], loading: false, error: apiError } }));
+      setThreads((all) => ({ ...all, [id]: { ...all[id], messages: all[id]?.messages ?? [], loading: false, error: apiError } }));
     }
   }, [activeKey, notify, putConversation, t]);
 
@@ -423,6 +428,18 @@ export function useChat(notify: Notify, userId: string) {
           break;
         case "model_notice":
           showModelNotice(event.detail);
+          break;
+        case "context_compressed":
+          if ("messageId" in event) {
+            patchMessages(id, (messages) => messages.map((message) => message.id === event.messageId
+              ? { ...message, toolContextSummary: event.summary } : message));
+          } else {
+            setThreads((all) => {
+              const thread = all[id] ?? { messages: [], loading: false, error: null };
+              if ((thread.contextSummary?.upToSeq ?? 0) >= event.upToSeq) return all;
+              return { ...all, [id]: { ...thread, contextSummary: { summary: event.summary, upToSeq: event.upToSeq } } };
+            });
+          }
           break;
         case "delta":
           pendingText += event.text;

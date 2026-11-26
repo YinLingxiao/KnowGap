@@ -73,6 +73,7 @@ function mapMessage(data: Wire): ChatMessage {
       id: String(call.id), name: String(call.name), arguments: String(call.arguments ?? ""),
       output: String(call.output ?? ""), ok: call.ok !== false,
     })),
+    toolContextSummary: String(data.tool_context_summary ?? ""),
     pendingApproval: data.pending_approval ? {
       id: String(data.pending_approval.id), name: String(data.pending_approval.name),
       arguments: String(data.pending_approval.arguments ?? ""),
@@ -147,7 +148,10 @@ function spaceBody(input: SpaceInput): Wire {
 }
 
 function mapConversation(data: Wire): Conversation {
-  return { ...mapSummary(data), messages: (data.messages ?? []).map(mapMessage) };
+  return { ...mapSummary(data), messages: (data.messages ?? []).map(mapMessage),
+    contextSummary: data.context_summary?.summary
+      ? { summary: String(data.context_summary.summary), upToSeq: Number(data.context_summary.up_to_seq) }
+      : null };
 }
 
 const maybe = <T,>(value: Wire, map: (data: Wire) => T): T | null => (value ? map(value) : null);
@@ -167,6 +171,10 @@ function mapEvent(type: string, data: Wire): StreamEvent | null {
         modelNotice: typeof data.model_notice === "string" && data.model_notice ? data.model_notice : null };
     case "model_notice":
       return { type: "model_notice", detail: String(data.detail ?? "") };
+    case "context_compressed":
+      return data.message_id
+        ? { type, summary: String(data.summary), messageId: String(data.message_id) }
+        : { type, summary: String(data.summary), upToSeq: Number(data.up_to_seq) };
     case "delta":
       return { type, text: String(data.text ?? "") };
     case "file":

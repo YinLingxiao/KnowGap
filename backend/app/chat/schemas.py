@@ -292,6 +292,7 @@ class ChatMessage(BaseModel):
     reasoning: str = ""
     files: list[dict] = Field(default_factory=list)
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    tool_context_summary: str = ""
     thread_summary: ThreadSummary | None = None
     # Only main-line user messages carry these: each dispatch renders one card under that message.
     dispatched_threads: list[DispatchedThread] = Field(default_factory=list)
@@ -327,5 +328,11 @@ class ConversationSummary(BaseModel):
     updated_at: str
 
 
+class ContextSummary(BaseModel):
+    summary: str
+    up_to_seq: int
+
+
 class Conversation(ConversationSummary):
     messages: list[ChatMessage]
+    context_summary: ContextSummary | None = None

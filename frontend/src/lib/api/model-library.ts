@@ -20,12 +20,18 @@ export interface ModelTags {
 }
 
 export const EMPTY_TAGS: ModelTags = { reasoning: "none", vision: false, tools: false, label: null };
+export const DEFAULT_CONTEXT_WINDOW = 32_768;
+
+export function isContextWindow(value: number): boolean {
+  return Number.isSafeInteger(value) && value > 0;
+}
 
 export interface LibraryModel {
   id: string;
   name: string;
   enabled: boolean;
   tags: ModelTags;
+  contextWindow: number;
 }
 
 export interface ProviderPublic {
@@ -49,6 +55,7 @@ export interface CatalogModel {
   name: string;
   tags: ModelTags;
   isDefault: boolean;
+  contextWindow: number;
 }
 
 export interface ModelCandidate {
@@ -109,12 +116,14 @@ export interface CreateModelInput {
   id: string;
   name?: string;
   tags?: Partial<ModelTags>;
+  contextWindow?: number;
 }
 
 export interface UpdateModelInput {
   enabled?: boolean;
   name?: string;
   tags?: Partial<ModelTags>;
+  contextWindow?: number;
 }
 
 export interface ModelLibraryClient {
@@ -184,6 +193,7 @@ interface WireModel {
   name: string;
   enabled: boolean;
   tags: WireTags;
+  context_window?: number;
 }
 interface WireProvider {
   id: string;
@@ -205,6 +215,7 @@ interface WireCatalog {
   name: string;
   tags: WireTags;
   is_default: boolean;
+  context_window?: number;
 }
 interface WireCandidate {
   id: string;
@@ -224,7 +235,8 @@ function copyTags(tags: ModelTags): ModelTags {
 }
 
 function mapModel(data: WireModel): LibraryModel {
-  return { id: data.id, name: data.name, enabled: data.enabled, tags: mapTags(data.tags) };
+  return { id: data.id, name: data.name, enabled: data.enabled, tags: mapTags(data.tags),
+    contextWindow: data.context_window ?? DEFAULT_CONTEXT_WINDOW };
 }
 
 function mapProvider(data: WireProvider): ProviderPublic {
@@ -239,6 +251,7 @@ function mapCatalog(data: WireCatalog): CatalogModel {
   return {
     key: data.key, providerId: data.provider_id, providerName: data.provider_name, modelId: data.model_id,
     name: data.name, tags: mapTags(data.tags), isDefault: data.is_default,
+    contextWindow: data.context_window ?? DEFAULT_CONTEXT_WINDOW,
   };
 }
 
@@ -299,6 +312,7 @@ export const modelLibraryApi: ModelLibraryClient = {
       id: input.id.trim(),
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.tags ? { tags: tagsWire(input.tags) } : {}),
+      ...(input.contextWindow !== undefined ? { context_window: input.contextWindow } : {}),
     }));
   },
   async updateModel(providerId, modelId, input) {
@@ -306,6 +320,7 @@ export const modelLibraryApi: ModelLibraryClient = {
     if (input.enabled !== undefined) body.enabled = input.enabled;
     if (input.name !== undefined) body.name = input.name;
     if (input.tags) body.tags = tagsWire(input.tags);
+    if (input.contextWindow !== undefined) body.context_window = input.contextWindow;
     return mapModel(await call<WireModel>(modelPath(providerId, modelId), "PATCH", body));
   },
   async deleteModel(providerId, modelId) {
@@ -416,7 +431,7 @@ function mergeTags(current: ModelTags, patch?: Partial<ModelTags>): ModelTags {
 }
 
 function copyModel(model: LibraryModel): LibraryModel {
-  return { id: model.id, name: model.name, enabled: model.enabled, tags: copyTags(model.tags) };
+  return { ...model, tags: copyTags(model.tags) };
 }
 
 function toPublic(provider: StoredProvider): ProviderPublic {
@@ -521,7 +536,9 @@ function addModel(provider: StoredProvider, input: CreateModelInput & { enabled?
   if (provider.models.some((item) => item.id === id)) fail(409, "这个服务商下已经有相同的模型。");
   const name = input.name?.trim() || id;
   if (name.length > 200) fail(422, "名称无效。");
-  const model: LibraryModel = { id, name, enabled: input.enabled ?? true, tags: tagsFrom(input.tags) };
+  const contextWindow = input.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+  if (!isContextWindow(contextWindow)) fail(422, "上下文窗口必须为正整数。");
+  const model: LibraryModel = { id, name, enabled: input.enabled ?? true, tags: tagsFrom(input.tags), contextWindow };
   provider.models.push(model);
   return model;
 }
@@ -582,6 +599,7 @@ export function createMockModelLibrary(seed?: MockLibrarySeed): ModelLibraryClie
     },
     async updateModel(providerId, modelId, input) {
       const model = mustModel(mustProvider(state, providerId), modelId);
+      if (input.contextWindow !== undefined && !isContextWindow(input.contextWindow)) fail(422, "上下文窗口必须为正整数。");
       if (input.name !== undefined) {
         const name = input.name.trim();
         if (!name || name.length > 200) fail(422, "名称无效。");
@@ -589,6 +607,7 @@ export function createMockModelLibrary(seed?: MockLibrarySeed): ModelLibraryClie
       }
       if (input.enabled !== undefined) model.enabled = input.enabled;
       if (input.tags) model.tags = mergeTags(model.tags, input.tags);
+      if (input.contextWindow !== undefined) model.contextWindow = input.contextWindow;
       return copyModel(model);
     },
     async deleteModel(providerId, modelId) {
@@ -619,6 +638,7 @@ export function createMockModelLibrary(seed?: MockLibrarySeed): ModelLibraryClie
           items.push({
             key, providerId: provider.id, providerName: provider.name, modelId: model.id,
             name: model.name, tags: copyTags(model.tags), isDefault: key === state.defaultModel,
+            contextWindow: model.contextWindow,
           });
         }
       }

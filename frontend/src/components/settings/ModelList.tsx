@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
-import type { LibraryModel, ModelLabel, ModelTags, ReasoningLevel } from "@/lib/api/model-library";
-import { EMPTY_TAGS } from "@/lib/api/model-library";
+import type { LibraryModel, ModelLabel, ModelTags, ReasoningLevel, UpdateModelInput } from "@/lib/api/model-library";
+import { EMPTY_TAGS, isContextWindow } from "@/lib/api/model-library";
 import { cx } from "@/lib/cx";
 import { Button } from "../ui/Button";
 import { EditorDialog } from "./EditorDialog";
@@ -24,24 +24,26 @@ interface ModelListProps {
   busy: boolean;
   onToggle: (model: LibraryModel, enabled: boolean) => void;
   onDelete: (model: LibraryModel) => void;
-  onTags: (model: LibraryModel, tags: ModelTags) => void;
+  onEdit: (model: LibraryModel, patch: UpdateModelInput) => void;
 }
 
-export function ModelList({ models, busy, onToggle, onDelete, onTags }: ModelListProps) {
-  const { tx } = useI18n();
+export function ModelList({ models, busy, onToggle, onDelete, onEdit }: ModelListProps) {
+  const { t, tx } = useI18n();
   const [query, setQuery] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<LibraryModel | null>(null);
   const [tags, setTags] = useState<ModelTags>(EMPTY_TAGS);
+  const [contextWindow, setContextWindow] = useState("");
   const needle = query.trim().toLowerCase();
   const visible = useMemo(
     () => models.filter((model) => !needle || model.name.toLowerCase().includes(needle) || model.id.toLowerCase().includes(needle)),
     [models, needle],
   );
 
-  const openTags = (model: LibraryModel) => {
+  const openModel = (model: LibraryModel) => {
     setEditing(model);
     setTags(model.tags);
+    setContextWindow(String(model.contextWindow));
   };
 
   return (
@@ -76,16 +78,19 @@ export function ModelList({ models, busy, onToggle, onDelete, onTags }: ModelLis
                 <div className={styles.modelId}>{model.id}</div>
               </div>
               <div className={styles.modelSide}>
-                <button type="button" className={cx(styles.tag, model.tags.reasoning !== "none" && styles.tagOn)} disabled={busy} onClick={() => openTags(model)}>
+                <button type="button" className={styles.tag} disabled={busy} onClick={() => openModel(model)}>
+                  {tx("上下文窗口 {count} tokens", { count: model.contextWindow })}
+                </button>
+                <button type="button" className={cx(styles.tag, model.tags.reasoning !== "none" && styles.tagOn)} disabled={busy} onClick={() => openModel(model)}>
                   {tx("推理 {level}", { level: tx(REASONING_LABEL[model.tags.reasoning]) })}
                 </button>
-                <button type="button" className={cx(styles.tag, model.tags.vision && styles.tagOn)} aria-pressed={model.tags.vision} disabled={busy} onClick={() => openTags(model)}>
+                <button type="button" className={cx(styles.tag, model.tags.vision && styles.tagOn)} aria-pressed={model.tags.vision} disabled={busy} onClick={() => openModel(model)}>
                   {tx("视觉")}
                 </button>
-                <button type="button" className={cx(styles.tag, model.tags.tools && styles.tagOn)} aria-pressed={model.tags.tools} disabled={busy} onClick={() => openTags(model)}>
+                <button type="button" className={cx(styles.tag, model.tags.tools && styles.tagOn)} aria-pressed={model.tags.tools} disabled={busy} onClick={() => openModel(model)}>
                   {tx("工具")}
                 </button>
-                <button type="button" className={cx(styles.tag, model.tags.label && styles.tagOn)} disabled={busy} onClick={() => openTags(model)}>
+                <button type="button" className={cx(styles.tag, model.tags.label && styles.tagOn)} disabled={busy} onClick={() => openModel(model)}>
                   {model.tags.label ? tx(model.tags.label) : tx("无角标")}
                 </button>
                 <button
@@ -111,8 +116,13 @@ export function ModelList({ models, busy, onToggle, onDelete, onTags }: ModelLis
           ))}
         </div>
       )}
-      <EditorDialog open={editing !== null} title={editing ? tx("编辑 {name} 的标签", { name: editing.name }) : tx("编辑标签")} description={tx("推理强度、视觉、工具和角标都可以改。")} onClose={() => setEditing(null)}>
+      <EditorDialog open={editing !== null} title={tx("编辑模型 {name}", { name: editing?.name ?? "" })} onClose={() => setEditing(null)}>
         <div className={styles.fields}>
+          <label className={styles.field}>
+            <span className={styles.label}>{tx("上下文窗口（tokens）")}</span>
+            <input className={styles.input} type="number" min={1} step={1} value={contextWindow}
+              onChange={(event) => setContextWindow(event.target.value)} disabled={busy} />
+          </label>
           <label className={styles.field}>
             <span className={styles.label}>{tx("推理强度")}</span>
             <select
@@ -154,14 +164,14 @@ export function ModelList({ models, busy, onToggle, onDelete, onTags }: ModelLis
             <Button
               size="sm"
               variant="primary"
-              disabled={!editing || busy}
+              disabled={!editing || busy || !isContextWindow(Number(contextWindow))}
               onClick={() => {
                 if (!editing) return;
-                onTags(editing, tags);
+                onEdit(editing, { tags, contextWindow: Number(contextWindow) });
                 setEditing(null);
               }}
             >
-              {tx("保存标签")}
+              {t("common.save")}
             </Button>
           </div>
         </div>
