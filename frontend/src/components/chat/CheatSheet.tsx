@@ -75,12 +75,14 @@ function Quadrant({ index, title, hint, tone, children }: {
   );
 }
 
-export function CheatSheet({ subject, notes, onClose }: { subject: Subject; notes?: string; onClose: () => void }) {
+export function CheatSheet({ subject, notes, initialSheet, onClose }: {
+  subject: Subject; notes?: string; initialSheet?: Sheet; onClose: () => void;
+}) {
   const { tx, lang } = useI18n();
-  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(initialSheet ?? null);
   const [insights, setInsights] = useState<SubjectInsights | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialSheet);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
@@ -105,7 +107,7 @@ export function CheatSheet({ subject, notes, onClose }: { subject: Subject; note
       setInsights(data);
       setPreview(previewFrom(data));
     }).catch(() => undefined);
-    void load(false);
+    if (!initialSheet) void load(false);
     return () => { alive = false; };
     // 只在打开或切换空间时生成一次；notes 变化不自动重算，需点「重新生成」。
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -25,6 +25,7 @@ export const widgetPhrases: Record<string, string> = {
   "错误": "Error",
   "第 {line} 行": "Line {line}",
   "运行结果": "Run output",
+  "运行代码": "Run code",
   "输入": "Input",
   "期望输出": "Expected output",
   "实际输出": "Actual output",

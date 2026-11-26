@@ -107,7 +107,8 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
         return await add_picture_text(kind, data, reading, service_models)
     library.slide_ocr = read_slide_pictures
     app.include_router(material_router(library, lambda subject_id: chat_store.subject(subject_id, current_student()) is not None))
-    app.include_router(chat_router(chat_store, chat_service, get_display_name=lambda: profile_store.get()["display_name"]))
+    app.include_router(chat_router(chat_store, chat_service, get_display_name=lambda: profile_store.get()["display_name"],
+                                   sandbox_origins=settings.cors_origins))
     from app.chat.attachments import attachment_router; app.include_router(attachment_router(chat_store, library))
     from app.chat.files_router import files_router; app.include_router(files_router(file_store))
     from app.chat.plan_router import plan_router; app.include_router(plan_router(chat_store))

@@ -36,6 +36,16 @@ export const LANGUAGE_LABELS: Record<PlaygroundLanguage, string> = {
   python: "Python", javascript: "JavaScript", c: "C", cpp: "C++",
 };
 
+export const RUN_STATUS_LABELS = {
+  blocked: "被安全黑名单拦截",
+  compile_error: "编译失败",
+  timeout: "运行超时",
+  runtime_error: "运行出错",
+  failed: "输出和预期不一致",
+  passed: "全部通过",
+  ok: "运行完成",
+} as const;
+
 const LANGUAGE_ALIASES: Record<string, PlaygroundLanguage> = {
   python: "python", py: "python", python3: "python",
   javascript: "javascript", js: "javascript", node: "javascript", nodejs: "javascript",

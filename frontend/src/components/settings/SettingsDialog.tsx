@@ -341,13 +341,16 @@ function Pills<T extends string>({
   );
 }
 
-function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: (value: boolean) => void }) {
+function Toggle({ checked, label, onChange, disabled }: {
+  checked: boolean; label: string; onChange: (value: boolean) => void; disabled?: boolean;
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       className={cx(styles.switch, checked && styles.switchOn)}
       onClick={() => onChange(!checked)}
     >
@@ -449,9 +452,45 @@ function GeneralPane({ userId }: { userId: string }) {
           onChange={(motion) => patch({ ...look, motion })}
         />
       </SettingRow>
+      <RunCodeApprovalRow />
       <DesktopRows />
       <UpdateRows />
     </section>
+  );
+}
+
+function RunCodeApprovalRow() {
+  const { tx } = useI18n();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void chatApi.agentSettings()
+      .then((settings) => { if (live) setEnabled(settings.runCodeApproval); })
+      .catch(() => { if (live) setError(tx("读不到运行批准设置")); });
+    return () => { live = false; };
+  }, [tx]);
+
+  async function save(next: boolean) {
+    setSaving(true);
+    setError("");
+    try {
+      setEnabled(await chatApi.saveRunCodeApproval(next));
+    } catch {
+      setError(tx("保存失败"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <SettingRow title={tx("运行前批准")} desc={tx("开启后，AI 每次在代码沙盒运行代码前都会请你批准。")}>
+        <Toggle checked={enabled ?? false} label={tx("运行前批准")} disabled={enabled === null || saving} onChange={save} />
+      </SettingRow>
+      {error && <p className={styles.emptyLine} role="alert">{error}</p>}
+    </>
   );
 }
 

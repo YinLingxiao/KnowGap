@@ -154,6 +154,7 @@ class AISettings:
             "workspace": raw.get("workspace") or "",
             "auto_approve": bool(raw.get("auto_approve")),
             "memory_write_approval": bool(raw.get("memory_write_approval")),
+            "run_code_approval": bool(raw.get("run_code_approval")),
             "reasoning_effort": effort,
             "coordinator_wakeup": bool(raw.get("coordinator_wakeup", True)),
         }
@@ -173,6 +174,8 @@ class AISettings:
                 payload["auto_approve"] = bool(body.get("auto_approve"))
             if "memory_write_approval" in body:
                 payload["memory_write_approval"] = bool(body.get("memory_write_approval"))
+            if "run_code_approval" in body:
+                payload["run_code_approval"] = bool(body.get("run_code_approval"))
             if "reasoning_effort" in body:
                 effort = body.get("reasoning_effort")
                 if effort not in {"off", "low", "medium", "high"}:

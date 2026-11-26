@@ -13,6 +13,7 @@ import { useI18n } from "@/components/LanguageProvider";
 import { useSlidingThumb } from "@/hooks/useSlidingThumb";
 import { toApiError } from "@/lib/api/errors";
 import { chatApi } from "@/lib/chat/api";
+import type { CheatSheet as Sheet } from "@/lib/chat/insights";
 import { PLAN_EVENT, planApi, type PlanEventDetail } from "@/lib/chat/plan";
 import { levelLabel, plainText } from "@/lib/chat/space";
 import type { ConversationSummary, LearnerMemory, Subject, SpaceUsage, TokenUsage } from "@/lib/chat/types";
@@ -151,7 +152,7 @@ export function SubjectPage({
   const [pagesView, setPagesView] = useState<"edit" | "split" | "preview">("split");
   const [pagesNotice, setPagesNotice] = useState<string | null>(null);
   const [customAnchor, setCustomAnchor] = useState("");
-  const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+  const [cheatSheet, setCheatSheet] = useState<{ subjectId: string; sheet?: Sheet } | null>(null);
   const [fogReady, setFogReady] = useState(false);
   const [citationPreview, setCitationPreview] = useState<{
     context: string; conversationId: string; request: CitationOpenRequest;
@@ -186,11 +187,12 @@ export function SubjectPage({
 
   useEffect(() => {
     const onPanel = (event: Event) => {
-      const detail = (event as CustomEvent<{ mode?: string; subjectId?: string }>).detail;
+      const detail = (event as CustomEvent<{ mode?: string; subjectId?: string; sheet?: Sheet }>).detail;
       if (detail?.subjectId && detail.subjectId !== subject.id) return;
       if (detail?.mode === "graph") showPanel({ mode: "graph" });
       if (detail?.mode === "cheatsheet") {
-        setCheatSheetOpen(true);
+        if (detail.sheet && detail.sheet.subjectId !== subject.id) return;
+        setCheatSheet({ subjectId: subject.id, sheet: detail.sheet });
         window.dispatchEvent(new Event(CHEATSHEET_OPENED_EVENT));
       }
     };
@@ -540,7 +542,7 @@ export function SubjectPage({
           </div>
 
           <div className={styles.tools} role="group" aria-label={t("space.toolsAria")}>
-            <button type="button" className={styles.overviewBtn} data-coachmark={weakReady ? "sheet" : undefined} onClick={() => { setCheatSheetOpen(true); window.dispatchEvent(new Event(CHEATSHEET_OPENED_EVENT)); }} title={t("space.sheetTitle")}>
+            <button type="button" className={styles.overviewBtn} data-coachmark={weakReady ? "sheet" : undefined} onClick={() => { setCheatSheet({ subjectId: subject.id }); window.dispatchEvent(new Event(CHEATSHEET_OPENED_EVENT)); }} title={t("space.sheetTitle")}>
               <Zap size={13} aria-hidden />
               <span>{t("space.sheet")}</span>
             </button>
@@ -586,8 +588,14 @@ export function SubjectPage({
           )}
         </header>
 
-        {cheatSheetOpen && (
-          <CheatSheet subject={subject} notes={pages.id === subject.id ? pages.text : ""} onClose={() => setCheatSheetOpen(false)} />
+        {cheatSheet?.subjectId === subject.id && (
+          <CheatSheet
+            key={`${subject.id}:${cheatSheet.sheet?.generatedAt ?? ""}`}
+            subject={subject}
+            notes={pages.id === subject.id ? pages.text : ""}
+            initialSheet={cheatSheet.sheet}
+            onClose={() => setCheatSheet(null)}
+          />
         )}
 
         {confirmDelete && (

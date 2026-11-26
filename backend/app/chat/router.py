@@ -3,7 +3,7 @@
 import asyncio
 from collections import OrderedDict
 
-from fastapi import APIRouter, HTTPException, Response, Query
+from fastapi import APIRouter, HTTPException, Request, Response, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,7 @@ from app.models.model_library_schemas import ConversationModelUpdate
 from app.chat.service import ChatService
 from app.chat.skills import system_skills
 from app.chat.store import UNSET, ChatStore, is_system_event_row
+from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
 from app.services.problems import PROBLEMS
 
@@ -82,8 +83,17 @@ class PatchCustomSkillBody(BaseModel):
     content: str | None = None
 
 
-def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -> APIRouter:
+def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *, sandbox_origins=()) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["自由对话"])
+    allowed_sandbox_origins = frozenset(origin.rstrip("/") for origin in sandbox_origins)
+
+    def allows_code(request: Request) -> bool:
+        try:
+            require_local_sandbox(request, allowed_sandbox_origins)
+        except HTTPException:
+            return False
+        return True
+
     def require(conversation_id: str) -> Conversation:
         conversation = store.conversation(conversation_id, current_student())
         if conversation is None:
@@ -266,7 +276,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
         return await service.compress_conversation(current_student(), conversation_id)
 
     @router.post("/conversations/{conversation_id}/messages")
-    async def send_message(conversation_id: str, body: SendMessage):
+    async def send_message(conversation_id: str, body: SendMessage, request: Request):
         require(conversation_id)
         existing = store.find_request(conversation_id, body.client_request_id)
         if existing and service.is_generating(conversation_id):
@@ -285,12 +295,13 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
             complete = [row for row in replies if row["status"] == "complete"]
             if complete:
                 return stream(service.replay(current_student(), conversation_id, existing, complete[-1]["id"]))
-            generation = service.begin(current_student(), conversation_id, existing, [row["id"] for row in replies])
+            generation = service.begin(current_student(), conversation_id, existing, [row["id"] for row in replies],
+                                       allow_run_code=allows_code(request))
         else:
             user_id = store.add_user_message(conversation_id, body.content, body.client_request_id)
             if body.mode is not None:
                 store.merge_meta(user_id, {"mode": body.mode})
-            generation = service.begin(current_student(), conversation_id, user_id, [])
+            generation = service.begin(current_student(), conversation_id, user_id, [], allow_run_code=allows_code(request))
         return stream(service.events(generation))
 
     @router.get("/conversations/{conversation_id}/runs/{run_id}/events")
@@ -306,12 +317,13 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
         return service.streams.listing(conversation_id)
 
     @router.post("/conversations/{conversation_id}/outbox")
-    async def enqueue(conversation_id: str, body: SendMessage):
+    async def enqueue(conversation_id: str, body: SendMessage, request: Request):
         require(conversation_id)
         if service.streams.request_stopped(conversation_id, body.client_request_id):
             raise HTTPException(409, "本次发送已停止，请重新发送。")
         try:
-            item = service.streams.enqueue(conversation_id, body.content, body.client_request_id)
+            item = service.streams.enqueue(conversation_id, body.content, body.client_request_id,
+                                           allow_run_code=allows_code(request))
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         if item["status"] == "pending":
@@ -321,9 +333,9 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
         return service.streams.item(item["id"])
 
     @router.patch("/conversations/{conversation_id}/outbox/{item_id}")
-    async def edit_queued(conversation_id: str, item_id: str, body: QueuedEdit):
+    async def edit_queued(conversation_id: str, item_id: str, body: QueuedEdit, request: Request):
         require(conversation_id)
-        if not service.streams.change(conversation_id, item_id, body.content):
+        if not service.streams.change(conversation_id, item_id, body.content, allow_run_code=allows_code(request)):
             raise HTTPException(409, "这条消息已开始发送，无法再修改。")
         return service.streams.listing(conversation_id)
 
@@ -342,10 +354,10 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
         return service.streams.listing(conversation_id)
 
     @router.post("/conversations/{conversation_id}/messages/{message_id}/resume", response_model=Conversation)
-    async def resume_thread(conversation_id: str, message_id: str):
+    async def resume_thread(conversation_id: str, message_id: str, request: Request):
         require(conversation_id)
         try:
-            service.resume(current_student(), conversation_id, message_id)
+            service.resume(current_student(), conversation_id, message_id, allow_run_code=allows_code(request))
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from None
         except ValueError as exc:
@@ -353,7 +365,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
         return require(conversation_id)
 
     @router.post("/conversations/{conversation_id}/regenerate")
-    async def regenerate(conversation_id: str):
+    async def regenerate(conversation_id: str, request: Request):
         require(conversation_id)
         require_idle(conversation_id)
         user_id, blocked = store.last_user_message(conversation_id)
@@ -362,19 +374,21 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None) -
         if blocked:
             raise HTTPException(409, "最后一条消息之后已有新内容，无法重新生成。")
         replies = [row["id"] for row in store.replies(user_id)]
-        return stream(service.events(service.begin(current_student(), conversation_id, user_id, replies)))
+        return stream(service.events(service.begin(current_student(), conversation_id, user_id, replies,
+                                                   allow_run_code=allows_code(request))))
 
     @router.post("/chat/tool-approvals/{approval_id}")
-    async def approve_tool(approval_id: str, body: ToolApprovalBody):
-        if not service.resolve_approval(approval_id, body.allow):
+    async def approve_tool(approval_id: str, body: ToolApprovalBody, request: Request):
+        if not service.resolve_approval(approval_id, body.allow, allow_run_code=allows_code(request)):
             raise HTTPException(404, "这次审批已经结束。")
         return {"ok": True}
 
     @router.post("/conversations/{conversation_id}/confirm-proposal")
-    async def confirm_thread_proposal(conversation_id: str, body: ConfirmProposal):
+    async def confirm_thread_proposal(conversation_id: str, body: ConfirmProposal, request: Request):
         require(conversation_id)
         try:
-            thread_id = service.confirm_proposal(current_student(), conversation_id, body.message_id, body.proposal_id)
+            thread_id = service.confirm_proposal(current_student(), conversation_id, body.message_id, body.proposal_id,
+                                                 allow_run_code=allows_code(request))
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from None
         except ValueError as exc:

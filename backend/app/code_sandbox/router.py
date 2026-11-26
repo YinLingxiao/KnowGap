@@ -35,6 +35,24 @@ _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_RUNS)
 
 
+class SandboxBusy(RuntimeError):
+    """All shared sandbox execution slots are occupied."""
+
+
+def _run_with_slot(body: RunRequest) -> RunResponse:
+    if not _slots.acquire(blocking=False):
+        raise SandboxBusy("沙盒正忙，请稍后重试。")
+    try:
+        return run_sandbox(body)
+    finally:
+        _slots.release()
+
+
+async def run_limited(body: RunRequest) -> RunResponse:
+    # Hold the slot in the worker until execution ends, even if the caller is cancelled.
+    return await run_in_threadpool(_run_with_slot, body)
+
+
 def _hostname(value: str) -> str | None:
     try:
         return urlsplit(value if "//" in value else f"//{value}").hostname
@@ -42,7 +60,7 @@ def _hostname(value: str) -> str | None:
         return None
 
 
-def _require_local(request: Request, allowed_origins: frozenset[str]) -> None:
+def require_local(request: Request, allowed_origins: frozenset[str]) -> None:
     if os.environ.get(ALLOW_REMOTE_ENV) == "1":
         return
     client = request.client.host if request.client else None
@@ -71,7 +89,7 @@ def sandbox_router(allowed_origins: Iterable[str] = ()) -> APIRouter:
             original = super().get_route_handler()
 
             async def handler(request: Request) -> Response:
-                _require_local(request, origins)
+                require_local(request, origins)
                 declared = request.headers.get("content-length")
                 if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
                     raise HTTPException(413, "请求内容过大。")
@@ -83,13 +101,11 @@ def sandbox_router(allowed_origins: Iterable[str] = ()) -> APIRouter:
 
     @router.post("/run", response_model=RunResponse)
     async def run(body: RunRequest) -> RunResponse:
-        if not _slots.acquire(blocking=False):
-            raise HTTPException(429, "沙盒正忙，请稍后重试。")
         try:
-            return await run_in_threadpool(run_sandbox, body)
+            return await run_limited(body)
+        except SandboxBusy as exc:
+            raise HTTPException(429, str(exc)) from None
         except ToolchainMissing as exc:
             raise HTTPException(503, str(exc)) from None
-        finally:
-            _slots.release()
 
     return router

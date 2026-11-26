@@ -5,6 +5,9 @@
  * live here.
  */
 export const settingsPhrases: Record<string, string> = {
+  "运行前批准": "Approve before running",
+  "开启后，AI 每次在代码沙盒运行代码前都会请你批准。": "Ask for your approval each time the AI runs code in the sandbox.",
+  "读不到运行批准设置": "Could not load code run approval settings",
   // UpdateRows
   "软件更新": "Software update",
   "系统技能 · 读写常用文件": "System skills · Working with common files",
