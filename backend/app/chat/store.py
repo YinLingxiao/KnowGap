@@ -55,18 +55,45 @@ MAIN_CONTEXT_RESOLVED_THREADS = 10
 logger = logging.getLogger(__name__)
 
 
+_IMAGE_MARKER_RE = re.compile(r"\[\[kg-image:[^\]\r\n]+\]\]")
+_NETLIST_MARKER_RE = re.compile(r"\[\[kg-netlist:[^\]\r\n]+\]\]")
+_FILE_MARKER_RE = re.compile(r"\[\[file:([^|\]\r\n]+)\|([^\]\r\n]*)\]\]")
+_BAD_MARKER_TITLE_PREFIXES = ("kg-image:", "kg-netlist:", "file:")
+_FALLBACK_TITLES = {"新对话", "图片提问", "电路分析", "代码讨论", "附件提问"}
+
+
 def clip(text: str, limit: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
+def strip_title_markers(text: str) -> str:
+    """Remove internal image/netlist/file attachment markers before deriving a display title."""
+    cleaned = _FILE_MARKER_RE.sub(" ", text)
+    cleaned = _IMAGE_MARKER_RE.sub(" ", cleaned)
+    return _NETLIST_MARKER_RE.sub(" ", cleaned)
+
+
 def default_title(content: str) -> str:
-    text = re.sub(r"```.*?(```|$)", " ", content, flags=re.S)
+    files = [m.group(2).strip() for m in _FILE_MARKER_RE.finditer(content) if m.group(2).strip()]
+    has_image = bool(_IMAGE_MARKER_RE.search(content))
+    has_netlist = bool(_NETLIST_MARKER_RE.search(content))
+    has_file = bool(_FILE_MARKER_RE.search(content))
+    stripped = strip_title_markers(content)
+    text = re.sub(r"```.*?(```|$)", " ", stripped, flags=re.S)
     text = re.sub(r"[#>*_`\[\]]", "", text)
     text = " ".join(text.split())
-    if not text:
-        return "代码讨论"
-    return text if len(text) <= 20 else text[:20].rstrip() + "…"
+    if text:
+        return clip(text, 20)
+    if files:
+        return clip(files[0], 20)
+    if has_image:
+        return "图片提问"
+    if has_netlist:
+        return "电路分析"
+    if has_file:
+        return "附件提问"
+    return "代码讨论"
 
 
 def normalize(text: str) -> str:
@@ -310,7 +337,43 @@ class ChatStore:
                 (INTERRUPTED, now()),
             )
             self._prune_thread_update_cards(db)
+            self._repair_marker_titles(db)
         self.import_legacy()
+
+    def _repaired_marker_title(self, db: sqlite3.Connection, conversation_id: str, current_title: str) -> str:
+        """Recompute an auto-generated title that still starts with an internal attachment marker."""
+        first = db.execute(
+            "SELECT content FROM conversation_messages "
+            "WHERE conversation_id = ? AND role = 'user' AND kind = 'text' "
+            "AND json_extract(meta_json, '$.system_event') IS NULL "
+            "ORDER BY seq ASC LIMIT 1",
+            (conversation_id,),
+        ).fetchone()
+        if first is not None:
+            repaired = default_title(first["content"])
+            if repaired and not repaired.startswith(_BAD_MARKER_TITLE_PREFIXES):
+                return repaired
+        if current_title.startswith("file:"):
+            rest = current_title.split("|", 1)[1].strip() if "|" in current_title else ""
+            if rest and not rest.startswith(_BAD_MARKER_TITLE_PREFIXES):
+                return clip(rest, 20)
+            return "附件提问"
+        if current_title.startswith("kg-netlist:"):
+            return "电路分析"
+        return "图片提问"
+
+    def _repair_marker_titles(self, db: sqlite3.Connection) -> None:
+        rows = db.execute(
+            "SELECT id, title FROM conversations "
+            "WHERE title_source = 'auto' "
+            "AND (title LIKE 'kg-image:%' OR title LIKE 'kg-netlist:%' OR title LIKE 'file:%')",
+        ).fetchall()
+        for row in rows:
+            repaired = self._repaired_marker_title(db, row["id"], row["title"])
+            db.execute(
+                "UPDATE conversations SET title = ? WHERE id = ? AND title_source = 'auto'",
+                (repaired, row["id"]),
+            )
 
     def _prune_thread_update_cards(self, db: sqlite3.Connection) -> None:
         """Drop the per-worker-turn progress cards that older versions appended to a main line.
@@ -474,8 +537,15 @@ class ChatStore:
             FROM conversation_messages WHERE conversation_id = ?
         """, (row["id"], row["id"], row["id"], row["id"])).fetchone()
         preview = " ".join((stats["preview"] or "").split())
+        title = row["title"]
+        if row["title_source"] == "auto" and title.startswith(_BAD_MARKER_TITLE_PREFIXES):
+            title = self._repaired_marker_title(db, row["id"], title)
+            db.execute(
+                "UPDATE conversations SET title = ? WHERE id = ? AND title_source = 'auto'",
+                (title, row["id"]),
+            )
         return {
-            "id": row["id"], "title": row["title"], "title_source": row["title_source"],
+            "id": row["id"], "title": title, "title_source": row["title_source"],
             "subject_id": row["subject_id"],
             "kind": row["kind"] or "chat", "parent_id": row["parent_id"],
             "model_key": self._model_key(db, row),
@@ -615,10 +685,23 @@ class ChatStore:
                 db.execute("UPDATE conversations SET subject_id = ? WHERE id = ?", (subject_id, conversation_id))
             return True
 
+    def has_fallback_title(self, conversation_id: str) -> bool:
+        """Whether the conversation still carries an uncustomized placeholder or marker title."""
+        with self.connection() as db:
+            row = db.execute(
+                "SELECT title, title_source FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+        if row is None or row["title_source"] not in {"pending", "auto"}:
+            return False
+        title = row["title"] or ""
+        return title in _FALLBACK_TITLES or title.startswith(_BAD_MARKER_TITLE_PREFIXES)
+
     def set_auto_title(self, conversation_id: str, title: str) -> bool:
         """Update conversation title only if the user has not manually renamed it."""
-        clean = " ".join(title.split()).strip(" \t\r\n\"'“”‘’《》「」。，、！？!?")[:32]
-        if not clean:
+        cleaned = strip_title_markers(title)
+        clean = " ".join(cleaned.split()).strip(" \t\r\n\"'“”‘’《》「」。，、！？!?")[:32]
+        if not clean or clean.startswith(_BAD_MARKER_TITLE_PREFIXES):
             return False
         with self.connection() as db:
             cur = db.execute(
