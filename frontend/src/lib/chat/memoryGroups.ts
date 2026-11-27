@@ -47,7 +47,8 @@ export function stripLayer(entry: string): string {
 
 function userGroupOf(entry: string): UserGroupId | undefined {
   const category = PROFILE_PREFIX_RE.exec(entry)?.[1] as keyof typeof PROFILE_GROUPS | undefined;
-  return category ? PROFILE_GROUPS[category] : undefined;
+  if (category) return PROFILE_GROUPS[category];
+  if (LEGACY_LAYER_PREFIX_RE.exec(entry)?.[1].toLowerCase() === "activity") return "goals";
 }
 
 export function memoryState(memory: Pick<TopicMemory, "kind" | "status">): MemoryState {

@@ -65,13 +65,16 @@ test('memory settings detail keeps the edit command and disables deletion for pr
 });
 
 test('grouping and deletion follow the stored category, preserving the name and unclassified text', () => {
-  const sample = ['[关于我] 称呼：小林', '[关于我] 任意资料', '[目标与习惯] 练习', '讲解偏好：没有分类'];
+  const sample = [
+    '[关于我] 称呼：小林', '[关于我] 任意资料', '[目标与习惯] 练习', '讲解偏好：没有分类',
+    '[Activity] 学习空间「数据结构」：待巩固：栈',
+  ];
   assert.deepEqual(groups.userRows(sample, null).map(({ id, details }) => [id, details]), [
     ['profile', ['称呼：小林', '任意资料']],
     ['preferences', []],
-    ['goals', ['练习']],
+    ['goals', ['练习', '学习空间「数据结构」：待巩固：栈']],
   ]);
-  assert.deepEqual(groups.userNotesWithout('profile', sample), [sample[0], sample[2], sample[3]]);
+  assert.deepEqual(groups.userNotesWithout('profile', sample), [sample[0], sample[2], sample[3], sample[4]]);
   assert.deepEqual(groups.userNotesWithout('goals', sample), [sample[0], sample[1], sample[3]]);
   assert.equal(groups.stripLayer('[学习偏好] [Identity]'), '[Identity]');
 });

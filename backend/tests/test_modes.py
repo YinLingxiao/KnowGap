@@ -24,9 +24,9 @@ MODES = ("explain", "solve", "practice", "plan", "research", "organize", "review
 ROWS = [{"role": "user", "content": "你好", "kind": "text", "status": "complete", "meta_json": "{}"}]
 
 MODE_NONE_BASELINE = {
-    "main": (8145, "ffdd77d399552400"),
-    "thread": (16363, "7c4b67449f7e52e7"),
-    "chat": (14516, "bf0e58ce3eea703a"),
+    "main": (8031, "7cecd6c78f1f4fdc"),
+    "thread": (16249, "752caebd5d4a2150"),
+    "chat": (14477, "c8651bad4f1faa6d"),
 }
 
 

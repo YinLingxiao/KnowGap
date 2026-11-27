@@ -54,7 +54,7 @@ def test_startup_migrates_legacy_profile_once_and_keeps_pending_and_undo(tmp_pat
     ]
     expected = [
         "[关于我] 称呼：小林", "[学习偏好] 讲解偏好：先举例", "[目标与习惯] 阶段目标：通过期末",
-        "[目标与习惯] 近期动态：本周复习", "[学习偏好] 用对照表记概念", "[目标与习惯] 学习习惯：周日复盘",
+        "[Activity] 近期动态：本周复习", "[学习偏好] 用对照表记概念", "[目标与习惯] 学习习惯：周日复盘",
         "[关于我] 未知内容\n保留第二行", "[关于我] [Foreign] 保留未知前缀", "[关于我] 专业：计算机",
     ]
     with store.connection() as db:

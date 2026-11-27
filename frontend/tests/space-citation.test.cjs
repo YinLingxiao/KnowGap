@@ -101,7 +101,7 @@ const source = {
 };
 const request = { documentId: source.documentId, title: source.title, page: source.page, excerpt: source.excerpt };
 
-function harness({ narrow = false } = {}) {
+function harness({ narrow = false, dependencies = {} } = {}) {
   const runtime = hooks();
   const listeners = new Map();
   const storage = new Map();
@@ -127,6 +127,7 @@ function harness({ narrow = false } = {}) {
     '@/hooks/useSlidingThumb': { useSlidingThumb: () => null },
     './MessageList': { MessageList: MessageListStub },
     '../MaterialPreviewPanel': { MaterialPreviewPanel: PreviewStub },
+    ...dependencies,
   }, browser);
   const messagesFor = (conversationId) => ({ messages: [{
     id: `${conversationId}-reply`, conversationId, role: 'assistant', kind: 'text',
@@ -247,6 +248,48 @@ test('Escape closes the preview and its listener is removed on unmount', () => {
   assert.equal(h.listenerCount('keydown'), 1);
   h.runtime.unmount();
   assert.equal(h.listenerCount('keydown'), 0);
+});
+
+test('空间页更多菜单可打开设置，并在删除前询问资料去向', async () => {
+  const confirmation = hooks();
+  const { SpaceDeleteConfirmation } = load('components/chat/SpaceDeleteConfirmation.tsx', {
+    react: { ...confirmation.react, useId: () => 'space-materials' },
+  });
+  const h = harness({ dependencies: { './SpaceDeleteConfirmation': { SpaceDeleteConfirmation } } });
+  const edits = [];
+  const deletions = [];
+  h.props.subject = { ...h.props.subject, materialCount: 2 };
+  h.props.onEdit = (...args) => edits.push(args);
+  h.props.onDelete = async (materials) => { deletions.push(materials); return true; };
+
+  const more = () => findAll(h.tree(), (node) => node.props['aria-label'] === '更多操作')[0];
+  const button = (tree, label) => findAll(tree, (node) => node.type === 'button' && node.props.children === label)[0];
+  h.render();
+  more().props.onClick();
+  h.render();
+  button(h.tree(), '编辑空间').props.onClick();
+  h.render();
+  assert.deepEqual(edits, [[]]);
+  assert.equal(more().props['aria-expanded'], false);
+
+  more().props.onClick();
+  h.render();
+  button(h.tree(), '删除空间').props.onClick();
+  h.render();
+  assert.deepEqual(deletions, []);
+  const renderConfirmation = () => {
+    const [element] = findAll(h.tree(), (node) => node.type === SpaceDeleteConfirmation);
+    return confirmation.render(SpaceDeleteConfirmation, element.props);
+  };
+  const radios = (tree) => findAll(tree, (node) => node.type === 'input' && node.props.type === 'radio');
+  const tree = renderConfirmation();
+  assert.equal(findAll(tree, (node) => node.type === 'legend')[0].props.children, '空间资料去向');
+  assert.deepEqual(radios(tree).map((node) => node.props.checked), [true, false]);
+  radios(tree)[1].props.onChange();
+  await button(renderConfirmation(), '删除').props.onClick();
+  assert.deepEqual(deletions, ['delete']);
+  h.render();
+  assert.equal(findAll(h.tree(), (node) => node.type === SpaceDeleteConfirmation).length, 0);
 });
 
 // Source-card clicks use the real MessageList. Markdown's exact label/button
