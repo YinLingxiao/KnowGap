@@ -66,49 +66,56 @@
 .header {
   display: flex;
   flex: none;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 12px 10px 14px;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px 8px 10px;
 }
 
-.header blockquote {
+/* 被选中的原文：和输入框上方的引用条同一种胶囊 */
+.quote {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-  margin: 3px 0 0;
-  padding-inline-start: 9px;
-  border-inline-start: 2px solid var(--accent-soft-strong, var(--border-strong));
+  margin: 0;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  background: var(--bg-user-bubble);
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: 1.45;
+  line-height: 1.35;
 }
 
-.header button {
+.quote svg { flex: none; color: var(--text-tertiary); }
+
+.quote span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--text-tertiary);
   transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
 }
 
-.header button:hover { background: var(--bg-hover); color: var(--text); }
-.header button:focus-visible { outline: var(--focus-ring); }
+.close:hover { background: var(--bg-hover); color: var(--text); }
+.close:focus-visible { outline: var(--focus-ring); }
 
 .transcript {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 14px 8px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 4px 10px 8px;
   scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
 }
@@ -116,52 +123,72 @@
 .turns {
   display: flex;
   flex-direction: column;
+  gap: 12px;
   min-width: 0;
 }
 
+/* 一问一答：提问在右、回答在左，两边都是气泡 */
 .turn {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   animation: aside-turn-in 200ms var(--ease-out) both;
 }
 
-.turn > div {
-  min-width: 0;
-}
-
-.turn + .turn {
-  margin-top: 13px;
-  padding-top: 13px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.question {
+.ask {
   align-self: flex-end;
-  max-width: 92%;
+  max-width: 85%;
   margin: 0;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  background: var(--bg-subtle);
-  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 18px;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   font-size: var(--text-sm);
+  line-height: 1.45;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.reply,
+.replyError {
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-width: 92%;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.reply {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.reply :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4):first-child { margin-top: 0; }
+.reply :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4):last-child { margin-bottom: 0; }
+
+.replyError {
+  background: var(--red-soft);
+  color: var(--red);
 }
 
 .waiting {
   display: flex;
   gap: 4px;
   align-items: center;
-  height: 22px;
-  padding-inline-start: 2px;
+  height: 36px;
+  padding-block: 0;
   color: var(--text-secondary);
 }
 
 .waiting i {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
   animation: aside-breathe 900ms var(--ease-out) infinite alternate;
@@ -183,44 +210,65 @@
 
 .footer {
   flex: none;
-  padding: 0 12px 12px;
+  padding: 2px 10px 10px;
 }
+
+/* 圆角输入框，发送键在框内右侧 */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  transition: border-color var(--t-hover) var(--ease-out);
+}
+
+.composer:focus-within { border-color: var(--border-strong); }
 
 .input {
   field-sizing: content;
   display: block;
+  flex: 1;
   box-sizing: border-box;
-  width: 100%;
-  min-height: 34px;
+  min-width: 0;
+  min-height: 28px;
   max-height: 88px;
   margin: 0;
-  padding: 7px 9px;
+  padding: 5px 0;
   resize: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border: none;
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
   line-height: 1.4;
-  transition:
-    border-color var(--t-hover) var(--ease-out),
-    box-shadow var(--t-hover) var(--ease-out);
 }
 
 .input::placeholder { color: var(--text-tertiary); }
-.input:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
+.input:focus-visible { outline: none; }
 .input:disabled { color: var(--text-secondary); }
 
-.error {
-  margin: 0;
-  color: var(--red);
-  font-size: var(--text-sm);
+.send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-active);
+  color: var(--text-tertiary);
+  transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
 }
+
+.send[data-ready] {
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+.send[data-ready]:hover { background: var(--accent-solid-hover); }
+.send:focus-visible { outline: var(--focus-ring); }
 
 /*
  * 展开：先在选区处「点」出一个直径约 10px 的强调色圆点，平滑舒展成框；
@@ -308,7 +356,7 @@
   .panel, .panel::before, .frame, .panel[data-side="above"] .frame,
   .closing, .closing::before, .closing .frame, .panel[data-side="above"].closing .frame,
   .turn, .waiting i, .streaming > div > :last-child::after { animation: none; }
-  .panel[data-ready], .header button, .input { transition: none; }
+  .panel[data-ready], .close, .composer, .send { transition: none; }
 }
 
 :global(:root[data-motion="reduced"]) .panel,
@@ -324,5 +372,6 @@
 :global(:root[data-motion="reduced"]) .streaming > div > :last-child::after { animation: none; }
 
 :global(:root[data-motion="reduced"]) .panel[data-ready],
-:global(:root[data-motion="reduced"]) .header button,
-:global(:root[data-motion="reduced"]) .input { transition: none; }
+:global(:root[data-motion="reduced"]) .close,
+:global(:root[data-motion="reduced"]) .composer,
+:global(:root[data-motion="reduced"]) .send { transition: none; }
