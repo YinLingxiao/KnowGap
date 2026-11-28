@@ -1,7 +1,7 @@
 """Dynamic thinking-effort routing for image questions. Pure functions, so every rule is unit-tested.
 
 Concept questions and simple circuits are forced to `low` to avoid overthinking; multi-step
-comprehensive derivations get `high`. The user's Composer choice of "标准（off）" is a cap.
+comprehensive derivations get `high`.
 """
 
 from dataclasses import asdict, dataclass

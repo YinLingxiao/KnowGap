@@ -1,4 +1,4 @@
-"""Per-student storage for uploaded images, cached extractions, analyses and netlist versions.
+"""Per-student storage for uploaded images, cached extractions and netlist versions.
 
 Files live next to the SQLite database under vision/<sha256(student)>/ so one student can never
 address another's data, even with a guessed id. Ids are random and validated before touching disk.

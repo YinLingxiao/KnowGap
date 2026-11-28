@@ -359,6 +359,8 @@ def test_crud_outlines_and_cross_space_evidence_isolation(tmp_path):
         assert other["id"] != parent["id"]
         with pytest.raises(LookupError, match="父知识点"):
             create_knowledge_point(store, student, left_id, "越界子点", parent_id=other["id"])
+        with pytest.raises(ValueError, match="循环"):
+            create_knowledge_point(store, student, left_id, "栈", parent_id=child["id"])
         with pytest.raises(LookupError):
             write_outline_knowledge(store, student, left_id, [{"name": "临时", "parent_name": "缺失"}])
         assert "临时" not in knowledge(client, left_id)
