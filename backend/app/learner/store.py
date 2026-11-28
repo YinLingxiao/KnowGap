@@ -9,7 +9,6 @@ from typing import TypedDict
 from app.memory.store import new_id
 
 _ATTACK_PREFIX = re.compile(r"^(?:专项|focus)\s*[:：]\s*", re.IGNORECASE)
-_UNSET = object()
 
 
 class OutlinePoint(TypedDict, total=False):
@@ -108,41 +107,6 @@ def create_knowledge_point(store, student_id: str, subject_id: str, name: str, *
         if parent_id is not None:
             _set_parent(db, point, parent_id)
         return dict(_point(db, student_id, subject_id, point["id"]))
-
-
-def update_knowledge_point(store, student_id: str, subject_id: str, knowledge_id: str, *, name: str | None = None,
-                           description: str | None = None, sort_order: int | None = None, parent_id=_UNSET) -> dict | None:
-    with store.connection() as db:
-        db.execute("BEGIN IMMEDIATE")
-        point = _point(db, student_id, subject_id, knowledge_id)
-        if point is None:
-            return None
-        name = point["name"] if name is None else clean_name(name)
-        key = name_key(name)
-        if not key:
-            raise ValueError("知识点名称不能为空。")
-        duplicate = db.execute(
-            "SELECT id FROM knowledge_points WHERE student_id = ? AND subject_id = ? AND name_key = ? AND id != ?",
-            (student_id, subject_id, key, knowledge_id),
-        ).fetchone()
-        if duplicate is not None:
-            raise ValueError("此空间已有同名知识点。")
-        if parent_id is not _UNSET:
-            _set_parent(db, point, parent_id)
-        db.execute("""
-            UPDATE knowledge_points SET name = ?, name_key = ?, description = COALESCE(?, description),
-                sort_order = COALESCE(?, sort_order)
-            WHERE id = ?
-            """, (name, key, description.strip()[:300] if description is not None else None, sort_order, knowledge_id))
-        return dict(_point(db, student_id, subject_id, knowledge_id))
-
-
-def delete_knowledge_point(store, student_id: str, subject_id: str, knowledge_id: str) -> bool:
-    with store.connection() as db:
-        return db.execute(
-            "DELETE FROM knowledge_points WHERE student_id = ? AND subject_id = ? AND id = ?",
-            (student_id, subject_id, knowledge_id),
-        ).rowcount == 1
 
 
 def write_outline_knowledge(store, student_id: str, subject_id: str, entries: Iterable[OutlinePoint], *,

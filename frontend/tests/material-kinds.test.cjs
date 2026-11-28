@@ -40,12 +40,3 @@ test('kindFromFilename：按后缀归档，旧版 Office 归到新版类型', ()
   assert.equal(kinds.kindFromFilename('README'), null);
   assert.equal(kinds.kindFromFilename('a.pdf.exe'), null);
 });
-
-test('isMaterialKind：只认后端资料接口的七种类型', () => {
-  for (const kind of ['pdf', 'md', 'txt', 'csv', 'docx', 'pptx', 'xlsx']) {
-    assert.equal(kinds.isMaterialKind(kind), true, kind);
-  }
-  assert.equal(kinds.isMaterialKind('doc'), false);
-  assert.equal(kinds.isMaterialKind(''), false);
-  assert.equal(kinds.isMaterialKind(undefined), false);
-});

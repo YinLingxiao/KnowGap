@@ -20,7 +20,6 @@ from app.vision.schemas import MAX_IMAGE_BYTES
 MAX_SIDE = 12000
 IMAGE_ID_RE = re.compile(r"^img_[A-Za-z0-9_-]{16,40}$")
 NETLIST_ID_RE = re.compile(r"^net_[A-Za-z0-9_-]{16,40}$")
-ANALYSIS_ID_RE = re.compile(r"^ana_[A-Za-z0-9_-]{16,40}$")
 
 
 class ImageRejected(ValueError):
@@ -161,18 +160,6 @@ class VisionStore:
         if path:
             atomic_write_json(path, {"key": key, "extraction": extraction})
 
-    # ---- analyses: the authoritative copy of an annotation card ----
-    def save_analysis(self, student_id: str, widget: dict) -> str:
-        analysis_id = _new_id("ana")
-        atomic_write_json(self._dir(student_id) / "analyses" / f"{analysis_id}.json",
-                          {"analysis_id": analysis_id, "widget": widget, "created_at": time.time()})
-        return analysis_id
-
-    def analysis(self, student_id: str, analysis_id: str) -> dict | None:
-        if not ANALYSIS_ID_RE.fullmatch(analysis_id or ""):
-            return None
-        return read_json(self._dir(student_id) / "analyses" / f"{analysis_id}.json")
-
     # ---- netlists ----
     def _netlist_path(self, student_id: str, netlist_id: str) -> Path | None:
         if not NETLIST_ID_RE.fullmatch(netlist_id or ""):
@@ -199,13 +186,6 @@ class VisionStore:
     def netlist(self, student_id: str, netlist_id: str) -> dict | None:
         path = self._netlist_path(student_id, netlist_id)
         return read_json(path) if path else None
-
-    def netlist_version(self, student_id: str, netlist_id: str, version: int) -> tuple[dict, bool] | None:
-        """Returns (netlist, confirmed) for one version. Only the latest version can be confirmed."""
-        record = self.netlist(student_id, netlist_id)
-        if not record or str(version) not in record["versions"]:
-            return None
-        return record["versions"][str(version)], record["confirmed"] and record["version"] == version
 
     def confirm_netlist(self, student_id: str, netlist_id: str, version: int, netlist: dict | None) -> dict:
         """Confirm as-is (netlist=None) or with corrections (new version). Stale cards are rejected."""

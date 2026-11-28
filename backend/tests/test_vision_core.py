@@ -11,7 +11,7 @@ from pydantic import SecretStr
 from app.agents.llm import ProviderError
 from app.vision import circuit_netlist as cn
 from app.vision.grounding import extract, extraction_prompt, json_object, normalize_bbox, parse_extraction
-from app.vision.routing import apply_user_cap, route_circuit_card, route_circuit_solve, route_problem
+from app.vision.routing import route_circuit_card, route_circuit_solve, route_problem
 from app.vision.settings import VisionConfig
 from app.vision.store import ImageRejected, VersionConflict, VisionStore, sniff_image
 
@@ -293,12 +293,6 @@ def test_circuit_routing_matches_eval_simple_complex_split():
     assert route_circuit_solve({**simple, "has_controlled_source": True}).effort == "high"
 
 
-def test_user_cap():
-    capped = apply_user_cap(route_problem("problem", 6), "off")
-    assert capped.effort == "low" and capped.source == "user"
-    assert apply_user_cap(route_problem("problem", 6), "medium").effort == "high"
-
-
 # ---------- store ----------
 
 @pytest.mark.parametrize("data, expected", [
@@ -353,8 +347,7 @@ def test_netlist_versions_and_confirmation(tmp_path):
     fixed["branches"][1]["to"] = "GND"
     confirmed = store.confirm_netlist("alice", netlist_id, 1, fixed)
     assert confirmed["version"] == 2 and confirmed["confirmed"]
-    assert store.netlist_version("alice", netlist_id, 2) == (fixed, True)
-    assert store.netlist_version("alice", netlist_id, 1) == (draft, False)  # old draft is never "confirmed"
+    assert store.netlist("alice", netlist_id)["versions"] == {"1": draft, "2": fixed}
 
     with pytest.raises(VersionConflict):
         store.confirm_netlist("alice", netlist_id, 1, None)  # stale card

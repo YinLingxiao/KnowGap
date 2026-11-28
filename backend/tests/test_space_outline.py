@@ -399,8 +399,7 @@ def test_confirm_edits_and_restore(tmp_path):
         confirmed = edit(client, subject, deleted, "confirm").json()
         assert confirmed["confirmed"] is True and confirmed["can_generate_route"] is True
         assert edit(client, subject, deleted, "confirm").json() == confirmed
-        assert outline.is_outline_confirmed(store, student_id, subject_id) is True
-        assert outline.is_outline_confirmed(store, "wrong-student", subject_id) is False
+        assert outline.outline_confirmed_event(store, "wrong-student", subject_id) is None
         assert outline.outline_confirmed_event(store, student_id, subject_id) == confirmed["confirmation_event"]
         assert existing["id"] in confirmed["confirmation_event"]["knowledge_ids"]
         knowledge = client.get(f"/api/subjects/{subject_id}/knowledge").json()["knowledge"]

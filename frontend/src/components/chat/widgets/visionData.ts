@@ -419,8 +419,6 @@ export type MarkerSegment =
   | { kind: "image"; imageId: string }
   | { kind: "netlist"; netlistId: string; version: number };
 
-export const imageMarker = (imageId: string) => `[[kg-image:${imageId}]]`;
-
 const IMAGE_LINE_RE = /^\[\[kg-image:img_[A-Za-z0-9_-]{16,40}\]\]$/;
 
 /** Composer draft: images sit on their own lines before the typed text, so the textarea only shows the text. */

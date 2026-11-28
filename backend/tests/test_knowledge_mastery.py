@@ -14,9 +14,7 @@ from app.chat.store import ChatStore
 from app.learner import migrate
 from app.learner.mastery import Evidence, calculate_mastery
 from app.learner.query import subject_knowledge_mastery
-from app.learner.store import (
-    create_knowledge_point, delete_knowledge_point, update_knowledge_point, write_outline_knowledge,
-)
+from app.learner.store import create_knowledge_point, write_outline_knowledge
 from app.main import create_app
 from app.memory.store import Store, now
 from app.services.materials import MaterialStore
@@ -359,17 +357,11 @@ def test_crud_outlines_and_cross_space_evidence_isolation(tmp_path):
         assert create_knowledge_point(store, student, left_id, " STACK  FRAME ")["id"] == child["id"]
         other = create_knowledge_point(store, student, right_id, "栈")
         assert other["id"] != parent["id"]
-        assert update_knowledge_point(store, student, right_id, child["id"], name="越界") is None
-        assert not delete_knowledge_point(store, student, right_id, child["id"])
         with pytest.raises(LookupError, match="父知识点"):
-            update_knowledge_point(store, student, left_id, child["id"], parent_id=other["id"])
-        with pytest.raises(ValueError, match="循环"):
-            update_knowledge_point(store, student, left_id, parent["id"], parent_id=child["id"])
+            create_knowledge_point(store, student, left_id, "越界子点", parent_id=other["id"])
         with pytest.raises(LookupError):
             write_outline_knowledge(store, student, left_id, [{"name": "临时", "parent_name": "缺失"}])
         assert "临时" not in knowledge(client, left_id)
-        assert update_knowledge_point(store, student, left_id, child["id"], name="栈帧")["name"] == "栈帧"
-        assert delete_knowledge_point(store, student, left_id, child["id"])
 
         old = save_memory(store, student, store.subject(left_id, student), "栈", "left")
         baseline = knowledge(client, left_id)["栈"]
