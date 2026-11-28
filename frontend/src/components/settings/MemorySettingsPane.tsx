@@ -11,7 +11,7 @@ import {
   environmentRow, splitEntries, stripLayer, topicRows, userNotesWithout, userRows,
   type MemoryGroupId, type MemoryRow, type MemoryState, type TopicRow, type UserGroupId,
 } from "@/lib/chat/memoryGroups";
-import type { LearnerMemory, Subject } from "@/lib/chat/types";
+import type { AgentNotesView, LearnerMemory, MemoryPromotion, Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
 import { MemoryFileTools } from "./MemoryFileTools";
 import styles from "./MemorySettingsPane.module.css";
@@ -22,6 +22,7 @@ interface PendingItem {
   id: string;
   content: string;
   oldText: string;
+  sourceSpaces: string[];
 }
 
 const CONFIRM_RESET_MS = 3000;
@@ -51,15 +52,17 @@ function stateLabel(state: MemoryState, tx: Tx): string {
 }
 
 const isTopic = (row: MemoryRow): row is TopicRow => row.id.startsWith("topic:");
+const promotionRowId = (id: string) => `promotion:${id}` as const;
 
 /** 设置 · 记忆：一张列表（标题 · 一行概要 · 更新时间），点进去看详情或删除；改动交给底部一句话。 */
 export function MemorySettingsPane() {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const [openId, setOpenId] = useState<MemoryGroupId | null>(null);
   const [loading, setLoading] = useState(true);
   const [approval, setApproval] = useState<boolean | null>(null);
   const [userNotes, setUserNotes] = useState<string[]>([]);
   const [memoryNotes, setMemoryNotes] = useState<string[]>([]);
+  const [promotions, setPromotions] = useState<MemoryPromotion[]>([]);
   const [updatedAt, setUpdatedAt] = useState<{ user: string | null; memory: string | null }>({ user: null, memory: null });
   const [pending, setPending] = useState<PendingItem[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -71,10 +74,11 @@ export function MemorySettingsPane() {
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const confirmTimer = useRef(0);
 
-  const applyNotes = (notes: { user: string; memory: string; updatedAt: { user: string | null; memory: string | null } }) => {
+  const applyNotes = (notes: AgentNotesView) => {
     setUserNotes(splitEntries(notes.user));
     setMemoryNotes(splitEntries(notes.memory));
     setUpdatedAt(notes.updatedAt);
+    setPromotions(notes.promotions);
   };
 
   const loadAll = useCallback(async () => {
@@ -103,19 +107,25 @@ export function MemorySettingsPane() {
   const rows = useMemo(() => ({
     about: userRows(userNotes, updatedAt.user),
     topics: topicRows(learnerMemories, subjects.map((subject) => subject.id)),
-    environment: environmentRow(memoryNotes, updatedAt.memory),
-  }), [learnerMemories, memoryNotes, subjects, updatedAt, userNotes]);
+    promotions: promotions.map((item): MemoryRow => ({
+      id: promotionRowId(item.id), details: [item.content.replace(/^跨科目薄弱点：/, "")], updatedAt: item.updatedAt,
+    })),
+    environment: environmentRow(memoryNotes.filter((entry) => !promotions.some((item) => item.content === entry)), updatedAt.memory),
+  }), [learnerMemories, memoryNotes, promotions, subjects, updatedAt, userNotes]);
 
-  const allRows: MemoryRow[] = [...rows.about, ...rows.topics, ...(rows.environment ? [rows.environment] : [])];
+  const allRows: MemoryRow[] = [...rows.about, ...rows.topics, ...rows.promotions, ...(rows.environment ? [rows.environment] : [])];
   const open = openId ? allRows.find((row) => row.id === openId) ?? null : null;
 
   const subjectOf = (row: TopicRow) => subjects.find((subject) => subject.id === row.subjectId) ?? null;
+  const promotionOf = (row: MemoryRow | null) => promotions.find((item) => row?.id === promotionRowId(item.id));
+  const openPromotion = promotionOf(open);
 
   const titleOf = (row: MemoryRow): string => {
     if (isTopic(row)) return subjectOf(row)?.name ?? tx("通用知识点");
     if (row.id === "profile") return tx("关于我");
     if (row.id === "preferences") return tx("学习偏好");
     if (row.id === "goals") return tx("目标与习惯");
+    if (promotionOf(row)) return tx("跨科目薄弱点");
     return tx("路径与约定");
   };
 
@@ -174,12 +184,16 @@ export function MemorySettingsPane() {
     setDeleting(true);
     setBanner(null);
     try {
+      const promotion = promotionOf(row);
       if (isTopic(row)) {
         for (const point of row.points) await chatApi.deleteMemory(point.id);
         const removed = new Set(row.points.map((point) => point.id));
         setLearnerMemories((current) => current.filter((item) => !removed.has(item.id)));
+      } else if (promotion) {
+        await chatApi.deleteAgentMemory(promotion.id);
+        applyNotes(await chatApi.agentNotes());
       } else if (row.id === "environment") {
-        applyNotes(await chatApi.saveAgentNote("memory", ""));
+        applyNotes(await chatApi.saveAgentNote("memory", "", true));
       } else {
         applyNotes(await chatApi.saveAgentNote("user", userNotesWithout(row.id as UserGroupId, userNotes).join("\n§\n")));
       }
@@ -269,6 +283,13 @@ export function MemorySettingsPane() {
             <dd>{fullDate(open.updatedAt, tx)}</dd>
             <dt>{tx("概要")}</dt>
             <dd>{summaryOf(open)}</dd>
+            {openPromotion && (
+              <>
+                <dt>{tx("来源空间")}</dt>
+                <dd>{openPromotion.sourceSpaces?.join(" · ")}</dd>
+                {openPromotion.resolved && <><dt>{t("memory.statusLabel")}</dt><dd>{tx("来源空间均已解决")}</dd></>}
+              </>
+            )}
             {/* 只有一条时概要就是全部内容，不再重复一遍 */}
             {(isTopic(open) ? open.points.length > 0 : open.details.length > 1) && (
               <>
@@ -312,7 +333,11 @@ export function MemorySettingsPane() {
               <p className={styles.pendingHead}>{tx("有 {count} 条待确认的记忆修改", { count: pending.length })}</p>
               {pending.map((item) => (
                 <div key={item.id} className={styles.pendingRow}>
-                  <span className={styles.pendingText}>{stripLayer(item.content || item.oldText)}</span>
+                  <span className={styles.pendingText}>
+                    {item.sourceSpaces.length
+                      ? `${tx("跨科目薄弱点")} · ${item.content.replace(/^跨科目薄弱点：/, "")} · ${tx("来源空间")} · ${item.sourceSpaces.join(" · ")}`
+                      : stripLayer(item.content || item.oldText)}
+                  </span>
                   <button type="button" className={styles.pendingAllow} onClick={() => void handlePending(item.id, true)}>{tx("同意")}</button>
                   <button type="button" className={styles.pendingDeny} onClick={() => void handlePending(item.id, false)}>{tx("拒绝")}</button>
                 </div>
@@ -323,7 +348,7 @@ export function MemorySettingsPane() {
           {loading ? <p className={styles.empty}>{tx("正在读取记忆…")}</p> : (
             <>
               {section(tx("关于你"), rows.about)}
-              {section(tx("学习主题"), rows.topics)}
+              {section(tx("学习主题"), [...rows.topics, ...rows.promotions])}
               {section(tx("环境与资料"), rows.environment ? [rows.environment] : [])}
             </>
           )}

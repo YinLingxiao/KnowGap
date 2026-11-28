@@ -2,7 +2,7 @@
 // 只做数据整理，文案翻译留给组件。
 
 export type UserGroupId = "profile" | "preferences" | "goals";
-export type MemoryGroupId = UserGroupId | "environment" | `topic:${string}`;
+export type MemoryGroupId = UserGroupId | "environment" | `topic:${string}` | `promotion:${string}`;
 export type MemoryState = "review" | "improving" | "mastered";
 
 export interface MemoryRow {

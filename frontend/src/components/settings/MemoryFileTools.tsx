@@ -4,7 +4,7 @@ import { toApiError } from "@/lib/api/errors";
 import { chatApi, MEMORY_MARKDOWN_NAMES } from "@/lib/chat/api";
 import { splitEntries } from "@/lib/chat/memoryGroups";
 import type {
-  CuratedMemoryNotes, CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
+  AgentNotesView, CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
 } from "@/lib/chat/types";
 import styles from "./MemorySettingsPane.module.css";
 
@@ -36,8 +36,8 @@ const sources: Record<MemoryVersionSummary["source"], string> = {
 };
 
 interface Props {
-  updatedAt: CuratedMemoryNotes["updatedAt"];
-  onChange: (notes: CuratedMemoryNotes) => void;
+  updatedAt: AgentNotesView["updatedAt"];
+  onChange: (notes: AgentNotesView) => void;
 }
 
 export function MemoryFileTools({ updatedAt, onChange }: Props) {

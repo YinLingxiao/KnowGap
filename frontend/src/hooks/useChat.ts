@@ -861,10 +861,12 @@ export function useChat(notify: Notify, userId: string) {
     };
     const visible = () => { if (!document.hidden) refresh(); };
     window.addEventListener("focus", refresh);
+    window.addEventListener(MEMORY_CHANGED_EVENT, refresh);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("knowgap:outbox-dispatched", refresh);
     return () => {
       window.removeEventListener("focus", refresh);
+      window.removeEventListener(MEMORY_CHANGED_EVENT, refresh);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("knowgap:outbox-dispatched", refresh);
     };

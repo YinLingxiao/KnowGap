@@ -25,13 +25,15 @@ class FakeChat:
     不占用 analyses、也不记进 analysis_calls，所以支线合并带来的后台调用不会打乱其他测试的顺序。
     子类覆盖 complete_json 时同样适用（见 __init_subclass__）。"""
 
-    def __init__(self, replies=(), analyses=(), space_memory=()):
+    def __init__(self, replies=(), analyses=(), space_memory=(), promotions=()):
         self.replies = list(replies)
         self.analyses = list(analyses)
         self.calls = []
         self.analysis_calls = []
         self.space_memory = list(space_memory)
         self.space_memory_calls = []
+        self.promotions = list(promotions)
+        self.promotion_calls = []
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -42,6 +44,8 @@ class FakeChat:
         async def complete_json(self, messages, _own=own):
             if is_space_memory_call(messages):
                 return FakeChat._space_memory_reply(self, messages)
+            if messages and messages[0].get("content", "").startswith("判断给定候选误区"):
+                return await self._promotion_reply(messages)
             return await _own(self, messages)
 
         cls.complete_json = complete_json
@@ -64,9 +68,19 @@ class FakeChat:
             yield "text", reply[start:start + 4]
         yield "finish", "stop"
 
+    async def _promotion_reply(self, messages):
+        if not hasattr(self, "promotion_calls"):
+            self.promotion_calls, self.promotions = [], []
+        payload = json.loads(messages[-1]["content"])
+        self.promotion_calls.append(payload)
+        result = self.promotions.pop(0) if self.promotions else {}
+        return result(payload) if callable(result) else result
+
     async def complete_json(self, messages):
         if is_space_memory_call(messages):
             return self._space_memory_reply(messages)
+        if messages and messages[0].get("content", "").startswith("判断给定候选误区"):
+            return await self._promotion_reply(messages)
         self.analysis_calls.append(json.loads(messages[-1]["content"]))
         result = self.analyses.pop(0) if self.analyses else {}
         if isinstance(result, Exception):

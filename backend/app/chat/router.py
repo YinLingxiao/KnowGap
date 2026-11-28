@@ -60,6 +60,7 @@ class PreferenceDecision(BaseModel):
 class AgentNoteBody(BaseModel):
     target: str = Field(pattern="^(user|memory)$")
     content: str = ""
+    preserve_promotions: bool = False
 
 
 MemoryTarget = Literal["user", "memory"]
@@ -611,7 +612,10 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
     @router.put("/agent-memory")
     async def save_agent_memory(body: AgentNoteBody):
         try:
-            return await service.write_curated(store.save_agent_note, current_student(), body.target, body.content)
+            return await service.write_curated(
+                store.save_agent_note, current_student(), body.target, body.content,
+                preserve_promotions=body.preserve_promotions,
+            )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -709,12 +713,13 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return memories if subject_id is None else [m for m in memories if m.subject_id == subject_id]
 
     @router.patch("/learner-memories/{memory_id}", response_model=LearnerMemory)
-    def correct_memory(memory_id: str, body: UpdateMemory):
+    async def correct_memory(memory_id: str, body: UpdateMemory):
         if not body.model_fields_set:
             raise HTTPException(422, "请提供要修改的内容。")
+        student_id = current_student()
         try:
             memory = store.update_memory(
-                memory_id, current_student(), body.summary, body.status,
+                memory_id, student_id, body.summary, body.status,
                 body.subject_id if "subject_id" in body.model_fields_set else UNSET,
             )
         except ValueError as exc:
@@ -723,6 +728,11 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             raise HTTPException(404, str(exc)) from None
         if memory is None:
             raise HTTPException(404, "记忆不存在或已删除。")
+        if memory.kind == "misconception" and memory.subject_id is not None and memory.status != "resolved":
+            evidence = next((item for item in memory.evidence if item.source_available and item.message_id), None)
+            replies = store.replies(evidence.message_id) if evidence else []
+            service.schedule_promotion(student_id, [memory.id], evidence.conversation_id if evidence else None,
+                                       replies[-1]["id"] if replies else None)
         return memory
 
     @router.delete("/learner-memories/{memory_id}", status_code=204)

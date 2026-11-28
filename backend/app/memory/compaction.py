@@ -11,6 +11,7 @@ from app.memory.curated import (
     LIMITS, PROFILE_PREFIX_RE, join_entries, normalize_profile_entry, profile_field, scan, split_entries,
     strip_profile_prefix,
 )
+from app.memory.promotion import PREFIX as PROMOTION_PREFIX
 
 logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 20
@@ -60,7 +61,7 @@ def _group(target: str, entry: str) -> tuple[str, str] | None:
     if scan(entry):
         return None
     if target == "memory":
-        return "", ""
+        return None if entry.startswith(PROMOTION_PREFIX) else ("", "")
     prefix = PROFILE_PREFIX_RE.match(entry)
     if not prefix or prefix[1].lower() == "activity":
         return None
@@ -95,8 +96,8 @@ def _validate(raw, target: str, entries: list[str], eligible: dict[int, tuple[st
             return None
         if target == "user":
             content = normalize_profile_entry(content, fallback=eligible[ids[0]][0])
-            if _group(target, content) != eligible[ids[0]]:
-                return None
+        if _group(target, content) != eligible[ids[0]]:
+            return None
         originals = [entries[index] for index in ids]
         if content in originals and any(strip_profile_prefix(entry) not in content for entry in originals):
             return None

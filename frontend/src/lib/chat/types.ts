@@ -117,14 +117,21 @@ export interface MemoryWriteItem {
   id: string;
   layer: "USER" | "MEMORY";
   content: string;
+  sourceSpaces?: string[];
+}
+
+export interface MemoryPromotion extends MemoryWriteItem {
+  resolved: boolean;
+  updatedAt: string | null;
 }
 
 export type CuratedMemoryTarget = "user" | "memory";
 export type MemoryMarkdownFiles = Partial<Record<CuratedMemoryTarget, string>>;
 
-export interface CuratedMemoryNotes extends Record<CuratedMemoryTarget, string> {
+export interface AgentNotesView extends Record<CuratedMemoryTarget, string> {
   limits: Record<CuratedMemoryTarget, number>;
   updatedAt: Record<CuratedMemoryTarget, string | null>;
+  promotions: MemoryPromotion[];
 }
 
 export interface MemoryImportPreview {

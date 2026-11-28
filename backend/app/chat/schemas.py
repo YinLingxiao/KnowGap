@@ -289,6 +289,7 @@ class ChatMessage(BaseModel):
     problem_id: str | None = None
     attempt: ExerciseAttempt | None = None
     memory_changes: list[MemoryChange] = Field(default_factory=list)
+    memory_writes: list[dict] = Field(default_factory=list)
     used_memory_ids: list[str] = Field(default_factory=list)
     plan_changes: list[dict] = Field(default_factory=list)
     suggested_problem_id: str | None = None
