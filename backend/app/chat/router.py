@@ -541,6 +541,13 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         ]
         return {"total": store.usage(student_id)["total"], "spaces": spaces}
 
+    @router.get("/learning/activity")
+    def learning_activity(
+        days: int = Query(default=182, ge=1, le=400),
+        tz_offset: int = Query(default=0, ge=-840, le=840),
+    ):
+        return store.learning_activity(current_student(), days, tz_offset)
+
     @router.get("/skills")
     def list_skills():
         student_id = current_student()

@@ -1816,6 +1816,33 @@ class ChatStore:
             )
         return {**result, **(self.space_memory_sync_state(student_id, subject_id) or {})}
 
+    def learning_activity(self, student_id: str, days: int, tz_offset_minutes: int) -> dict:
+        local_zone = timezone(timedelta(minutes=-tz_offset_minutes))
+        today = datetime.now(local_zone).date()
+        first_day = today - timedelta(days=days - 1)
+        counts: dict[str, int] = {}
+        total = 0
+
+        with self.connection() as db:
+            rows = db.execute("""
+                SELECT m.created_at FROM conversations c
+                JOIN conversation_messages m ON m.conversation_id = c.id
+                WHERE c.student_id = ? AND c.subject_id IS NOT NULL
+                  AND m.role = 'user' AND m.status = 'complete'
+            """, (student_id,))
+            for row in rows:
+                total += 1
+                # now() stores ISO 8601 UTC (+00:00), including fractional seconds when present.
+                timestamp = datetime.fromisoformat(row["created_at"])
+                if timestamp.tzinfo is None:
+                    timestamp = timestamp.replace(tzinfo=timezone.utc)
+                local_day = timestamp.astimezone(local_zone).date()
+                if first_day <= local_day <= today:
+                    date = local_day.isoformat()
+                    counts[date] = counts.get(date, 0) + 1
+
+        return {"days": [{"date": date, "count": counts[date]} for date in sorted(counts)], "total": total}
+
     def usage(self, student_id: str, subject_id: str | None = None,
               conversation_id: str | None = None) -> dict:
         with self.connection() as db:
