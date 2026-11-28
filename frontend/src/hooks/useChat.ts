@@ -89,12 +89,7 @@ export function useChat(notify: Notify, userId: string) {
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const [streams, setStreams] = useState<Record<string, StreamHandle>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [mode, setModeState] = useState<ChatMode | null>(null);
-  const modeRef = useRef<ChatMode | null>(null);
-  const setMode = useCallback((next: ChatMode | null) => {
-    modeRef.current = next;
-    setModeState(next);
-  }, []);
+  const [mode, setMode] = useState<ChatMode | null>(null);
   const [creating, setCreating] = useState(false);
   const [sendFailure, setSendFailure] = useState<SendFailure | null>(null);
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -523,7 +518,7 @@ export function useChat(notify: Notify, userId: string) {
     }
   }, [endStream, loadConversation, loadMemories, loadSubjects, notify, patchMessages, refreshList, setPhase, t, upsertSummary]);
 
-  const sendTo = useCallback(async (id: string, text: string, afterStop = false, sendMode: ChatMode | null = modeRef.current) => {
+  const sendTo = useCallback(async (id: string, text: string, afterStop = false, sendMode: ChatMode | null = null) => {
     const trimmed = text.trim();
     if (!trimmed) return false;
     if (sending.current.has(id)) return false;
@@ -540,7 +535,7 @@ export function useChat(notify: Notify, userId: string) {
     try {
       const running = streamsRef.current[id]?.phase;
       if (!afterStop && ((running && running !== "analyzing") || threadsRef.current[id]?.messages.some((m) => m.status === "streaming"))) {
-        await chatApi.enqueue(id, trimmed, requestId);
+        await chatApi.enqueue(id, trimmed, requestId, sendMode ?? undefined);
         acknowledge();
         return true;
       }
@@ -553,7 +548,7 @@ export function useChat(notify: Notify, userId: string) {
       const apiError = toApiError(error);
       if (apiError.kind === "conflict" && !apiError.message.includes("已停止")) {
         try {
-          await chatApi.enqueue(id, trimmed, requestId);
+          await chatApi.enqueue(id, trimmed, requestId, sendMode ?? undefined);
           acknowledge();
           return true;
         } catch (queueError) {
@@ -592,8 +587,7 @@ export function useChat(notify: Notify, userId: string) {
     return promise;
   }, [activeId, draftSubjectId, subjects]);
 
-  const sendMessage = useCallback(async (override?: string) => {
-    const selectedMode = modeRef.current;
+  const sendMessage = useCallback(async (override?: string, selectedMode: ChatMode | null = null) => {
     const key = activeId ?? NEW;
     const text = (override ?? drafts[key] ?? "").trim();
     if (!text || creating) return false;
@@ -680,10 +674,10 @@ export function useChat(notify: Notify, userId: string) {
     }
   }, [endStream, lang, loadConversation, notify, t]);
 
-  const reviseTo = useCallback(async (id: string, text: string) => {
+  const reviseTo = useCallback(async (id: string, text: string, sendMode: ChatMode | null = null) => {
     if (!text.trim()) return false;
     if (!await stop(id)) return false;
-    return sendTo(id, text, true);
+    return sendTo(id, text, true, sendMode);
   }, [sendTo, stop]);
 
   const startExerciseOn = useCallback(async (id: string | null, problemId: string) => {

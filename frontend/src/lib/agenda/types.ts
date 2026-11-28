@@ -2,7 +2,7 @@
 
 export type TaskPriority = 1 | 2 | 3 | 4;
 export type TaskStatus = "open" | "done" | "cancelled";
-export type TaskSource = "manual" | "ai_breakdown" | "learning_agent" | "knowledge_review";
+export type TaskSource = "manual" | "ai_breakdown" | "learning_agent" | "knowledge_review" | "route_milestone";
 
 export interface AgendaTask {
   id: string;

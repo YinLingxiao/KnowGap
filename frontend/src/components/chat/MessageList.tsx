@@ -32,6 +32,7 @@ import { VisionMarkedText } from "./widgets/ImageMarker";
 import type { PlanChange } from "@/lib/chat/plan";
 import { AGENDA_TOOLS, AgendaToolCard } from "./AgendaToolCard";
 import { ReviewProposalCard } from "./ReviewProposalCard";
+import { RouteDraftCard } from "./RouteDraftCard";
 import { WEB_SEARCH_TOOL, WebSearchCard, parseWebSearch } from "./WebSearchCard";
 import { CHEATSHEET_TOOL, RUN_CODE_TOOL, CheatSheetToolCard, CodeRunToolCard, parseCheatSheetResult, parseCodeRun } from "./ToolResultCards";
 import { hasVisionMarker } from "./widgets/visionData";
@@ -785,6 +786,10 @@ export function MessageList({
                     conversationId={conversationId} messageId={message.id} proposal={message.reviewProposal}
                     disabled={message.status !== "complete"}
                   />
+                )}
+                {message.routeDraft && (
+                  <RouteDraftCard key={message.routeDraft.id} conversationId={conversationId} messageId={message.id}
+                    draft={message.routeDraft} disabled={message.status !== "complete"} />
                 )}
                {webCalls.map((call) => <WebSearchCard key={call.id} call={call} />)}
                 {Array.from(resultCards.values())}

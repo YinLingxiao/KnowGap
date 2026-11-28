@@ -239,18 +239,21 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   }, [user.id]);
 
   const resetChatMode = chat.setMode;
+  const subjectViewId = view.type === "subject" ? view.id : null;
+  useEffect(() => {
+    resetChatMode(null);
+  }, [resetChatMode, view.type, subjectViewId]);
+
   const setView = useCallback((next: View) => {
     setCitationPreview(null);
     setViewState(next);
-    // 模式选择只属于对话输入框；离开对话视图后清空，避免带到学习空间输入框
-    if (next.type !== "chat") resetChatMode(null);
     // 打开空间页时切到学习模式，回到对话时切回对话模式；资料/日程是公共入口，保持当前模式
     if (next.type === "subject" || next.type === "spaces") setSidebarMode("learn");
     else if (next.type === "chat") setSidebarMode("chat");
     try {
       localStorage.setItem(viewKey(user.id), JSON.stringify(next));
     } catch { /* per-viewer convenience only */ }
-  }, [resetChatMode, setSidebarMode, user.id]);
+  }, [setSidebarMode, user.id]);
 
   const { openConversation } = chat;
   const openSpace = useCallback((id: string) => {
@@ -535,7 +538,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const needsModel = shownFailure ? modelSetupIssue(shownFailure.error.message) : Boolean(replyGap);
   const retryFailed = () => {
     if (replyGap) void chat.regenerate(replyGap.conversationId);
-    else if (shownFailure) void chat.sendMessage();
+    else if (shownFailure) void chat.sendMessage(undefined, view.type === "chat" ? chat.mode : null);
   };
   retryFailedRef.current = retryFailed;
   const dismissFailure = () => {
@@ -814,9 +817,9 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     generalChat={chat.activeConversation?.kind === "chat"}
                     value={chat.draft}
                     onChange={chat.setDraft}
-                    onSend={() => void chat.sendMessage()}
+                    onSend={(source) => void chat.sendMessage(undefined, source === "manual" ? chat.mode : null)}
                     onStop={() => chat.activeId && void chat.stop(chat.activeId)}
-                    onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft) : undefined}
+                    onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft, chat.mode) : undefined}
                     phase={phase}
                     busy={chat.creating}
                     problems={chat.problems}
@@ -878,9 +881,9 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 onChange={chat.setDraft}
                 modelKey={chat.pendingModelKey}
                 onModelKeyChange={(key) => chat.setConversationModel(null, key)}
-                onSend={async () => {
+                onSend={async (source) => {
                   const spaceId = chat.draftSubjectId;
-                  const ok = await chat.sendMessage();
+                  const ok = await chat.sendMessage(undefined, source === "manual" ? chat.mode : null);
                   if (ok && spaceId) setView({ type: "subject", id: spaceId });
                 }}
                 onStop={() => undefined}

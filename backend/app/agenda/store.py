@@ -10,6 +10,7 @@ from app.agenda.schemas import TaskDraft
 from app.memory.store import ensure_column, new_id, now
 
 KNOWLEDGE_REVIEW_SOURCE = "knowledge_review"
+ROUTE_MILESTONE_SOURCE = "route_milestone"
 _purged_review_databases = set()
 
 
@@ -106,6 +107,46 @@ def insert(db, student, data):
     db.execute(f"INSERT INTO agenda_tasks ({','.join(keys)}) VALUES ({','.join('?' for _ in keys)})",
                [data[k] for k in keys])
     return owned(db, student, data["id"])
+
+
+def insert_route_milestones(db, student, subject_id, milestones, language):
+    english = language == "en"
+    standards = (
+        {"review": "Review {name} and recall its key ideas.", "learn": "Explain {name} and complete an example."}
+        if english else
+        {"review": "复习「{name}」并回忆要点。", "learn": "解释「{name}」并完成一道例题。"}
+    )
+    task_ids = []
+    for milestone in milestones:
+        items = milestone["items"]
+        label = f"Milestone {milestone['number']}" if english else f"里程碑 {milestone['number']}"
+        total = f"{milestone['minutes']} min" if english else f"{milestone['minutes']} 分钟"
+        notes = [standards[item["activity"]].format(name=item["name"]) for item in items]
+        task = insert(db, student, {
+            "title": f"{label} · {' / '.join(item['name'] for item in items)}"[:200],
+            "notes": "\n".join([total, *notes]), "subject_id": subject_id, "source": ROUTE_MILESTONE_SOURCE,
+            "deadline_date": milestone["date"], "scheduled_date": milestone["date"],
+            "sort_order": milestone["number"],
+        })
+        task_ids.append(task["id"])
+    return task_ids
+
+
+def retire_route_milestones(db, student, subject_id, task_ids):
+    db.execute("""
+        UPDATE agenda_tasks SET status = 'cancelled', updated_at = ?
+        WHERE student_id = ? AND subject_id = ? AND source = ? AND status = 'open'
+          AND parent_id IS NULL AND id IN (SELECT value FROM json_each(?))
+    """, (now(), student, subject_id, ROUTE_MILESTONE_SOURCE, json.dumps(task_ids)))
+
+
+def delete_route_milestones(db, student, subject_id):
+    params = (student, subject_id, ROUTE_MILESTONE_SOURCE)
+    db.execute("""
+        UPDATE agenda_tasks SET parent_id = NULL
+        WHERE parent_id IN (SELECT id FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND source = ?)
+    """, params)
+    db.execute("DELETE FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND source = ?", params)
 
 
 def update(db, student, task_id, changes):

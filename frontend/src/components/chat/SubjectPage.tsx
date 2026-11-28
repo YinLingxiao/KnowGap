@@ -769,9 +769,9 @@ export function SubjectPage({
               messages={main?.messages}
               value={chat.draftFor(mainId)}
               onChange={(value) => chat.setDraftFor(mainId, value)}
-              onSend={() => void chat.sendTo(mainId, chat.draftFor(mainId))}
+              onSend={(source) => void chat.sendTo(mainId, chat.draftFor(mainId), false, source === "manual" ? chat.mode : null)}
               onStop={() => void chat.stop(mainId)}
-              onRevise={() => chat.reviseTo(mainId, chat.draftFor(mainId))}
+              onRevise={() => chat.reviseTo(mainId, chat.draftFor(mainId), chat.mode)}
               phase={chat.streamFor(mainId)?.phase ?? null}
               busy={false}
               problems={[]}
@@ -780,6 +780,8 @@ export function SubjectPage({
               placeholder={tx("描述学习需求、补充条件，或直接提问…")}
               modelKey={chat.modelKeyFor(mainId)}
               onModelKeyChange={(key) => chat.setConversationModel(mainId, key)}
+              mode={chat.mode}
+              onModeChange={chat.setMode}
             />
           </div>
         )}

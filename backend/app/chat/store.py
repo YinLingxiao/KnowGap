@@ -894,6 +894,21 @@ class ChatStore:
             space_notes.drop(db, student_id, subject_id)
             db.execute("DELETE FROM conversation_messages WHERE id = (SELECT message_id FROM space_outlines WHERE subject_id = ?)",
                        (subject_id,))
+            if db.execute("SELECT 1 FROM space_routes WHERE student_id = ? AND subject_id = ?",
+                          (student_id, subject_id)).fetchone():
+                from app.agenda.store import delete_route_milestones
+
+                delete_route_milestones(db, student_id, subject_id)
+            db.execute("""
+                DELETE FROM conversation_messages WHERE conversation_id IN (
+                    SELECT id FROM conversations WHERE student_id = ? AND subject_id = ?
+                ) AND json_type(meta_json, '$.route_reply') IS NOT NULL
+            """, (student_id, subject_id))
+            db.execute("""
+                UPDATE conversation_messages SET meta_json = json_remove(meta_json, '$.route_state', '$.route_draft')
+                WHERE conversation_id IN (SELECT id FROM conversations WHERE student_id = ? AND subject_id = ?)
+                  AND json_type(meta_json, '$.route_draft') IS NOT NULL
+            """, (student_id, subject_id))
             db.execute(
                 "UPDATE conversations SET subject_id = NULL, kind = 'chat', parent_id = NULL, "
                 "anchor_message_id = NULL, thread_status = NULL, resolved_at = NULL WHERE subject_id = ?",
@@ -1477,6 +1492,7 @@ class ChatStore:
             space_outline_card=meta.get("space_outline_card") is True,
             thread_proposals=meta.get("thread_proposals", []),
             review_proposal=meta.get("review_proposal"),
+            route_draft=meta.get("route_draft"),
             pending_approval=meta.get("pending_approval"),
             preference_prompt=_preference_prompt(meta.get("preference_prompt")),
             next_actions=_next_actions(meta.get("next_actions")),
@@ -1543,11 +1559,13 @@ class ChatStore:
             """, (conversation_id, row["seq"], row["id"])).fetchone()[0]
             return row["id"], later > 0
 
-    def add_user_message(self, conversation_id: str, content: str, client_request_id: str) -> str:
+    def add_user_message(self, conversation_id: str, content: str, client_request_id: str,
+                         *, mode: str | None = None) -> str:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             message_id = self._insert(db, conversation_id, role="user", kind="text", content=content,
-                                      status="complete", client_request_id=client_request_id)
+                                      status="complete", client_request_id=client_request_id,
+                                      meta={"mode": mode} if mode is not None else None)
             db.execute(
                 "UPDATE conversations SET title = ?, title_source = 'auto' WHERE id = ? AND title_source = 'pending'",
                 (default_title(content), conversation_id),
@@ -1574,8 +1592,11 @@ class ChatStore:
                 old = db.execute(
                     "SELECT meta_json FROM conversation_messages WHERE id = ? AND reply_to = ?", (message_id, reply_to),
                 ).fetchone()
-                if old and (proposal := json.loads(old["meta_json"]).get("review_proposal")):
-                    meta["review_proposal"] = proposal
+                if old:
+                    preserved = json.loads(old["meta_json"])
+                    for key in ("review_proposal", "route_draft", "route_state", "route_reply", "route_input"):
+                        if key in preserved:
+                            meta[key] = preserved[key]
                 # 旧回复里的题标为作废，题目和作答记录保留
                 db.execute("UPDATE quiz_items SET superseded = 1 WHERE message_id IN "
                            "(SELECT id FROM conversation_messages WHERE id = ? AND reply_to = ?)", (message_id, reply_to))
@@ -1586,13 +1607,22 @@ class ChatStore:
     def finish_reply(
         self, message_id: str, *, content: str, status: str, error: str | None = None, meta: dict | None = None,
         review_items: list[dict] | None = None,
-    ) -> None:
+        route_scope: tuple[str, str] | None = None,
+    ) -> bool:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")  # serialize with skill-write metadata updates
             current = db.execute("SELECT meta_json FROM conversation_messages WHERE id = ?", (message_id,)).fetchone()
             if current is None:
-                return
+                return False
             merged = {**json.loads(current["meta_json"]), **(meta or {})}
+            if route_scope and ("route_draft" in merged or "route_reply" in merged) and not db.execute("""
+                SELECT 1 FROM subjects s JOIN conversation_messages m ON m.conversation_id = s.main_conversation_id
+                WHERE s.student_id = ? AND s.id = ? AND m.id = ?
+            """, (*route_scope, message_id)).fetchone():
+                if "route_reply" in merged:
+                    return False
+                merged.pop("route_draft", None)
+                merged.pop("route_state", None)
             if review_items and status == "complete" and not merged.get("review_proposal"):
                 from app.learner.review_store import build_proposal
 
@@ -1603,6 +1633,7 @@ class ChatStore:
                 "UPDATE conversation_messages SET content = ?, status = ?, error = ?, meta_json = ?, updated_at = ? WHERE id = ?",
                 (content, status, error, json.dumps(merged, ensure_ascii=False), timestamp, message_id),
             )
+            return True
 
     def merge_meta(self, message_id: str, meta: dict) -> None:
         with self.connection() as db:

@@ -54,6 +54,7 @@ from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
 from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.learner.review_store import due_for_space
 from app.learner.outline import SpaceOutlines
+from app.learner.route import SpaceRoutes
 from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.memory import promotion, space_notes
 from app.memory.compaction import run_with_compaction
@@ -214,6 +215,7 @@ class ChatService:
         self.closing = False
         self.streams = StreamStore(store)
         self.outlines = SpaceOutlines(self)
+        self.routes = SpaceRoutes(self)
 
     async def close(self) -> None:
         self.closing = True
@@ -1037,7 +1039,8 @@ class ChatService:
         item = queue["items"][0]
         user_id = self.store.find_request(conversation_id, item["client_request_id"])
         if not user_id:
-            user_id = self.store.add_user_message(conversation_id, item["content"], item["client_request_id"])
+            user_id = self.store.add_user_message(conversation_id, item["content"], item["client_request_id"],
+                                                  mode=item["mode"])
         # If the process died between starting and recording the receipt, do not rerun tools.
         replies = self.store.replies(user_id)
         if replies:
@@ -1133,7 +1136,6 @@ class ChatService:
                 generation.notice_resolved = True
             if generation.model_notice:
                 queue.put_nowait(("model_notice", {"detail": generation.model_notice}))
-            model = self._open_conversation_model(generation.conversation_id)
             history = [row for row in self.store.history(generation.conversation_id) if row["id"] != assistant_id]
             user_row = next(row for row in history if row["id"] == generation.user_message_id)
             # Queued inputs can be inserted before an earlier turn's reply. Keep those
@@ -1141,6 +1143,22 @@ class ChatService:
             sequences = turn_sequences(history)
             history = [row for row in history if sequences[row["id"]] <= user_row["seq"]]
             history.sort(key=lambda row: (sequences[row["id"]], row["seq"]))
+            subject = self.store.conversation_subject(generation.conversation_id)
+            subject_id = subject.id if subject else None
+            if subject_id and role_name == "main" and not event_turn and not generation.checkpoint:
+                route = await self.routes.turn(student_id, subject_id, generation.conversation_id, user_row, history,
+                                               assistant_id, generation.mode)
+                if route is not None:
+                    text, meta = route
+                    if not self.store.finish_reply(assistant_id, content=text, status="complete", meta=meta,
+                                                   route_scope=(student_id, subject_id)):
+                        raise ProviderError(409, "学习空间已删除。")
+                    finished = True
+                    self._release(generation)
+                    queue.put_nowait(("done", {"message": self._message(student_id, assistant_id)}))
+                    queue.put_nowait(("analysis", {"skipped": True}))
+                    return
+            model = self._open_conversation_model(generation.conversation_id)
             skill_user_rows = [
                 row for row in learner_rows(history) if row["role"] == "user"
                 and not json.loads(row["meta_json"]).get("source_conversation_id")
@@ -1158,8 +1176,6 @@ class ChatService:
                 # 续跑时上下文已在检查点里，不再重复调视觉模型
                 history, image_card = await self._read_images(student_id, history, generation.user_message_id)
             user_text = next(row['content'] for row in history if row['id'] == generation.user_message_id)
-            subject = self.store.conversation_subject(generation.conversation_id)
-            subject_id = subject.id if subject else None
             role = self.store.role_context(generation.conversation_id)
             user_meta = self.store.message_meta(generation.user_message_id)
             exercise = None if event_turn else active_exercise(history)
@@ -1488,11 +1504,17 @@ class ChatService:
             # 定稿前封存题目：存库并抹掉正文里的答案与解析，done 事件和之后的读取都不含答案
             text = seal_cards(text, assistant_id, generation.conversation_id, self.store)
             cited = [source.model_dump() for source in sources if f"[{source.label}]" in text]
+            route_adjustment = {}
+            if (subject_id and role_name == "main" and not event_turn
+                    and not self.store.message_meta(assistant_id).get("route_draft")):
+                route_adjustment = self.routes.adjustment(student_id, subject_id, generation.conversation_id)
             self.store.finish_reply(assistant_id, content=text, status="complete", meta={
                 "context_memory_ids": [m.id for m, _ in memories], "sources": cited, "truncated": finish == "length",
                 "tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts),
                 "last_checkpoint": {"version": 1, "phase": "done"},
-            }, review_items=review_items if state.get("review_requested") else None)
+                **route_adjustment,
+            }, review_items=review_items if state.get("review_requested") else None,
+                route_scope=(student_id, subject_id) if subject_id and role_name == "main" else None)
             if onboarding_interview and not event_turn:
                 wrote_memory = any(item["name"] == "memory" and item["ok"] for item in tool_log)
                 learner_turns = sum(1 for row in history if row["role"] == "user" and not is_system_event_row(row))

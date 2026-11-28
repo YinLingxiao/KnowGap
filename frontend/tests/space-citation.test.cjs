@@ -11,6 +11,7 @@ const resolved = async () => [];
 const css = { default: new Proxy({}, { get: (_, key) => key }) };
 const cx = (...values) => values.filter(Boolean).join(' ');
 const MessageListStub = () => null;
+const ComposerStub = () => null;
 const PreviewStub = () => null;
 const componentStubs = new Proxy({}, { get: () => () => null });
 
@@ -126,6 +127,7 @@ function harness({ narrow = false, dependencies = {} } = {}) {
     '@/lib/spacePages': { spacePagesKey: (id) => `pages:${id}` },
     '@/hooks/useSlidingThumb': { useSlidingThumb: () => null },
     './MessageList': { MessageList: MessageListStub },
+    './Composer': { Composer: ComposerStub },
     '../MaterialPreviewPanel': { MaterialPreviewPanel: PreviewStub },
     ...dependencies,
   }, browser);
@@ -157,6 +159,44 @@ function harness({ narrow = false, dependencies = {} } = {}) {
     listenerCount: (name) => listeners.get(name)?.size ?? 0,
   };
 }
+
+test('space Plan mode follows manual main composer sends only', () => {
+  const h = harness();
+  const sends = [];
+  const revisions = [];
+  Object.assign(h.props.chat, {
+    mode: 'plan',
+    setMode: noop,
+    draftFor: (id) => `draft for ${id}`,
+    messagesFor: () => ({ messages: [] }),
+    sendTo: (...args) => { sends.push(args); return true; },
+    reviseTo: (...args) => { revisions.push(args); return Promise.resolve(true); },
+  });
+  h.openThread('thread-1');
+  const [main, branch] = ['main-1', 'thread-1'].map((id) =>
+    findAll(h.tree(), (node) => node.type === ComposerStub && node.props.conversationId === id)[0].props);
+  const [transfer] = findAll(h.list('main-1').props.topSlot,
+    (node) => node.type === 'button' && node.props.className === 'anchorPill');
+  assert.equal(main.mode, 'plan');
+  assert.equal(branch.mode, undefined);
+
+  transfer.props.onClick();
+  main.onStartExercise('exercise-1');
+  main.onSend('automatic');
+  branch.onSend('manual');
+  main.onSend('manual');
+  main.onRevise();
+  branch.onRevise();
+
+  assert.deepEqual(sends.map(([id, , , mode]) => [id, mode]), [
+    ['main-1', undefined], ['main-1', undefined], ['main-1', null],
+    ['thread-1', undefined], ['main-1', 'plan'],
+  ]);
+  assert.deepEqual(revisions, [
+    ['main-1', 'draft for main-1', 'plan'], ['thread-1', 'draft for thread-1'],
+  ]);
+  h.runtime.unmount();
+});
 
 for (const conversationId of ['main-1', 'thread-1']) {
   test(`${conversationId}: MessageList receives an opener scoped to its own conversation, page and quote`, () => {

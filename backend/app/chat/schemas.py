@@ -306,6 +306,27 @@ class ReviewDecision(StrictModel):
     selected_knowledge_ids: list[str] | None = Field(max_length=5)
 
 
+class RouteConfirm(StrictModel):
+    action: Literal["confirm"]
+    revision: int = Field(strict=True, ge=1)
+
+
+class RouteTradeoff(StrictModel):
+    action: Literal["tradeoff"]
+    revision: int = Field(strict=True, ge=1)
+    knowledge_id: str = Field(min_length=1, max_length=128)
+    accept: bool = Field(strict=True)
+
+
+class RouteTarget(StrictModel):
+    action: Literal["target"]
+    revision: int = Field(strict=True, ge=1)
+    target_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$"), AfterValidator(valid_deadline)]
+
+
+RouteDecision = Annotated[RouteConfirm | RouteTradeoff | RouteTarget, Field(discriminator="action")]
+
+
 class ChatMessage(BaseModel):
     id: str
     conversation_id: str
@@ -339,6 +360,7 @@ class ChatMessage(BaseModel):
     space_outline_card: bool = False
     thread_proposals: list[ThreadProposal] = Field(default_factory=list)
     review_proposal: ReviewProposal | None = None
+    route_draft: dict | None = None
     pending_approval: dict | None = None
     preference_prompt: PreferencePrompt | None = None
     next_actions: list[Literal["quiz", "schedule", "save_note", "weak_points"]] = Field(default_factory=list)

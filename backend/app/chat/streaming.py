@@ -32,6 +32,7 @@ def ensure(db):
         allow_run_code INTEGER NOT NULL DEFAULT 0,
         UNIQUE(conversation_id, client_request_id))''')
     ensure_column(db, "chat_outbox", "allow_run_code", "INTEGER NOT NULL DEFAULT 0")
+    ensure_column(db, "chat_outbox", "mode", "TEXT")
 
 
 class EventJournal:
@@ -129,14 +130,15 @@ class StreamStore:
             row = db.execute("SELECT * FROM chat_outbox WHERE id = ?", (item_id,)).fetchone()
             return dict(row) if row else None
 
-    def enqueue(self, cid, content, request_id, *, allow_run_code=False):
+    def enqueue(self, cid, content, request_id, *, allow_run_code=False, mode=None):
         with self.store.connection() as db:
             existing = db.execute("SELECT * FROM chat_outbox WHERE conversation_id = ? AND client_request_id = ?", (cid, request_id)).fetchone()
             if not existing and db.execute("SELECT COUNT(*) FROM chat_outbox WHERE conversation_id = ? AND status = 'pending'",
                                            (cid,)).fetchone()[0] >= MAX_QUEUED:
                 raise ValueError(f"最多暂存 {MAX_QUEUED} 条待发送消息，请先撤回或等待发送。")
-            db.execute("INSERT OR IGNORE INTO chat_outbox(id, conversation_id, client_request_id, content, created_at, allow_run_code) "
-                       "VALUES (?, ?, ?, ?, ?, ?)", (new_id("queued"), cid, request_id, content, now(), int(allow_run_code)))
+            db.execute("INSERT OR IGNORE INTO chat_outbox(id, conversation_id, client_request_id, content, created_at, allow_run_code, mode) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (new_id("queued"), cid, request_id, content, now(), int(allow_run_code), mode))
             row = db.execute("SELECT * FROM chat_outbox WHERE conversation_id = ? AND client_request_id = ?",
                              (cid, request_id)).fetchone()
             if row["content"] != content:

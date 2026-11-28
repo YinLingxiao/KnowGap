@@ -29,6 +29,7 @@ const chatAppDependencies = {
   "../onboarding/coach": { CHEATSHEET_OPENED_EVENT: "test:cheatsheet", OPEN_SPACE_PANEL_EVENT: "test:space-panel" },
   "./AgendaToolCard": { OPEN_AGENDA_EVENT: "test:agenda" },
   "./SubjectPage": { SubjectPage: TestSubjectPage, rememberSpacePanel: noop },
+  "./Composer": { Composer: ({ mode }) => h("output", null, `Answer mode: ${mode ?? "default"}`) },
 };
 const appModules = new Set([
   "@/hooks/useChat", "@/hooks/useUploads", "@/components/LanguageProvider", "@/lib/config", "@/lib/cx",
@@ -43,6 +44,9 @@ function TestSubjectPage({ chat, subject }) {
   };
   return h("article", { "aria-label": "Space page" },
     h("h1", null, subject.name),
+    h("button", { onClick: () => chat.setMode("plan") }, "Select Plan"),
+    h("output", null, `Answer mode: ${chat.mode ?? "default"}`),
+    h("button", { onClick: () => void chat.loadSubjects() }, "Refresh spaces"),
     h(WidgetScopeContext.Provider, { value: subject.mainConversationId }, h(SpaceOutlineCard, { data: outline })),
     h("button", { onClick: () => setLibraryOpen((open) => !open) }, "Toggle library"),
     libraryOpen && h(Library, { subjectId: subject.id, subjects: chat.subjects, notesChars: 0,
@@ -156,6 +160,28 @@ function mockApp(t, subjects) {
   const generate = t.mock.method(chatApi, "generateSpaceOutline", async () => mapSpaceOutline(outline));
   return { uploads, listSubjects, generate };
 }
+
+test("returning directly from a space to general chat clears the selected mode", async (t) => {
+  const subjects = [subject];
+  mockApp(t, subjects);
+  const tree = await mount(t, h(ChatApp));
+  await click(tree, subject.name);
+  await click(tree, "Select Plan");
+  assert.ok(tree.textContent.includes("Answer mode: plan"));
+
+  let returnToChat;
+  t.mock.method(window, "setTimeout", (callback, delay) => {
+    if (delay !== 1500) return setTimeout(callback, delay);
+    returnToChat = callback;
+    return 0;
+  });
+  subjects.length = 0;
+  await click(tree, "Refresh spaces");
+  assert.equal(typeof returnToChat, "function");
+  await act(() => returnToChat());
+  assert.ok(tree.textContent.includes("Answer mode: default"));
+  assert.ok(!tree.textContent.includes("Answer mode: plan"));
+});
 
 test("creation enqueues selected files and enters before parsing finishes", async (t) => {
   const { uploads, generate } = mockApp(t, []);

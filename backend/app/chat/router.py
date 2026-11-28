@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from app.agents.llm import ProviderError
 from app.chat.schemas import (
     ConfirmProposal, Conversation, ConversationSummary, CreateConversation, LearnerMemory, Resolution, ResolveThread, SendMessage,
-    StartExercise, UpdateConversation, UpdateMemory, MessageText, ReviewDecision, ReviewProposal,
+    StartExercise, UpdateConversation, UpdateMemory, MessageText, ReviewDecision, ReviewProposal, RouteDecision,
 )
 from app.models.model_library_schemas import ConversationModelUpdate
 from app.chat.service import ChatService
@@ -21,6 +21,7 @@ from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
 from app.memory import markdown_io
 from app.learner.review_store import decide_proposal
+from app.learner.route import decide_route
 from app.services.problems import PROBLEMS
 
 SUGGEST_MIN_CHARS, SUGGEST_MAX_CHARS, SUGGEST_CACHE_LIMIT = 12, 80, 256
@@ -325,9 +326,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             generation = service.begin(current_student(), conversation_id, existing, [row["id"] for row in replies],
                                        allow_run_code=allows_code(request))
         else:
-            user_id = store.add_user_message(conversation_id, body.content, body.client_request_id)
-            if body.mode is not None:
-                store.merge_meta(user_id, {"mode": body.mode})
+            user_id = store.add_user_message(conversation_id, body.content, body.client_request_id, mode=body.mode)
             generation = service.begin(current_student(), conversation_id, user_id, [], allow_run_code=allows_code(request))
         return stream(service.events(generation))
 
@@ -350,7 +349,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             raise HTTPException(409, "本次发送已停止，请重新发送。")
         try:
             item = service.streams.enqueue(conversation_id, body.content, body.client_request_id,
-                                           allow_run_code=allows_code(request))
+                                           allow_run_code=allows_code(request), mode=body.mode)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         if item["status"] == "pending":
@@ -413,6 +412,10 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
     @router.post("/conversations/{conversation_id}/messages/{message_id}/review-proposal", response_model=ReviewProposal)
     async def decide_review_proposal(conversation_id: str, message_id: str, body: ReviewDecision):
         return decide_proposal(store, current_student(), conversation_id, message_id, body.selected_knowledge_ids)
+
+    @router.post("/conversations/{conversation_id}/messages/{message_id}/route-draft")
+    def decide_route_draft(conversation_id: str, message_id: str, body: RouteDecision):
+        return decide_route(store, current_student(), conversation_id, message_id, body)
 
     @router.post("/conversations/{conversation_id}/confirm-proposal")
     async def confirm_thread_proposal(conversation_id: str, body: ConfirmProposal, request: Request):
