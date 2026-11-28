@@ -7,7 +7,7 @@ import { mapPlan, mapPlanChanges } from "./plan";
 import type { ChatMode } from "./modes";
 import type {
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, LearnerMemory, LearnerMemoryStatus, MemoryChange,
-  MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
+  AgentNotesView, MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
 } from "./types";
 
@@ -66,14 +66,32 @@ function mapMemoryChanges(raw: Wire): MemoryChange[] {
   return (raw ?? []).map((change: Wire): MemoryChange => ({ action: change.action, memory: mapMemory(change.memory) }));
 }
 
-/** 记忆写入事件只在后端上线 B5 后出现；缺字段、坏条目一律跳过，不影响消息渲染 */
+function sourceSpaces(raw: Wire): string[] {
+  return Array.isArray(raw) ? raw.filter((name): name is string => typeof name === "string" && Boolean(name)) : [];
+}
+
 export function mapMemoryWrites(raw: Wire): MemoryWriteItem[] {
   return (Array.isArray(raw) ? raw : []).filter((item: Wire) => item && typeof item.id === "string" && item.id)
     .map((item: Wire): MemoryWriteItem => ({
       id: String(item.id),
       layer: item.layer === "MEMORY" ? "MEMORY" : "USER",
       content: String(item.content ?? ""),
+      ...(Array.isArray(item.source_spaces) ? { sourceSpaces: sourceSpaces(item.source_spaces) } : {}),
     }));
+}
+
+function mapAgentNotes(data: Wire): AgentNotesView {
+  const promotions: Wire[] = Array.isArray(data.promotions) ? data.promotions : [];
+  const byId = new Map(promotions.filter((item) => item?.id).map((item) => [item.id, item]));
+  return {
+    user: data.user ?? "",
+    memory: data.memory ?? "",
+    limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
+    updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
+    promotions: mapMemoryWrites(promotions).map((item) => ({
+      ...item, resolved: Boolean(byId.get(item.id)?.resolved), updatedAt: byId.get(item.id)?.updated_at ?? null,
+    })),
+  };
 }
 
 function mapMessage(data: Wire): ChatMessage {
@@ -427,35 +445,21 @@ export const chatApi = {
   async deleteMemory(id: string): Promise<void> {
     await request(root, `/api/learner-memories/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
-  async agentNotes(): Promise<{ user: string; memory: string; limits: { user: number; memory: number }; updatedAt: { user: string | null; memory: string | null } }> {
+  async agentNotes(): Promise<AgentNotesView> {
     const data = await request<Wire>(root, "/api/agent-memory", { cache: "no-store" });
-    return {
-      user: data.user ?? "",
-      memory: data.memory ?? "",
-      limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
-      updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
-    };
+    return mapAgentNotes(data);
   },
-  async saveAgentNote(target: "user" | "memory", content: string): Promise<{ user: string; memory: string; limits: { user: number; memory: number }; updatedAt: { user: string | null; memory: string | null } }> {
+  async saveAgentNote(target: "user" | "memory", content: string, preservePromotions = false): Promise<AgentNotesView> {
     const data = await request<Wire>(root, "/api/agent-memory", {
-      method: "PUT", body: JSON.stringify({ target, content }),
+      method: "PUT", body: JSON.stringify({ target, content, preserve_promotions: preservePromotions }),
     });
-    return {
-      user: data.user ?? "",
-      memory: data.memory ?? "",
-      limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
-      updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
-    };
+    return mapAgentNotes(data);
   },
-  async instructAgentMemory(instruction: string): Promise<{
+  async instructAgentMemory(instruction: string): Promise<AgentNotesView & {
     summary: string;
     applied: number;
     changes: Array<{ action: "add" | "patch" | "remove"; target: "user" | "memory"; text: string }>;
     failed: string[];
-    user: string;
-    memory: string;
-    limits: { user: number; memory: number };
-    updatedAt: { user: string | null; memory: string | null };
   }> {
     const data = await request<Wire>(root, "/api/agent-memory/instruct", {
       method: "POST",
@@ -466,20 +470,18 @@ export const chatApi = {
       applied: Number(data.applied ?? 0),
       changes: Array.isArray(data.changes) ? data.changes : [],
       failed: Array.isArray(data.failed) ? data.failed.map(String) : [],
-      user: data.user ?? "",
-      memory: data.memory ?? "",
-      limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
-      updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
+      ...mapAgentNotes(data),
     };
   },
   /** 撤销单条通用记忆；后端上线 B5 前会返回 404 */
   async deleteAgentMemory(noteId: string): Promise<void> {
     await request<void>(root, `/api/agent-memory/${encodeURIComponent(noteId)}`, { method: "DELETE" });
   },
-  async pendingNotes(): Promise<Array<{ id: string; action: string; target: string; content: string; oldText: string }>> {
+  async pendingNotes(): Promise<Array<{ id: string; action: string; target: string; content: string; oldText: string; sourceSpaces: string[] }>> {
     const data = await request<Wire[]>(root, "/api/agent-memory/pending", { cache: "no-store" });
     return data.map((item) => ({
       id: item.id, action: item.action, target: item.target, content: item.content ?? "", oldText: item.old_text ?? "",
+      sourceSpaces: sourceSpaces(item.source_spaces),
     }));
   },
   async decidePreference(id: string, allow: boolean): Promise<void> {

@@ -2,7 +2,7 @@
 
 import re
 import sqlite3
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
 
 SEP = "\n§\n"
@@ -45,6 +45,7 @@ class MemoryWriteItem(TypedDict):
     id: str
     layer: Literal["USER", "MEMORY"]
     content: str
+    source_spaces: NotRequired[list[str]]
 
 
 def ensure(db: sqlite3.Connection) -> None:
@@ -97,6 +98,7 @@ def ensure(db: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL
         )
     """)
+    db.execute("CREATE INDEX IF NOT EXISTS idx_memory_write_conversation ON memory_write_log(student_id, conversation_id)")
 
 
 def split_entries(content: str) -> list[str]:
@@ -215,11 +217,12 @@ def write(db: sqlite3.Connection, student_id: str, target: str, content: str, ti
 
 
 def _queue(db: sqlite3.Connection, student_id: str, action: str, target: str, content: str, old_text: str, timestamp: str) -> str:
+    pending_id = f"pending-{uuid4().hex}"
     db.execute(
         "INSERT INTO agent_memory_pending VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (f"pending-{uuid4().hex}", student_id, action, target, content, old_text, timestamp),
+        (pending_id, student_id, action, target, content, old_text, timestamp),
     )
-    return "已提交待确认。"
+    return pending_id
 
 
 def apply(
@@ -235,6 +238,7 @@ def apply(
     conversation_id: str | None = None,
     message_id: str | None = None,
     events: list[MemoryWriteItem] | None = None,
+    pending_ids: list[str] | None = None,
 ) -> str:
     if target not in LIMITS:
         return "target 只能是 user 或 memory。"
@@ -283,7 +287,10 @@ def apply(
     if len(updated) > limit and (target != "user" or len(updated) >= len(current)):
         return f"写入后有 {len(updated)} 字，上限 {limit}。请在这一轮里先 remove 再写，不会自动压缩。"
     if approve:
-        return _queue(db, student_id, action, target, queued[0], queued[1], timestamp)
+        pending_id = _queue(db, student_id, action, target, queued[0], queued[1], timestamp)
+        if pending_ids is not None:
+            pending_ids.append(pending_id)
+        return "已提交待确认。"
     _store(db, student_id, target, updated, timestamp)
     if action in {"add", "patch"}:
         note_id = f"note-{uuid4().hex}"

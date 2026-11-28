@@ -30,7 +30,7 @@ from app.chat.agent import (
     SUMMARY_SECTIONS, active_exercise, analysis_messages, chat_messages, compact_tool_results,
     compress_history_messages, compression_transcript, context_budget, context_window, deterministic_compress_fallback,
     dialogue, estimate_context_tokens, format_context_summary, instruct_memory_messages,
-    resolution_messages, review_messages, space_merge_messages, space_review_messages, summary_covers,
+    promotion_messages, resolution_messages, review_messages, space_merge_messages, space_review_messages, summary_covers,
     turn_sequences, validate_analysis, validate_resolution,
 )
 from app.chat.store import (
@@ -49,9 +49,11 @@ from app.chat.skills.problem_drill_skill import DRILL_TOOLS, SEARCH_TOOL, drill_
 from app.agent_tools.web_search import TOOL_NAME as WEB_SEARCH_TOOL
 from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
 from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
-from app.memory import space_notes
-from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
-from app.memory.store import new_id
+from app.memory import promotion, space_notes
+from app.memory.curated import (
+    LEARNING_PREFERENCES, join_entries, normalize_profile_entry, profile_category, split_entries, strip_profile_prefix,
+)
+from app.memory.store import new_id, now
 from app.services.materials import MaterialStore
 from app.services.prompt import get_prompt_manager, prompt_text
 from app.vision.pipeline import analyze_image_for_relay
@@ -67,6 +69,7 @@ logger = logging.getLogger(__name__)
 ANALYSIS_TIMEOUT = 60
 # 整理 Memory.md 的后台模型调用最多等这么久，超时下次再整理。
 SPACE_MEMORY_TIMEOUT = 60
+PROMOTION_TIMEOUT = 20
 APPROVAL_TIMEOUT_SECONDS = 600
 # Memory review runs once a conversation goes quiet (or the user moves to another one) with at least
 # REVIEW_MIN_TURNS new turns; a long conversation is also reviewed every REVIEW_MAX_TURNS turns.
@@ -160,6 +163,7 @@ class Generation:
         self.preempted = False
         self.mode: str | None = None
         self.allow_run_code = False
+        self.memory_tasks: list[asyncio.Task] = []
 
 
 class ToolContext:
@@ -592,23 +596,104 @@ class ChatService:
             logger.exception("Could not consolidate Thread %s into Memory.md", thread_id)
 
     async def _review_space_memory(self, student_id: str, model, subject, turns: list[dict],
-                                   conversation_id: str, message_id: str | None) -> None:
-        """主线复盘最近几轮，补充或修正本空间的 Memory.md。支线不直接写。"""
+                                   conversation_id: str, message_id: str | None, generation=None) -> None:
         try:
             async with self._space_memory_lock(subject.id):
+                if self.store.conversation_student(conversation_id) != student_id:
+                    return
                 entries = self.store.space_memory_entries(student_id, subject.id)
+                notes = {layer: join_entries([entry for entry in split_entries(content)
+                                              if not strip_profile_prefix(entry).startswith(("[Activity]", promotion.PREFIX))])
+                         for layer, content in self.store.agent_notes(student_id).items()}
                 raw = await asyncio.wait_for(
-                    self._complete_json(model, space_review_messages(subject, entries, turns),
+                    self._complete_json(model, space_review_messages(subject, entries, turns, notes),
                                         conversation_id, message_id, "space_memory"),
                     SPACE_MEMORY_TIMEOUT,
                 )
-                ops = raw.get("ops") if isinstance(raw, dict) else None
+                if self.store.conversation_student(conversation_id) != student_id:
+                    return
+                ops = raw.get("ops") if isinstance(raw, dict) else []
+                local_ops, events = [], []
+                approve = self._agent_flag("memory_write_approval")
+                user_turns = [turn["content"] for turn in turns if turn["role"] == "user"]
+                for op in (ops if isinstance(ops, list) else [])[:space_notes.MAX_OPS]:
+                    if not isinstance(op, dict):
+                        continue
+                    if op.get("scope") in (None, "space") and op.get("target") in (None, "space"):
+                        local_ops.append(op)
+                        continue
+                    if op.get("scope") != "global" or op.get("target") not in ("user", "memory"):
+                        continue
+                    evidence = op.get("evidence")
+                    if not isinstance(evidence, list):
+                        continue
+                    quotes = {quote.strip() for quote in evidence if isinstance(quote, str) and quote.strip()}
+                    if not quotes or any(not any(quote in turn for turn in user_turns) for quote in quotes):
+                        continue
+                    content = op.get("content")
+                    if isinstance(content, str) and content.rstrip().endswith("（推断）"):
+                        if len(quotes) < 2 or sum(any(quote in turn for quote in quotes) for turn in user_turns) < 2:
+                            continue
+                    old_text = op.get("old_text")
+                    values = [value for value in (content, old_text) if isinstance(value, str)]
+                    if any(strip_profile_prefix(value).startswith("[Activity]") for value in values):
+                        continue
+                    if op["target"] == "user" and any(normalize_profile_entry(value).startswith(
+                        f"[{LEARNING_PREFERENCES}]") for value in values):
+                        continue
+                    self.store.apply_agent_memory(
+                        student_id, str(op.get("action") or ""), op["target"], content, old_text, approve,
+                        conversation_id=conversation_id, message_id=message_id, events=events,
+                    )
                 results = self.store.apply_space_memory_ops(
-                    student_id, subject.id, ops or [], source="main", source_id=conversation_id,
+                    student_id, subject.id, local_ops, source="main", source_id=conversation_id,
                 )
-                self._log_space_memory_results(results, f"main {conversation_id}")
+                self._log_space_memory_results(results, conversation_id)
+                if events and generation is not None:
+                    generation.queue.put_nowait(("memory_write", {"items": events}))
         except Exception:
             logger.exception("Space Memory.md review failed for %s", conversation_id)
+
+    def schedule_promotion(self, student_id: str, memory_ids: list[str], conversation_id: str | None,
+                           message_id: str | None, *, model=None, generation=None) -> asyncio.Task | None:
+        if self.closing or not memory_ids:
+            return None
+        return self._spawn_background(self._promote_misconceptions(
+            student_id, memory_ids, conversation_id, message_id, model=model, generation=generation,
+        ))
+
+    async def _promote_misconceptions(self, student_id: str, memory_ids: list[str], conversation_id: str | None,
+                                     message_id: str | None, *, model=None, generation=None) -> None:
+        try:
+            async with asyncio.timeout(PROMOTION_TIMEOUT):
+                for memory_id in dict.fromkeys(memory_ids):
+                    while True:
+                        with self.store.connection() as db:
+                            candidate_set = promotion.candidates(db, student_id, memory_id)
+                            if candidate_set is None:
+                                break
+                            anchor, offered = candidate_set
+                            prior = promotion.previous_groups(db, student_id)
+                        if model is None:
+                            model = self._background_model(None)
+                        raw = await self._complete_json(
+                            model, promotion_messages(anchor.for_model(), [source.for_model() for source in offered], prior),
+                            conversation_id, message_id, "memory_promotion",
+                        )
+                        with self.store.connection() as db:
+                            db.execute("BEGIN IMMEDIATE")
+                            # Another batch may have added a group while the model was judging this one.
+                            if promotion.previous_groups(db, student_id) != prior:
+                                continue
+                            events = promotion.promote(
+                                db, student_id, anchor, offered, prior, raw, now(), conversation_id=conversation_id,
+                                message_id=message_id, approve=self._agent_flag("memory_write_approval"),
+                            )
+                        if events and generation is not None:
+                            generation.queue.put_nowait(("memory_write", {"items": events}))
+                        break
+        except Exception:
+            logger.exception("Weakness promotion failed")
 
     def thread_reopened(self, conversation_id: str) -> None:
         """时机一的反向：重新打开支线后，还没投递的「已解决」汇报作废。"""
@@ -1149,6 +1234,8 @@ class ChatService:
                 )]
             if not generation.allow_run_code:
                 definitions = [tool for tool in definitions if tool["function"]["name"] != RUN_CODE_TOOL]
+            if subject_id is not None:
+                definitions = [tool for tool in definitions if tool["function"]["name"] != "memory"]
             if subject_id is None or role["role"] == "chat":
                 definitions = [tool for tool in definitions if tool["function"]["name"] != CHEATSHEET_TOOL]
             if exercise is None:
@@ -1454,7 +1541,18 @@ class ChatService:
                 self.reviews.discard(online_review)
                 if isinstance(review_outcome[0], Exception):
                     logger.error("Background memory review failed during stream finalization: %s", review_outcome[0])
-            queue.put_nowait(None)
+            pending_notes = [task for task in generation.memory_tasks if not task.done()]
+            if pending_notes and not self.closing:
+                # The reply slot and outbox are independent of the journal's trailing write notices.
+                async def finish_notices():
+                    try:
+                        await asyncio.gather(*pending_notes, return_exceptions=True)
+                    finally:
+                        queue.put_nowait(None)
+
+                self._spawn_background(finish_notices())
+            else:
+                queue.put_nowait(None)
             if not finished:
                 self.streams.pause(generation.conversation_id)
             elif not self.closing:
@@ -1513,15 +1611,17 @@ class ChatService:
 
     async def _review(self, student_id: str, model: ChatModel, turns: list[dict],
                       conversation_id: str, message_id: str | None, *, generation=None) -> None:
+        if self.store.conversation_student(conversation_id) != student_id:
+            return
         subject = self.store.conversation_subject(conversation_id)
         if subject is not None:
-            # 学习空间的对话内容不进通用 USER/MEMORY 笔记；学习记忆由 _analyze 的 learner_memories 负责。
             logger.info("Skipping general memory review: conversation %s belongs to Subject %s",
                         conversation_id, subject.id)
-            if self.store.role_context(conversation_id).get("role") == "main":
-                # 单独的后台任务：复盘可能在回复流收尾时被等待，整理 Memory.md 不能拖住这一轮对话。
-                self._spawn_background(
-                    self._review_space_memory(student_id, model, subject, turns, conversation_id, message_id))
+            if subject.main_conversation_id == conversation_id:
+                task = self._spawn_background(
+                    self._review_space_memory(student_id, model, subject, turns, conversation_id, message_id, generation))
+                if generation is not None:
+                    generation.memory_tasks.append(task)
             # 对话原文不进总记忆，但空间记忆的一行摘要每天汇总进 USER 笔记一次。
             # 开了「写入前确认」时不自动写：只在用户手动点「立即同步」时写（那次点击就是确认）。
             try:
@@ -1571,7 +1671,7 @@ class ChatService:
         try:
             raw = await asyncio.wait_for(
                 self._complete_json(model, analysis_messages(learner_rows(history), user_text, reply, memories, given, exercise, is_thread,
-                                    learning_plan, quiz_attempts=quiz_attempts, code_runs=code_runs),
+                                    learning_plan, quiz_attempts=quiz_attempts, code_runs=code_runs, in_space=subject_id is not None),
                                     generation.conversation_id, generation.assistant_message_id, "analysis"),
                 ANALYSIS_TIMEOUT,
             )
@@ -1580,7 +1680,7 @@ class ChatService:
             logger.warning("Learning analysis skipped: %s", getattr(exc, "detail", type(exc).__name__))
             generation.queue.put_nowait(("analysis", {"skipped": True}))
             return
-        result = validate_analysis(raw, user_text, exercise, given, learning_plan)
+        result = validate_analysis(raw, user_text, exercise, given, learning_plan, in_space=subject_id is not None)
         plan, plan_changes = PlanStore(self.store).apply_analysis(
             generation.conversation_id, student_id, result["plan_updates"], generation.assistant_message_id, user_id,
         )
@@ -1597,6 +1697,7 @@ class ChatService:
                 })
         topic_key = exercise.topic_key if exercise and result["attempt"] else None
         changes = []
+        misconceptions = []
         for observation in result["observations"]:
             recorded = self.store.record_observation_changes(
                 student_id, kind=observation["kind"], topic=observation["topic"], topic_key=topic_key,
@@ -1606,11 +1707,17 @@ class ChatService:
                 subject_id=subject_id, tags=observation["tags"], source=observation["source"],
             )
             changes += [{"action": change.action, "memory_id": change.memory.id} for change in recorded]
+            misconceptions += [change.memory.id for change in recorded if change.memory.kind == "misconception"
+                               and change.memory.subject_id is not None and change.memory.status != "resolved"]
+        task = self.schedule_promotion(student_id, misconceptions, generation.conversation_id,
+                                       generation.assistant_message_id, model=model, generation=generation)
+        if task is not None:
+            generation.memory_tasks.append(task)
         self.store.merge_meta(user_id, {"analyzed": True, "attempt": result["attempt"], "memory_changes": changes})
         user_turns = sum(1 for row in history if row["role"] == "user" and not is_system_event_row(row))
         prompt = self._record_profile(
             student_id, result.get("profile_ops") or [], generation.assistant_message_id, generation=generation,
-        ) if user_turns <= 3 else None
+        ) if subject_id is not None or user_turns <= 3 else None
         from app.chat.next_actions import choose
         actions = choose(
             reply=reply, started=plan_at_start, after=plan,

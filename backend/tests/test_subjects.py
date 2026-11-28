@@ -9,10 +9,10 @@ from tests.test_acceptance_support import isolated_settings
 from tests.test_chat import FakeChat, context_of, send
 
 
-def observation(kind, topic, summary, evidence, tags=(), signal="supports"):
+def observation(kind, topic, summary, evidence, tags=(), signal="supports", *, scope=None):
     return {"observations": [{
         "kind": kind, "topic": topic, "summary": summary, "evidence": evidence,
-        "reason": "测试证据", "signal": signal, "tags": list(tags),
+        "reason": "测试证据", "signal": signal, "tags": list(tags), "scope": scope,
     }]}
 
 
@@ -65,7 +65,7 @@ def test_subject_instructions_reach_the_model(tmp_path):
 def test_layered_recall_prefers_own_subject_and_never_crosses_subjects(tmp_path):
     analyses = [
         observation("misconception", "栈的出入顺序", "认为栈是先进先出", "栈就是先进先出", tags=["栈", "LIFO"]),
-        observation("preference", "讲解方式", "希望先看例子再看定义", "我更喜欢先看例子"),
+        observation("preference", "讲解方式", "希望先看例子再看定义", "我更喜欢先看例子", scope="global"),
         observation("misconception", "进程调度", "混淆了抢占式与非抢占式调度", "非抢占式调度也会打断正在运行的进程",
                     tags=["调度", "抢占"]),
     ]
@@ -114,7 +114,7 @@ def test_each_space_lists_only_its_own_memories(tmp_path):
     """Space A's memory must never be returned when listing Space B, nor general memories."""
     analyses = [
         observation("misconception", "栈的出入顺序", "认为栈是先进先出", "栈就是先进先出", tags=["栈"]),
-        observation("preference", "讲解方式", "希望先看例子再看定义", "我更喜欢先看例子"),
+        observation("preference", "讲解方式", "希望先看例子再看定义", "我更喜欢先看例子", scope="global"),
         observation("misconception", "进程调度", "混淆了抢占式与非抢占式调度", "非抢占式调度也会打断进程", tags=["调度"]),
     ]
     model = FakeChat(analyses=analyses)

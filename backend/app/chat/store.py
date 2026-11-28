@@ -19,13 +19,13 @@ from app.chat.schemas import (
     MemoryEvidence, SystemEvent, ToolCallRecord, PreferencePrompt,
     MessageAnchor, SpaceProgress, Subject, ThreadSummary,
 )
-from app.memory.curated import LIMITS, MemoryWriteItem, apply as apply_note, bump_turns, decide, pending
+from app.memory.curated import LIMITS, MemoryWriteItem, apply as apply_note, bump_turns
 from app.memory.curated import ensure as ensure_notes
 from app.memory.curated import (
-    ensure_fts, migrate_profile_categories, read_all, read_updated_at, revoke_applied_note,
+    ensure_fts, join_entries, migrate_profile_categories, read_all, read_updated_at, revoke_applied_note,
     search as search_notes, snapshot_text, split_entries, write as write_note,
 )
-from app.memory import space_notes, space_sync
+from app.memory import promotion, space_notes, space_sync
 from app.memory.store import Store, ensure_column, new_id, now
 from app.chat import history as conversation_history
 from app.models.schemas import Problem, SourceReference
@@ -330,6 +330,7 @@ class ChatStore:
             ensure_notes(db)
             space_sync.ensure(db)
             space_notes.ensure(db)
+            promotion.ensure(db)
             from app.chat.onboarding import ensure as ensure_onboarding
             from app.chat.preferences import ensure as ensure_preferences
             from app.chat.streaming import ensure as ensure_outbox
@@ -647,9 +648,10 @@ class ChatStore:
             ).fetchall()
             memories = self._memories_by_id(db, student_id)
             dispatched = self._dispatched_threads(db, conversation_id)
+            writes = self._message_writes(db, student_id, conversation_id)
             summary, up_to_seq = row["context_summary"], row["compressed_up_to_seq"]
             return Conversation(**self._summary(db, row), messages=[
-                self._message(r, memories, dispatched.get(r["id"])) for r in rows
+                self._message(r, memories, dispatched.get(r["id"]), writes.get(r["id"])) for r in rows
             ], context_summary={"summary": summary, "up_to_seq": up_to_seq} if summary and up_to_seq else None)
 
     def create_conversation(
@@ -863,7 +865,8 @@ class ChatStore:
             if self._subject(db, subject_id, student_id) is None:
                 return False
             # 空间没了，它在总记忆里的那条摘要也一起去掉；记忆本身下面会转成通用的。
-            space_sync.forget(db, student_id, subject_id, now())
+            timestamp = now()
+            space_sync.forget(db, student_id, subject_id, timestamp)
             space_notes.drop(db, student_id, subject_id)
             db.execute(
                 "UPDATE conversations SET subject_id = NULL, kind = 'chat', parent_id = NULL, "
@@ -871,6 +874,13 @@ class ChatStore:
                 (subject_id,),
             )
             db.execute("UPDATE learner_memories SET subject_id = NULL WHERE subject_id = ?", (subject_id,))
+            sources = db.execute("""
+                SELECT DISTINCT s.memory_id FROM memory_promotion_sources s
+                JOIN memory_promotions p ON p.id = s.promotion_id
+                WHERE s.subject_id = ? AND p.student_id = ? AND s.resolved = 0
+            """, (subject_id, student_id)).fetchall()
+            for source in sources:
+                promotion.refresh_resolution(db, student_id, source["memory_id"], timestamp)
             db.execute("DELETE FROM subjects WHERE id = ?", (subject_id,))
             if delete_materials is None:
                 db.execute("UPDATE course_materials SET subject_id = NULL WHERE subject_id = ?", (subject_id,))
@@ -1393,8 +1403,23 @@ class ChatStore:
                 thread_ids.append(row["thread_id"])
         return grouped
 
+    def _message_writes(self, db, student_id: str, conversation_id: str, message_id: str | None = None) -> dict:
+        promotions = {item["id"]: item["source_spaces"]
+                      for item in promotion.entries(db, student_id, conversation_id=conversation_id)}
+        by_message = {}
+        for row in db.execute("""
+            SELECT id, layer, content, message_id FROM memory_write_log
+            WHERE student_id = ? AND conversation_id = ? AND message_id IS NOT NULL
+              AND (? IS NULL OR message_id = ?) ORDER BY created_at, rowid
+        """, (student_id, conversation_id, message_id, message_id)):
+            item = {"id": row["id"], "layer": row["layer"].upper(), "content": row["content"]}
+            if row["id"] in promotions:
+                item["source_spaces"] = promotions[row["id"]]
+            by_message.setdefault(row["message_id"], []).append(item)
+        return by_message
+
     def _message(self, row: sqlite3.Row, memories: dict[str, LearnerMemory],
-                 dispatched: list[str] | None = None) -> ChatMessage:
+                 dispatched: list[str] | None = None, memory_writes: list[dict] | None = None) -> ChatMessage:
         from app.chat.checkpoints import resume_state
         meta = json.loads(row["meta_json"])
         checkpoint_available, checkpoint_blocked_reason = resume_state(meta.get("last_checkpoint"), row["status"])
@@ -1408,6 +1433,7 @@ class ChatStore:
             client_request_id=row["client_request_id"], problem_id=meta.get("problem_id"),
             attempt=ExerciseAttempt(**meta["attempt"]) if meta.get("attempt") else None,
             memory_changes=changes,
+            memory_writes=memory_writes or [],
             used_memory_ids=[i for i in meta.get("used_memory_ids", []) if i in memories],
             plan_changes=meta.get("plan_changes", []),
             suggested_problem_id=meta.get("suggested_problem_id"),
@@ -1448,7 +1474,8 @@ class ChatStore:
                 return None
             if row["role"] != "user":
                 # 只有主线用户消息会带卡片，助手消息不必再查一遍派发记录
-                return self._message(row, self._memories_by_id(db, student_id))
+                writes = self._message_writes(db, student_id, row["conversation_id"], message_id)
+                return self._message(row, self._memories_by_id(db, student_id), memory_writes=writes.get(message_id))
             dispatched = self._dispatched_threads(db, row["conversation_id"], row["id"])
             return self._message(row, self._memories_by_id(db, student_id), dispatched.get(row["id"]))
 
@@ -1578,7 +1605,7 @@ class ChatStore:
             entries, updated_at = space_notes.read_entries(db, student_id, subject_id)
             log = space_notes.history(db, student_id, subject_id)
             source_ids = {item["source_id"] for item in log if item["source_id"]}
-            titles = {row["id"]: row["title"] for row in db.execute(
+            sources = {row["id"]: row for row in db.execute(
                 f"SELECT id, title FROM conversations WHERE id IN ({','.join('?' * len(source_ids))})",
                 tuple(source_ids),
             )} if source_ids else {}
@@ -1590,7 +1617,7 @@ class ChatStore:
             "history": [{
                 "id": item["id"], "action": item["action"], "content": item["content"], "old_text": item["old_text"],
                 "source": item["source"], "source_id": item["source_id"],
-                "source_title": titles.get(item["source_id"]) if item["source_id"] else None,
+                "source_title": sources[item["source_id"]]["title"] if item["source_id"] in sources else None,
                 "created_at": item["created_at"], "revoked": bool(item["revoked_at"]),
             } for item in log],
         }
@@ -1757,11 +1784,9 @@ class ChatStore:
             ))
         return result
 
-    def _notes_view(self, notes: dict[str, str], updated_at: dict[str, str | None] | None = None) -> dict:
-        view = {**notes, "limits": dict(LIMITS)}
-        if updated_at is not None:
-            view["updated_at"] = updated_at
-        return view
+    def _notes_view(self, db, student_id: str) -> dict:
+        return {**read_all(db, student_id), "limits": dict(LIMITS), "updated_at": read_updated_at(db, student_id),
+                "promotions": promotion.entries(db, student_id)}
 
     def agent_notes(self, student_id: str) -> dict[str, str]:
         with self.connection() as db:
@@ -1769,12 +1794,18 @@ class ChatStore:
 
     def agent_notes_view(self, student_id: str) -> dict:
         with self.connection() as db:
-            return self._notes_view(read_all(db, student_id), read_updated_at(db, student_id))
+            return self._notes_view(db, student_id)
 
-    def save_agent_note(self, student_id: str, target: str, content: str) -> dict:
+    def save_agent_note(self, student_id: str, target: str, content: str, *, preserve_promotions: bool = False) -> dict:
         with self.connection() as db:
-            write_note(db, student_id, target, content, now())
-            return self._notes_view(read_all(db, student_id), read_updated_at(db, student_id))
+            db.execute("BEGIN IMMEDIATE")
+            stamp = now()
+            if target == "memory" and preserve_promotions:
+                content = join_entries(split_entries(content) + [item["content"] for item in promotion.entries(db, student_id)])
+            write_note(db, student_id, target, content, stamp)
+            if target == "memory":
+                promotion.record_removed(db, student_id, stamp)
+            return self._notes_view(db, student_id)
 
     def apply_agent_memory(
         self,
@@ -1792,19 +1823,31 @@ class ChatStore:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             timestamp = now()
-            return apply_note(
+            if target == "memory" and conversation_id and (
+                (isinstance(content, str) and content.strip().startswith(promotion.PREFIX))
+                or (isinstance(old_text, str) and old_text.strip().startswith(promotion.PREFIX))
+            ):
+                return "跨科目薄弱点由空间证据整理，请在设置中管理。"
+            result = apply_note(
                 db, student_id, action, target, content, old_text, timestamp, approve,
                 conversation_id=conversation_id, message_id=message_id, events=events,
             )
+            if target == "memory" and action in {"patch", "remove"}:
+                promotion.record_removed(db, student_id, timestamp)
+            return result
 
     def revoke_agent_memory(self, student_id: str, note_id: str) -> bool:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            return revoke_applied_note(db, student_id, note_id, now())
+            stamp = now()
+            removed = revoke_applied_note(db, student_id, note_id, stamp)
+            if removed:
+                promotion.record_removed(db, student_id, stamp)
+            return removed
 
     def pending_notes(self, student_id: str) -> list[dict]:
         with self.connection() as db:
-            return pending(db, student_id)
+            return promotion.pending_notes(db, student_id)
 
     def queue_preference(self, student_id: str, message_id: str, content: str, existing: list[str]) -> dict | None:
         from app.chat.preferences import queue
@@ -1820,7 +1863,11 @@ class ChatStore:
 
     def decide_pending(self, student_id: str, pending_id: str, allow: bool) -> str | None:
         with self.connection() as db:
-            return decide(db, student_id, pending_id, allow, now())
+            db.execute("BEGIN IMMEDIATE")
+            stamp = now()
+            result = promotion.decide(db, student_id, pending_id, allow, stamp)
+            promotion.record_removed(db, student_id, stamp)
+            return result
 
     def bump_note_turns(self, student_id: str, reset: bool, conversation_id: str) -> int:
         with self.connection() as db:
@@ -2008,7 +2055,12 @@ class ChatStore:
 
     def frozen_notes(self, conversation_id: str, student_id: str) -> str:
         with self.connection() as db:
-            text = snapshot_text(read_all(db, student_id))
+            notes = read_all(db, student_id)
+            resolved = promotion.resolved_entries(db, student_id)
+            if resolved:
+                notes["memory"] = join_entries([entry + "（来源均已解决）" if entry in resolved else entry
+                                                for entry in split_entries(notes["memory"])])
+            text = snapshot_text(notes)
             row = db.execute("SELECT subject_id FROM conversations WHERE id = ? AND student_id = ?",
                              (conversation_id, student_id)).fetchone()
             if row is not None and row["subject_id"]:
@@ -2157,6 +2209,7 @@ class ChatStore:
         self, memory_id: str, student_id: str, summary: str | None, status: str | None, subject_id=UNSET,
     ) -> LearnerMemory | None:
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT * FROM learner_memories WHERE id = ? AND student_id = ?", (memory_id, student_id),
             ).fetchone()
@@ -2168,15 +2221,21 @@ class ChatStore:
                 if subject_id is not None and self._subject(db, subject_id, student_id) is None:
                     raise LookupError("Subject 不存在或已删除。")
                 db.execute("UPDATE learner_memories SET subject_id = ? WHERE id = ?", (subject_id, memory_id))
+            timestamp = now()
             db.execute(
                 "UPDATE learner_memories SET summary = ?, status = ?, user_corrected = 1, updated_at = ? WHERE id = ?",
-                (summary or row["summary"], status or row["status"], now(), memory_id),
+                (summary or row["summary"], status or row["status"], timestamp, memory_id),
             )
+            if row["kind"] == "misconception":
+                promotion.refresh_resolution(db, student_id, memory_id, timestamp,
+                                             moved=subject_id is not UNSET and subject_id != row["subject_id"])
             return self._memories(db, student_id, memory_id)[0]
 
     def delete_memory(self, memory_id: str, student_id: str) -> bool:
         with self.connection() as db:
             cursor = db.execute("DELETE FROM learner_memories WHERE id = ? AND student_id = ?", (memory_id, student_id))
+            if cursor.rowcount == 1:
+                promotion.refresh_resolution(db, student_id, memory_id, now())
             return cursor.rowcount == 1
 
     def record_observation(
@@ -2207,8 +2266,8 @@ class ChatStore:
                 # Analysis often labels a correct re-derivation as {"kind": "mastery", "effect": "weakens"}
                 # pointing at the old misconception; that is counter-evidence for the misconception.
                 target = db.execute(
-                    "SELECT * FROM learner_memories WHERE id = ? AND student_id = ? AND kind = 'misconception'",
-                    (related_id, student_id),
+                    "SELECT * FROM learner_memories WHERE id = ? AND student_id = ? AND kind = 'misconception' "
+                    "AND subject_id IS ?", (related_id, student_id, subject_id),
                 ).fetchone()
                 if target is not None:
                     change = self._record_locked(
@@ -2235,7 +2294,9 @@ class ChatStore:
         """作答产生的误区证据：在调用方的事务里走同一套状态迁移；他人的、被用户纠正过的记忆不动。"""
         target = db.execute(
             "SELECT * FROM learner_memories WHERE id = ? AND student_id = ? AND kind = 'misconception' "
-            "AND user_corrected = 0", (memory_id, student_id),
+            "AND user_corrected = 0 AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = ? "
+            "AND c.student_id = learner_memories.student_id AND c.subject_id IS learner_memories.subject_id)",
+            (memory_id, student_id, conversation_id),
         ).fetchone()
         if target is None:
             return None
@@ -2251,14 +2312,14 @@ class ChatStore:
         subject_id: str | None, tags: list[str] | None, source: str = "message_quote", attempt_id: str | None = None,
     ) -> MemoryChange | None:
         timestamp = now()
+        # A known ID can only collect evidence from its own scope.
+        scope = None if kind == "preference" else subject_id
         row = None
         if related_id:
             row = db.execute(
-                "SELECT * FROM learner_memories WHERE id = ? AND student_id = ? AND kind = ?",
-                (related_id, student_id, kind),
+                "SELECT * FROM learner_memories WHERE id = ? AND student_id = ? AND kind = ? AND subject_id IS ?",
+                (related_id, student_id, kind, scope),
             ).fetchone()
-        # Preferences are general; what is learned about a topic belongs to the conversation's Subject.
-        scope = None if kind == "preference" else subject_id
         if row is None:
             row = db.execute(
                 "SELECT * FROM learner_memories WHERE student_id = ? AND kind = ? AND lower(topic) = lower(?) "
@@ -2317,4 +2378,6 @@ class ChatStore:
             "topic_key = COALESCE(topic_key, ?) WHERE id = ?",
             (status, confidence, timestamp, topic_key, memory_id),
         )
+        if kind == "misconception":
+            promotion.refresh_resolution(db, student_id, memory_id, timestamp)
         return MemoryChange(action=action, memory=self._memories(db, student_id, memory_id)[0])

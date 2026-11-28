@@ -69,7 +69,7 @@ function onlyInferredChanges(changes: ChatMessage["memoryChanges"]): boolean {
     change.memory.evidence.length > 0 && change.memory.evidence.every((item) => item.source === "inferred"));
 }
 
-/** 回复下方的通用记忆写入提示；事件只在后端上线 B5 后出现，缺字段或历史消息不显示 */
+/** 回复下方的通用记忆写入提示。 */
 function MemoryWriteNote({ conversationId, messageId, items }: {
   conversationId: string;
   messageId: string;
@@ -82,7 +82,7 @@ function MemoryWriteNote({ conversationId, messageId, items }: {
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (items?.length) {
+    if (items !== undefined) {
       const visible = withoutRevokedMemoryWrites(conversationId, messageId, items);
       setWrites(visible);
       storeMemoryWrites(conversationId, messageId, visible);
@@ -135,7 +135,14 @@ function MemoryWriteNote({ conversationId, messageId, items }: {
               <span className={styles.memoryWriteLayer}>
                 {t(item.layer === "USER" ? "messages.memoryWriteUser" : "messages.memoryWriteMemory")}
               </span>
-              <span className={styles.memoryWriteText}>{item.content}</span>
+              <span className={styles.memoryWriteText}>
+                {item.sourceSpaces?.length ? (
+                  <>
+                    {t("messages.memoryWritePromotion")} · {item.content.replace(/^跨科目薄弱点：/, "")}
+                    <br />{t("messages.memoryWriteSourceSpaces")} · {item.sourceSpaces.join(" · ")}
+                  </>
+                ) : item.content}
+              </span>
               <button
                 type="button"
                 className={styles.memoryWriteRevoke}

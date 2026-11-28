@@ -100,6 +100,20 @@ export interface MemoryWriteItem {
   id: string;
   layer: "USER" | "MEMORY";
   content: string;
+  sourceSpaces?: string[];
+}
+
+export interface MemoryPromotion extends MemoryWriteItem {
+  resolved: boolean;
+  updatedAt: string | null;
+}
+
+export interface AgentNotesView {
+  user: string;
+  memory: string;
+  limits: { user: number; memory: number };
+  updatedAt: { user: string | null; memory: string | null };
+  promotions: MemoryPromotion[];
 }
 
 export interface TokenUsage {

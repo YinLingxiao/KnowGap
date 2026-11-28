@@ -611,7 +611,7 @@ function ModelSection(props: SpaceSettingsDialogProps & { onSaved: () => void })
   );
 }
 
-/** Memory.md：主线整理的学习记录。可以直接编辑；每次自动写入都能单独撤销。 */
+/** 学习空间的 Memory.md，可编辑并逐条撤销自动写入。 */
 function MemoryNotesSection({ subjectId }: { subjectId: string }) {
   const { lang, tx } = useI18n();
   const [notes, setNotes] = useState<SpaceMemoryNotes | null>(null);

@@ -243,22 +243,32 @@ class AttemptBody(StrictModel):
     option_index: int
 
 
-def quiz_router(store) -> APIRouter:
+def quiz_router(store, service) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["微测"])
     quizzes = QuizStore(store)
 
     @router.post("/quizzes/{quiz_id}/attempts")
-    def submit_attempt(quiz_id: str, body: AttemptBody):
+    async def submit_attempt(quiz_id: str, body: AttemptBody):
         if not 1 <= len(body.action_id) <= 100:
             raise HTTPException(422, "actionId 长度不合法")
+        student_id = current_student()
         try:
-            return quizzes.submit(quiz_id, current_student(), body.action_id, body.option_index)
+            result = quizzes.submit(quiz_id, student_id, body.action_id, body.option_index)
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except QuizConflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        memory_ids = [m["id"] for change in result["memory_changes"] if (m := change["memory"])["subject_id"]
+                      and m["status"] != "resolved"]
+        if memory_ids:
+            with store.connection() as db:
+                source = db.execute("SELECT conversation_id, message_id FROM quiz_items WHERE quiz_id = ?",
+                                    (quiz_id,)).fetchone()
+            if source is not None:
+                service.schedule_promotion(student_id, memory_ids, source["conversation_id"], source["message_id"])
+        return result
 
     @router.get("/conversations/{conversation_id}/quiz-attempts")
     def list_attempts(conversation_id: str):

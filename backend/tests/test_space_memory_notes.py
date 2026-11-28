@@ -124,6 +124,12 @@ def test_main_line_review_writes_memory_md_but_threads_do_not(tmp_path):
         await drain(service)
         assert len(model.space_memory_calls) == calls, "支线复盘不直接写 Memory.md"
 
+        chat = store.create_conversation(STUDENT, title=None, problem=None, client_request_id=None, subject_id=sid)
+        await service._review(STUDENT, model, turns, chat, None)
+        await drain(service)
+        assert len(model.space_memory_calls) == calls, "空间普通对话复盘不直接写 Memory.md"
+        assert entries(store, sid) == ["[进度] 学完第三章栈和队列"]
+
     asyncio.run(scenario())
 
 
