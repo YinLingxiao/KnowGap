@@ -27,6 +27,9 @@ const cards = load('components/chat/ToolResultCards.tsx', {
   '@/lib/chat/insights': insights,
   '@/lib/cx': { cx: (...args) => args.filter(Boolean).join(' ') },
   '../onboarding/coach': { OPEN_SPACE_PANEL_EVENT: PANEL_EVENT },
+  './AgendaToolCard': {},
+  './WebSearchCard': {},
+  './widgets/WidgetStream': {},
   './widgets/codePlaygroundModel': load('components/chat/widgets/codePlaygroundModel.ts'),
 });
 

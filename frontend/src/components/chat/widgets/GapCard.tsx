@@ -1,10 +1,9 @@
 "use client";
 
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { MessageSquarePlus } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
 import { chatApi } from "@/lib/chat/api";
-import { WidgetLiveContext } from "../LearningWidget";
 import styles from "../LearningWidget.module.css";
 import { STATUS_KEY } from "../MemoryDrawer";
 import gap from "./GapCard.module.css";
@@ -15,20 +14,12 @@ import { sendOrAsk, useWidgetScope } from "./widgetEvents";
 export function GapCard({ data }: { data: Record<string, unknown> }) {
   const { tx, t } = useI18n();
   const scope = useWidgetScope();
-  const live = useContext(WidgetLiveContext);
   const memories = useMemoriesById();
   const [state, setState] = useState<"idle" | "working" | "done" | "failed">("idle");
   const memoryId = typeof data.memoryId === "string" ? data.memoryId : "";
   const note = typeof data.note === "string" ? data.note.trim() : "";
   const memory = memories[memoryId];
 
-  if (live && !memory) {
-    return (
-      <section className={styles.widgetCard} aria-label={tx("学习缺口")} aria-busy>
-        <div className={gap.skeleton}><span /><span /><span /></div>
-      </section>
-    );
-  }
   if (!memory) {
     return (
       <section className={styles.widgetCard} aria-label={tx("学习缺口")}>
@@ -53,15 +44,15 @@ export function GapCard({ data }: { data: Record<string, unknown> }) {
   return (
     <section className={styles.widgetCard} aria-label={tx("学习缺口")}>
       <div className={gap.body}>
-        <div className={gap.head}>
+        <div className={gap.head} data-widget-block="">
           <span className={gap.topic}>{memory.topic}</span>
           <span className={gap.status}>{t(STATUS_KEY[memory.status])}</span>
         </div>
-        <p className={gap.summary}>{memory.summary}</p>
+        <p className={gap.summary} data-widget-block="">{memory.summary}</p>
         {evidence.length > 0 && (
           <ul className={gap.evidence}>
             {evidence.map((item, index) => (
-              <li key={`${item.messageId}-${index}`}>
+              <li key={`${item.messageId}-${index}`} data-widget-block="">
                 {item.source === "inferred" ? (
                   <span>{tx("依据：{basis}", { basis: item.quote || item.reason })}</span>
                 ) : (
@@ -74,7 +65,7 @@ export function GapCard({ data }: { data: Record<string, unknown> }) {
             ))}
           </ul>
         )}
-        {note && <p className={gap.note}>{note}</p>}
+        {note && <p className={gap.note} data-widget-block="">{note}</p>}
         {state === "done" ? (
           <p className={gap.muted}>{tx("已标记为不准确")}</p>
         ) : (

@@ -93,11 +93,11 @@ export function WebSearchCard({ call }: { call: ToolCallView }) {
     const query = queryFromArguments(call.arguments);
     return (
       <div className={styles.card} role="status">
-        <div className={styles.head}>
+        <div className={styles.head} data-widget-block="">
           <span className={styles.icon} aria-hidden><Globe size={13} /></span>
           <span>{tx("正在联网搜索…")}</span>
         </div>
-        {query && <p className={styles.query}>{query}</p>}
+        {query && <p className={styles.query} data-widget-block="">{query}</p>}
       </div>
     );
   }
@@ -106,17 +106,17 @@ export function WebSearchCard({ call }: { call: ToolCallView }) {
   const failed = data.status !== "ok";
   return (
     <section className={styles.card} aria-label={tx("联网搜索")}>
-      <div className={styles.head}>
+      <div className={styles.head} data-widget-block="">
         <span className={styles.icon} aria-hidden>{failed ? <CircleAlert size={13} /> : <Globe size={13} />}</span>
         <span>{tx("联网搜索")}</span>
         {data.results.length > 0 && <span className={styles.count}>{tx("{count} 条结果", { count: data.results.length })}</span>}
       </div>
-      {data.query && <p className={styles.query}>{data.query}</p>}
-      {data.note && <p className={failed ? styles.noteWarn : styles.note}>{data.note}</p>}
+      {data.query && <p className={styles.query} data-widget-block="">{data.query}</p>}
+      {data.note && <p className={failed ? styles.noteWarn : styles.note} data-widget-block="">{data.note}</p>}
       {data.results.length > 0 && (
         <ol className={styles.list}>
           {data.results.map((item, index) => (
-            <li key={index} className={styles.item}>
+            <li key={index} className={styles.item} data-widget-block="">
               <span className={styles.label}>{item.label || index + 1}</span>
               <div className={styles.body}>
                 <a className={styles.title} href={item.url} target="_blank" rel="noreferrer noopener">{item.title}</a>

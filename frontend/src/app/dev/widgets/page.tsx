@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/components/LanguageProvider";
 import { Markdown } from "@/components/chat/Markdown";
-import { fastForwardWidgets } from "@/lib/chat/smoothWidgets";
+import { CHEATSHEET_TOOL, RUN_CODE_TOOL, ToolResultWidget } from "@/components/chat/ToolResultCards";
+import { WEB_SEARCH_TOOL } from "@/components/chat/WebSearchCard";
+import { MemoriesByIdContext } from "@/components/chat/widgets/memoryContext";
+import type { LearnerMemory, ToolCallView } from "@/lib/chat/types";
 
 const fence = (language: string, body: string) => "```" + language + "\n" + body + "\n```";
 const widget = (data: unknown) => fence("knowgap-widget", JSON.stringify(data));
@@ -252,11 +255,77 @@ const CHART = fence("knowgap-visual", `<div class="kg-stack">
 })();
 </script>`);
 
-const SAMPLES: Record<string, { label: string; text: string }> = {
+const GAP = widget({
+  type: "gap", memoryId: "demo-gap", note: "把出栈顺序写在纸上，再对照入栈顺序。",
+});
+const ANNOTATION = widget({
+  type: "image_annotator", title: "入栈顺序批注", width: 800, height: 360,
+  annotations: [
+    { id: "a1", bbox: [160, 150, 400, 320], note: "最先入栈的元素在底部。" },
+    { id: "a2", bbox: [380, 480, 690, 810], note: "从栈顶开始读取出栈顺序。", arrow_to: "a1" },
+  ],
+  summary: "对照两处标记检查入栈和出栈的方向。",
+});
+const CIRCUIT = widget({
+  type: "circuit_netlist", title: "电路拓扑确认", nodes: ["A", "B", "0"],
+  branches: [
+    { id: "R1", element: "R", value: "10Ω", from: "A", to: "B" },
+    { id: "R2", element: "R", value: "20Ω", from: "B", to: "0" },
+  ],
+});
+
+const DEMO_SPACE = "demo-space";
+const DEMO_DATE = "2026-11-26T12:00:00Z";
+const DEMO_MEMORIES: Record<string, LearnerMemory> = {
+  "demo-gap": {
+    id: "demo-gap", kind: "misconception", topic: "栈的出入顺序", topicKey: null,
+    summary: "把最先压入的元素误当成最先弹出的元素。", status: "suspected",
+    userCorrected: false, origin: "chat", subjectId: DEMO_SPACE, tags: [],
+    createdAt: DEMO_DATE, updatedAt: DEMO_DATE,
+    evidence: [
+      { conversationId: null, messageId: "demo-1", quote: "先放的 A 应该先出来。", reason: "",
+        signal: "supports", source: "message_quote", createdAt: DEMO_DATE, sourceAvailable: false },
+      { conversationId: null, messageId: "demo-2", quote: "顺着入栈次序出栈。", reason: "",
+        signal: "supports", source: "message_quote", createdAt: DEMO_DATE, sourceAvailable: false },
+    ],
+  },
+};
+
+function tool(name: string, output: object, args: object = {}): ToolCallView {
+  return { id: name, name, output: JSON.stringify(output), arguments: JSON.stringify(args), ok: true };
+}
+
+type Sample = { label: string } & ({ text: string } | { call: ToolCallView });
+const SAMPLES: Record<string, Sample> = {
   step: { label: "分步推演", text: `先看一遍入栈和出栈时 top 是怎么动的：\n\n${STEP}\n\n走完四步后，可以想想连续出栈两次会发生什么。` },
   compare: { label: "概念对比", text: `这两个结构最容易混，放在一张表里看：\n\n${COMPARE}` },
   quiz: { label: "随堂小测", text: `用一道小题检查一下：\n\n${QUIZ}` },
   code: { label: "代码实验台", text: `动手补一行代码试试：\n\n${CODE}` },
+  gap: { label: "学习缺口", text: GAP },
+  annotation: { label: "图片批注", text: ANNOTATION },
+  circuit: { label: "电路拓扑确认", text: CIRCUIT },
+  run: { label: "运行结果", call: tool(RUN_CODE_TOOL, {
+    language: "python", code: "print(3 ** 2)", stdout: "9\n", stderr: "", message: "",
+    status: "ok", ok: true, exit_code: 0, timed_out: false,
+  }) },
+  sheet: { label: "考前一页纸", call: tool(CHEATSHEET_TOOL, {
+    subject_id: DEMO_SPACE, subject: { id: DEMO_SPACE, name: "数据结构" }, stats: {},
+    sections: { formulas: [{ name: "栈", formula: "LIFO" }] }, markdown: "# 数据结构",
+    generated_at: DEMO_DATE, cached: false, degraded: false,
+  }) },
+  search: { label: "联网搜索", call: tool(WEB_SEARCH_TOOL, {
+    status: "ok", query: "Python stack", results: [
+      { label: 1, title: "Python lists as stacks", url: "https://docs.python.org/3/tutorial/datastructures.html", snippet: "Use append() and pop()." },
+      { label: 2, title: "collections.deque", url: "https://docs.python.org/3/library/collections.html#collections.deque", snippet: "A double-ended queue." },
+    ],
+  }, { query: "Python stack" }) },
+  agendaAdd: { label: "日程写入结果", call: tool("agenda_add", { added: 2, tasks: [
+    { id: "review-stack", title: "复习栈", due_date: "2026-11-28" },
+    { id: "review-queue", title: "复习队列", due_date: "2026-11-29" },
+  ] }) },
+  agendaUpdate: { label: "日程调整结果", call: tool("agenda_update", {
+    updated: { id: "review-stack", title: "复习栈", status: "done", due_date: "2026-11-28" },
+  }) },
   tree: { label: "可视化：遍历", text: `点下面的按钮，看三种遍历的访问顺序：\n\n${TREE}` },
   slider: { label: "可视化：滑块", text: `拖动滑块，观察平均访存时间的变化：\n\n${SLIDER}` },
   timeline: { label: "可视化：时间线", text: `按版本往后走，看协议是怎么一步步变的：\n\n${TIMELINE}` },
@@ -281,11 +350,12 @@ export default function WidgetGallery() {
 
 function WidgetGalleryBody() {
   const [key, setKey] = useState("step");
-  const full = SAMPLES[key].text;
-  const [shown, setShown] = useState(full);
+  const sample = SAMPLES[key];
+  const [shown, setShown] = useState<string | null>(null);
+  const [replayId, setReplayId] = useState(0);
   const [speed, setSpeed] = useState(6);
-  const timer = useRef(0);
-  const { lang, setLang } = useI18n();
+  const cancelReplayTimer = useRef<(() => void) | null>(null);
+  const { lang, setLang, tx } = useI18n();
   const [width, setWidth] = useState<number | null>(null);
   const [textSize, setTextSize] = useState<"small" | "medium" | "large">("medium");
 
@@ -297,35 +367,52 @@ function WidgetGalleryBody() {
     return () => { delete root.dataset.textSize; };
   }, [textSize]);
 
-  const stop = () => window.clearInterval(timer.current);
-  useEffect(() => { stop(); setShown(full); return stop; }, [full]);
+  const live = shown !== null;
+  const clearReplayTimer = useCallback(() => {
+    cancelReplayTimer.current?.();
+    cancelReplayTimer.current = null;
+  }, []);
+  const stop = () => {
+    clearReplayTimer();
+    setShown(null);
+  };
+  useEffect(() => clearReplayTimer, [clearReplayTimer]);
 
-  const replay = () => {
-    stop();
-    let length = 0;
-    setShown("");
-    timer.current = window.setInterval(() => {
-      length = Math.min(full.length, length + speed);
-      // 和真实对话一样：卡片围栏一旦开始，就直接跳到当前已到达的内容，不逐字重排
-      setShown(fastForwardWidgets(full.slice(0, length), full.slice(0, Math.min(full.length, length + speed * 4))));
-      if (length >= full.length) { stop(); setShown(full); }
-    }, 40);
+  const toggleStream = () => {
+    if (live) { stop(); return; }
+    setReplayId((id) => id + 1);
+    const period = Math.round(1800 / speed);
+    if ("call" in sample) {
+      setShown("");
+      const timer = window.setTimeout(stop, 3 * period);
+      cancelReplayTimer.current = () => window.clearTimeout(timer);
+      return;
+    }
+    const text = sample.text;
+    // Start with only the opening fence so the skeleton is visible even for a tiny sample.
+    let length = text.indexOf("\n", text.indexOf("```")) + 1;
+    const chunk = Math.ceil((text.length - length) / 7);
+    setShown(text.slice(0, length));
+    const timer = window.setInterval(() => {
+      length += chunk;
+      if (length >= text.length) stop();
+      else setShown(text.slice(0, length));
+    }, period);
+    cancelReplayTimer.current = () => window.clearInterval(timer);
   };
 
-  const live = shown !== full;
-  const buttons = useMemo(() => Object.entries(SAMPLES), []);
   return (
     <main style={{ maxWidth: 1040, margin: "0 auto", padding: "20px 16px 80px" }}>
       <header style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", paddingBottom: 16 }}>
         <strong style={{ marginRight: 8 }}>卡片预览</strong>
-        {buttons.map(([id, sample]) => (
-          <button key={id} onClick={() => setKey(id)} aria-pressed={id === key}
+        {Object.entries(SAMPLES).map(([id, item]) => (
+          <button key={id} onClick={() => { if (id !== key) { stop(); setKey(id); } }} aria-pressed={id === key}
             style={{ padding: "4px 10px", borderRadius: 999, border: "1px solid var(--border-strong)", background: id === key ? "var(--bg-active)" : "transparent", fontSize: 13 }}>
-            {sample.label}
+            {tx(item.label)}
           </button>
         ))}
-        <button onClick={replay} style={{ marginLeft: "auto", padding: "4px 12px", borderRadius: 999, background: "var(--ink-solid)", color: "var(--on-ink)", fontSize: 13 }}>
-          重播流式生成
+        <button onClick={toggleStream} aria-pressed={live} style={{ marginLeft: "auto", padding: "4px 12px", borderRadius: 999, background: "var(--ink-solid)", color: "var(--on-ink)", fontSize: 13 }}>
+          {tx("模拟流式生成")}
         </button>
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--text-secondary)" }}>
           速度
@@ -362,7 +449,11 @@ function WidgetGalleryBody() {
         </div>
       </header>
       <div style={{ width: width ?? "100%", maxWidth: "100%", "--chat-text-w": width ? `${width}px` : "960px" } as CSSProperties}>
-        <Markdown text={shown} live={live} />
+        <MemoriesByIdContext.Provider value={DEMO_MEMORIES}>
+          {"call" in sample
+            ? <ToolResultWidget key={`${key}-${replayId}`} call={live ? { ...sample.call, output: "" } : sample.call} live={live} subjectId={DEMO_SPACE} />
+            : <Markdown key={`${key}-${replayId}`} text={shown ?? sample.text} live={live} />}
+        </MemoriesByIdContext.Provider>
       </div>
     </main>
   );

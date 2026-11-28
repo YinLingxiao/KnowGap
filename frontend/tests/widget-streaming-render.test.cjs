@@ -34,10 +34,11 @@ function loadWidgets(extra = {}) {
     './LearningWidget.module.css': { default: classNames },
     './math': math,
     './widgets/CircuitNetlistWidget': {}, './widgets/GapCard': {}, './widgets/ImageAnnotatorWidget': {},
-    './widgets/memoryContext': {},
+    './widgets/memoryContext': { useMemoriesById: () => ({}) },
     './widgets/widgetEvents': { useWidgetScope: () => ({}) },
     './widgets/ProblemSourceBadge': {},
-    './widgets/WidgetSkeleton': { WidgetSkeleton: () => React.createElement('div', null, '生成中') },
+    './widgets/visionData': {},
+    './widgets/WidgetStream': { WidgetStream: ({ ready, inert, children }) => React.createElement('div', { inert }, ready ? children : '生成中') },
     ...extra,
   });
 }

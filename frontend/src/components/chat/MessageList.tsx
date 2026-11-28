@@ -30,9 +30,9 @@ import { WorkingIndicator } from "./WorkingIndicator";
 import { ThreadProposals } from "./ThreadProposals";
 import { VisionMarkedText } from "./widgets/ImageMarker";
 import type { PlanChange } from "@/lib/chat/plan";
-import { AGENDA_TOOLS, AgendaToolCard } from "./AgendaToolCard";
-import { WEB_SEARCH_TOOL, WebSearchCard, parseWebSearch } from "./WebSearchCard";
-import { CHEATSHEET_TOOL, RUN_CODE_TOOL, CheatSheetToolCard, CodeRunToolCard, parseCheatSheetResult, parseCodeRun } from "./ToolResultCards";
+import { AGENDA_TOOLS } from "./AgendaToolCard";
+import { WEB_SEARCH_TOOL } from "./WebSearchCard";
+import { CHEATSHEET_TOOL, RUN_CODE_TOOL, ToolResultWidget, hasToolResultWidget, isToolResultWidgetType } from "./ToolResultCards";
 import { hasVisionMarker } from "./widgets/visionData";
 import { MessageNav } from "./MessageNav";
 import { navTurns } from "@/lib/chat/messageNav";
@@ -732,23 +732,18 @@ export function MessageList({
             const isLast = message === last && message.replyTo === lastUser?.id;
             // 计划属于整段对话，由输入框上方的计划条展示；这里只在发生变化的回复里留一行时间线标记
             const planMarks = planMarksOf(message.planChanges);
-            // 联网搜索有自己的结果卡片；输出解析不了的那几次留在下面的通用清单里
-               const webCalls = message.toolCalls.filter((call) => call.name === WEB_SEARCH_TOOL && (!call.output || parseWebSearch(call.output)));
-            const resultCards = new Map<string, ReactNode>();
-            for (const call of message.toolCalls) {
-              if (call.name === RUN_CODE_TOOL) {
-                const result = parseCodeRun(call.output);
-                if (result) resultCards.set(call.id, <CodeRunToolCard key={call.id} result={result} />);
-              } else if (call.name === CHEATSHEET_TOOL) {
-                const sheet = parseCheatSheetResult(call.output, conversationSubjectId);
-                if (sheet) resultCards.set(call.id, <CheatSheetToolCard key={call.id} sheet={sheet} />);
-              }
-            }
-               const visibleTools = message.toolCalls.filter((call) => ![
+            // 输出无法解析时沿用下方的通用工具清单。
+            const widgetCalls = message.toolCalls.filter((call) => isToolResultWidgetType(call.name));
+            const activeWidgets = widgetCalls.filter((call) => hasToolResultWidget(call, streaming, conversationSubjectId));
+            const visibleTools = message.toolCalls.filter((call) => ![
               "dispatch_thread", "propose_threads", "report_progress", "exercise_reference", "plan_steps", "update_plan",
-            ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !webCalls.includes(call) && !resultCards.has(call.id));
-            const runningTool = streaming ? visibleTools.find((call) => !call.output) : undefined;
-            const agendaCalls = message.toolCalls.filter((call) => AGENDA_TOOLS.has(call.name) && call.name !== "agenda_list");
+            ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !activeWidgets.includes(call));
+            const runningTool = streaming ? message.toolCalls.find((call) => !call.output && (
+              visibleTools.includes(call) || call.name === RUN_CODE_TOOL || call.name === CHEATSHEET_TOOL
+            )) : undefined;
+            const agendaCalls = widgetCalls.filter((call) => AGENDA_TOOLS.has(call.name));
+            const webCalls = widgetCalls.filter((call) => call.name === WEB_SEARCH_TOOL);
+            const resultCalls = widgetCalls.filter((call) => !agendaCalls.includes(call) && !webCalls.includes(call));
             const used = message.usedMemoryIds.filter((id) => memoriesById[id]);
             const outside = [...new Set(used.map((id) => memoriesById[id].subjectId)
               .filter((id): id is string => Boolean(id) && id !== conversationSubjectId))];
@@ -777,9 +772,9 @@ export function MessageList({
                   </div>
                 )}
                 {message.toolContextSummary && <ContextCompressedMarker summary={message.toolContextSummary} />}
-                {agendaCalls.map((call) => <AgendaToolCard key={call.id} call={call} />)}
-               {webCalls.map((call) => <WebSearchCard key={call.id} call={call} />)}
-                {Array.from(resultCards.values())}
+                {[...agendaCalls, ...webCalls, ...resultCalls].map((call) => (
+                  <ToolResultWidget key={call.id} call={call} live={streaming} subjectId={conversationSubjectId} />
+                ))}
                 {visibleTools.length > 0 && (
                   <div className={cx(styles.toolChecklist, styles.traceBox)}>
                     <div className={styles.traceHead}>
