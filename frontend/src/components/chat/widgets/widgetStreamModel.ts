@@ -14,6 +14,7 @@ const RESERVED_HEIGHTS: Record<string, number> = {
   web_search: 340,
   agenda_add: 220,
   agenda_update: 140,
+  space_outline: 150,
 };
 
 export function widgetReserveHeight(type?: string): number {

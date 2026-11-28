@@ -310,6 +310,13 @@ const scopedCard = (data, conversation = "main") =>
   h(WidgetScopeContext.Provider, { value: conversation }, h(SpaceOutlineCard, { data }));
 const pointInput = (tree) => all(tree, (node) => node.tagName === "INPUT")[0];
 const pointName = (tree, name) => all(tree, (node) => node.tagName === "STRONG" && node.textContent === name)[0];
+const outlineToggle = (tree) => all(tree, (node) => node.tagName === "BUTTON" && node.getAttribute("aria-controls"))[0];
+const actions = (tree) => all(tree, (node) => node.tagName === "BUTTON" && node !== outlineToggle(tree));
+const openOutline = async (tree) => {
+  const toggle = outlineToggle(tree);
+  await act(() => dispatch(toggle, "click"));
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+};
 
 test("renaming a point submits on Enter and blur and cancels with Escape", async (t) => {
   const edit = t.mock.method(chatApi, "editSpaceOutline", async (draft, action) => ({
@@ -319,10 +326,11 @@ test("renaming a point submits on Enter and blur and cancels with Escape", async
     })) })),
   }));
   const tree = await mount(t, scopedCard(outline));
+  await openOutline(tree);
   assert.ok(tree.textContent.includes("Not based on your materials"));
   assert.ok(tree.textContent.includes("Foundations"));
   assert.ok(tree.textContent.includes("Explain FIFO."));
-  assert.deepEqual(all(tree, (node) => node.tagName === "BUTTON").map((node) => node.textContent),
+  assert.deepEqual(actions(tree).map((node) => node.textContent),
     ["Rename", "Delete", "Confirm", "Regenerate"]);
 
   await click(tree, "Rename");
@@ -367,6 +375,7 @@ test("deleting a point updates the card and confirming dispatches the outline ev
   assert.equal(OUTLINE_CONFIRMED_EVENT, "knowgap:outline-confirmed");
   const events = [];
   window.addEventListener(OUTLINE_CONFIRMED_EVENT, (event) => events.push(event.detail));
+  await openOutline(tree);
   await click(tree, "Delete");
   assert.equal(pointName(tree, "FIFO"), undefined);
   assert.ok(pointName(tree, "Queue order"));
@@ -378,7 +387,7 @@ test("deleting a point updates the card and confirming dispatches the outline ev
   ]);
   assert.deepEqual(events, [saved.confirmationEvent]);
   assert.ok(tree.textContent.includes("Confirmed · Ready for route planning"));
-  assert.equal(all(tree, (node) => node.tagName === "BUTTON").length, 0);
+  assert.equal(actions(tree).length, 0);
 });
 
 test("restored outline renders confirmed state and materials only in its main conversation", async (t) => {
@@ -390,10 +399,11 @@ test("restored outline renders confirmed state and materials only in its main co
   };
   const tree = await mount(t, h(React.Fragment, null, scopedCard(restored),
     h("div", { id: "other-conversation" }, scopedCard(outline, "other-conversation"))));
+  await openOutline(tree);
   assert.ok(pointName(tree, "Queue order"));
   assert.ok(tree.textContent.includes("lecture.md"));
   assert.ok(tree.textContent.includes("Confirmed · Ready for route planning"));
   assert.ok(!tree.textContent.includes("Not based on your materials"));
-  assert.equal(all(tree, (node) => node.tagName === "BUTTON").length, 0);
+  assert.equal(actions(tree).length, 0);
   assert.equal(all(tree, (node) => node.getAttribute("id") === "other-conversation")[0].textContent, "");
 });

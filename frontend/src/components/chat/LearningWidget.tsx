@@ -78,7 +78,7 @@ function renderWidget(type: string, data: Record<string, unknown>, previewing: b
   streamed: boolean;
   onReady: () => void;
 }) {
-  if (type === "space_outline") return <SpaceOutlineCard key={String(data.subject_id)} data={data} />;
+  if (type === "space_outline") return <SpaceOutlineCard key={String(data.subject_id)} data={data} streaming={previewing} />;
   if (type === "step_simulator") return <StepSimulatorWidget data={data} previewing={previewing} />;
   if (type === "comparison_matrix") return <ComparisonMatrixWidget data={data} />;
   if (type === "micro_quiz") return <MicroQuizWidget data={data} previewing={previewing} />;
@@ -101,6 +101,10 @@ const KNOWN_TYPES = new Set([
 ]);
 
 function widgetHasContent(type: string, data: Record<string, unknown>, partial: boolean, hasMemory: boolean): boolean {
+  if (type === "space_outline") {
+    return typeof data.subject_id === "string" && typeof data.conversation_id === "string"
+      && typeof data.revision === "number" && Array.isArray(data.chapters);
+  }
   if (type === "step_simulator") return stepsOf(data, partial).length > 0;
   if (type === "comparison_matrix") {
     return Array.isArray(data.columns) && data.columns.length > 0 && compareRows(data).length > 0;
@@ -159,12 +163,20 @@ export function LearningWidget({ rawCode }: { rawCode: string }) {
     content = <WidgetFailure rawCode={rawCode} reason={tx("这张卡片没能生成")} />;
   }
 
+  const withBoundary = (widget: ReactNode) => (
+    <WidgetRenderBoundary rawCode={rawCode} resetKey={live ? "streaming" : rawCode}
+      reason={tx("这张卡片暂时无法显示，已保留原文")}>
+      {widget}
+    </WidgetRenderBoundary>
+  );
+  const outlinePreview = type === "space_outline" && data && hasContent
+    ? withBoundary(<SpaceOutlineCard key={String(data.subject_id)} data={data} streaming />)
+    : undefined;
+
   return (
-    <WidgetStream type={type} live={live} ready={Boolean(content)} settled={settled} confirm={hasContent} inert={previewing}>
-      <WidgetRenderBoundary rawCode={rawCode} resetKey={live ? "streaming" : rawCode}
-        reason={tx("这张卡片暂时无法显示，已保留原文")}>
-        {content}
-      </WidgetRenderBoundary>
+    <WidgetStream type={type} live={live} ready={Boolean(content)} settled={settled}
+      confirm={hasContent && type !== "space_outline"} inert={previewing} preview={outlinePreview}>
+      {withBoundary(content)}
     </WidgetStream>
   );
 }

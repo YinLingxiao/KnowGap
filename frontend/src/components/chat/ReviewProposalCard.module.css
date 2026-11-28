@@ -1,13 +1,13 @@
 .items {
   display: grid;
-  gap: 6px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .items li {
-  padding: 6px 0;
+  padding: 10px 0;
   border-top: 1px solid var(--border);
 }
 
@@ -25,15 +25,27 @@
 
 .detail {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
 }
 
+.detail strong {
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.detail > .detail + .detail {
+  margin-top: 6px;
+}
+
 .reason {
   color: var(--text-secondary);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  line-height: 1.6;
 }
 
 .missed {

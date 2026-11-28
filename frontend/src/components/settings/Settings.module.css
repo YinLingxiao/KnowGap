@@ -889,9 +889,69 @@
 
 .skillHeadActions {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.skillsPane {
+  container-type: inline-size;
+}
+
+.skillIntroRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 14px;
+}
+
+.skillIntroDescription {
+  flex: 1;
+  min-width: 0;
+}
+
+.skillIntroRow > .skillHeadActions {
+  flex: none;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+@container (max-width: 630px) {
+  .skillIntroRow {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .skillIntroRow > .skillHeadActions {
+    justify-content: center;
+    width: 100%;
+    padding: 10px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+}
+
+.skillListHeading {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.skillListItem + .skillListItem {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settingRow.skillListRow {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  border-bottom: 0;
+}
+
+.skillListRow > .settingRowInfo {
+  flex: 1 1 min(100%, 220px);
+  overflow-wrap: anywhere;
 }
 
 .skillNotice {
@@ -996,8 +1056,41 @@
   margin-bottom: 8px;
 }
 
+.systemSkillGroup:first-of-type {
+  margin-top: 8px;
+}
+
 .systemSkillGroup + .systemSkillGroup {
-  margin-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.systemSkillSummary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 12px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.systemSkillSummary::-webkit-details-marker {
+  display: none;
+}
+
+.systemSkillSummary::before {
+  width: 6px;
+  height: 6px;
+  border: solid var(--text-tertiary);
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.systemSkillGroup[open] > .systemSkillSummary::before {
+  transform: rotate(135deg);
 }
 
 .systemSkillGroupTitle {
@@ -1028,7 +1121,7 @@
 
 .skillRowControls {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -1475,6 +1568,11 @@
   padding: 14px 0;
   color: var(--text-tertiary);
   font-size: var(--text-sm);
+}
+
+.skillListEmpty {
+  padding-block: 24px;
+  text-align: center;
 }
 
 .skillMeta {
