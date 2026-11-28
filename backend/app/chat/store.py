@@ -254,8 +254,15 @@ class ChatStore:
                     content TEXT NOT NULL,
                     enabled INTEGER NOT NULL DEFAULT 1,
                     source TEXT NOT NULL DEFAULT 'manual',
+                    allowed_tools_json TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS custom_skill_attachments (
+                    skill_id TEXT NOT NULL REFERENCES custom_skills(id) ON DELETE CASCADE,
+                    path TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    PRIMARY KEY (skill_id, path)
                 );
                 CREATE TABLE IF NOT EXISTS custom_skill_versions (
                     seq INTEGER PRIMARY KEY,
@@ -2174,10 +2181,12 @@ class ChatStore:
 
     @staticmethod
     def _custom_skill(row: sqlite3.Row) -> dict:
+        tools = json.loads(row["allowed_tools_json"])
         return {
             "id": row["id"], "created_at": row["created_at"], "updated_at": row["updated_at"],
             **{field: row[field] for field in user_skills.SNAPSHOT_FIELDS},
             "enabled": bool(row["enabled"]),
+            **({"allowed_tools": tools} if tools else {}),
         }
 
     @staticmethod
@@ -2189,6 +2198,7 @@ class ChatStore:
     def _migrate_custom_skills(self, db: sqlite3.Connection) -> None:
         ensure_column(db, "custom_skills", "description", "TEXT NOT NULL DEFAULT ''")
         ensure_column(db, "custom_skills", "source", "TEXT NOT NULL DEFAULT 'manual'")
+        ensure_column(db, "custom_skills", "allowed_tools_json", "TEXT NOT NULL DEFAULT '[]'")
         for row in db.execute("""
             SELECT * FROM custom_skills WHERE description = '' OR NOT EXISTS (
                 SELECT 1 FROM custom_skill_versions WHERE skill_id = custom_skills.id
@@ -2252,15 +2262,24 @@ class ChatStore:
             row = self._custom_skill_row(db, student_id, skill_id)
             return self._custom_skill(row) if row is not None else None
 
+    def get_custom_skill_reference(self, student_id: str, skill_id: str, path: str) -> str | None:
+        with self.connection() as db:
+            row = db.execute("""
+                SELECT a.content FROM custom_skill_attachments a JOIN custom_skills s ON s.id = a.skill_id
+                WHERE s.student_id = ? AND s.id = ? AND a.path = ?
+            """, (student_id, skill_id, path)).fetchone()
+            return row["content"] if row is not None else None
+
     def create_custom_skill(
         self, student_id: str, *, name: str, role: str = "thread", trigger_keywords: str = "", content: str,
         description: str = "", source: str = "manual", message_id: str | None = None,
+        attachments: dict[str, str] | None = None, allowed_tools: tuple[str, ...] = (), expected_name: str | None = None,
     ) -> dict:
         fields = user_skills.validate_fields({
             "name": name, "role": role, "trigger_keywords": trigger_keywords, "content": content, "description": description,
         })
         fields["description"] = fields["description"] or user_skills.derive_description(fields["content"])
-        if source not in {"manual", "ai"}:
+        if source not in {"manual", "ai", user_skills.COMMUNITY_SOURCE}:
             raise ValueError("无效的技能来源。")
         timestamp = now()
         skill = {**fields, "id": new_id("skill"), "enabled": True, "source": source,
@@ -2270,12 +2289,22 @@ class ChatStore:
             count = db.execute("SELECT COUNT(*) FROM custom_skills WHERE student_id = ?", (student_id,)).fetchone()[0]
             if count >= user_skills.MAX_SKILLS:
                 raise ValueError(f"每位用户最多可保存 {user_skills.MAX_SKILLS} 个技能。")
+            if source == user_skills.COMMUNITY_SOURCE:
+                names = db.execute("SELECT name FROM custom_skills WHERE student_id = ?", (student_id,))
+                skill["name"] = user_skills.community_name(skill["name"], (row["name"] for row in names))
+                if skill["name"] != expected_name:
+                    raise user_skills.NameConflict("技能名称已变化，请重新预览。")
+                if allowed_tools:
+                    skill["allowed_tools"] = list(allowed_tools)
             db.execute("""
                 INSERT INTO custom_skills(id, student_id, name, role, trigger_keywords, description, content,
-                                          enabled, source, created_at, updated_at)
+                                          enabled, source, created_at, updated_at, allowed_tools_json)
                 VALUES (:id, :student_id, :name, :role, :trigger_keywords, :description, :content,
-                        :enabled, :source, :created_at, :updated_at)
-            """, {**skill, "student_id": student_id})
+                        :enabled, :source, :created_at, :updated_at, :allowed_tools_json)
+            """, {**skill, "student_id": student_id, "allowed_tools_json": json.dumps(skill.get("allowed_tools", []))})
+            if source == user_skills.COMMUNITY_SOURCE and attachments:
+                db.executemany("INSERT INTO custom_skill_attachments(skill_id, path, content) VALUES (?, ?, ?)",
+                               ((skill["id"], path, text) for path, text in attachments.items()))
             version_id = self._append_custom_skill_version(db, skill, "create")
             if message_id is not None:
                 self._record_custom_skill_write(db, student_id, message_id, skill, version_id, "create")

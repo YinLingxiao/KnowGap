@@ -7,7 +7,7 @@ import {
 import { chatApi, type SystemSkill } from "@/lib/chat/api";
 import { useI18n } from "@/components/LanguageProvider";
 import type { Language, MessageKey } from "@/lib/i18n";
-import type { CustomSkill, CustomSkillDraft, CustomSkillVersion, LearnerMemory, TokenUsage } from "@/lib/chat/types";
+import type { CustomSkill, CustomSkillDraft, CustomSkillVersion, LearnerMemory, SkillImportPreview, TokenUsage } from "@/lib/chat/types";
 import type { AuthUser } from "@/lib/api/auth";
 import type { HealthState } from "@/lib/types";
 import {
@@ -25,6 +25,7 @@ import { ServiceModelsSection } from "./ServiceModelsSection";
 import { useDevMode, writeDevMode } from "@/lib/devMode";
 import styles from "./Settings.module.css";
 import { UpdateRows } from "./UpdateRows";
+import { packSkillFolder } from "./skillImportFiles";
 
 declare global {
   interface Window {
@@ -1114,6 +1115,11 @@ const SKILL_VERSION_LABEL: Record<CustomSkillVersion["action"], string> = {
   restore: "恢复版本",
   undo: "撤销技能写入",
 };
+const SKILL_SOURCE_LABEL: Record<CustomSkill["source"], string> = {
+  manual: "手动创建",
+  ai: "AI 创建",
+  community: "社区导入",
+};
 
 /** 解析上传的 SKILL.md / .md / .txt 文件（支持可选 YAML frontmatter） */
 function parseUploadedSkillFile(fileName: string, rawText: string): CustomSkillDraft {
@@ -1199,6 +1205,74 @@ function SystemSkillsSection() {
   );
 }
 
+function SkillImportReview({ preview, saving, onCancel, onConfirm }: {
+  preview: SkillImportPreview;
+  saving: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const { tx } = useI18n();
+  const scanLabels = { injection: "提示注入", secret: "密钥", permissions: "工具权限声明" };
+  const fieldLabels = { name: "技能名称", description: "技能说明", content: "技能正文", attachment: "附件正文" };
+  return (
+    <div className={styles.skillEditorCard}>
+      <h3 className={styles.systemSkillGroupTitle}>{tx("导入预览")}</h3>
+      <p className={styles.settingRowDesc}>{tx(preview.nameConflict
+        ? "名称已存在，将以副本「{name}」导入。"
+        : "导入名称为「{name}」。", { name: preview.targetName })}</p>
+      <pre className={styles.skillContentFull} tabIndex={0} aria-label={tx("SKILL.md 全文")}>{preview.fullText}</pre>
+      {([
+        ["文本附件", preview.attachments],
+        ["已忽略的脚本", preview.ignoredScripts],
+        ["已忽略的其他文件", preview.ignoredFiles],
+      ] as const).map(([label, paths]) => (
+        <div key={label}>
+          <h4 className={styles.systemSkillGroupTitle}>{tx(label)}</h4>
+          {paths.length ? <ul className={styles.settingRowDesc}>{paths.map((path) => <li key={path}>{path}</li>)}</ul>
+            : <p className={styles.settingRowDesc}>{tx("无")}</p>}
+        </div>
+      ))}
+      {preview.toolDeclaration && (
+        <div>
+          <h4 className={styles.systemSkillGroupTitle}>{tx("工具声明")}</h4>
+          <p className={styles.settingRowDesc}>{tx("保留的工具建议：{tools}", { tools: preview.allowedTools.join(", ") || tx("无") })}</p>
+          <p className={styles.settingRowDesc}>{tx("已忽略的工具：{tools}", { tools: preview.ignoredTools.join(", ") || tx("无") })}</p>
+          <p className={styles.settingRowDesc}>{tx("工具建议仅在当前会话已开放该工具时显示，仍适用原有审批规则。")}</p>
+        </div>
+      )}
+      <div>
+        <h4 className={styles.systemSkillGroupTitle}>{tx("安全扫描")}</h4>
+        {preview.findings.length ? (
+          <>
+            <p className={styles.skillNotice} role="status">{tx("安全扫描命中，无法导入。")}</p>
+            <ul className={styles.settingRowDesc}>
+              {preview.findings.map(({ path, line, category }, index) => (
+                <li key={index}>{tx("{path} 第 {line} 行：{category}", { path, line, category: tx(scanLabels[category]) })}</li>
+              ))}
+            </ul>
+          </>
+        ) : <p className={styles.settingRowDesc}>{tx("安全扫描未发现问题。")}</p>}
+        {preview.truncations.length > 0 && (
+          <ul className={styles.settingRowDesc}>
+            {preview.truncations.map(({ path, field, original, limit }) => (
+              <li key={`${path}:${field}`}>{tx("{path} 的{field}将从 {original} 字符截断至最多 {limit} 字符。", {
+                path, field: tx(fieldLabels[field]), original, limit,
+              })}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className={styles.skillEditorActions}>
+        <button type="button" className={styles.rowBtn} disabled={saving} onClick={onCancel}>{tx("取消")}</button>
+        <button type="button" className={styles.rowBtnPrimary}
+          disabled={saving || !preview.token || preview.findings.length > 0} onClick={onConfirm}>
+          {tx(saving ? "保存中…" : "确认导入")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function SkillsPane() {
   const { lang, tx } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1212,6 +1286,11 @@ function SkillsPane() {
   const [historyError, setHistoryError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importPreview, setImportPreview] = useState<SkillImportPreview | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
+  const importFolderRef = useRef<HTMLInputElement>(null);
   const openSkill = customSkills.find((skill) => skill.id === openId);
 
   useEffect(() => {
@@ -1256,8 +1335,50 @@ function SkillsPane() {
       setNote(tx("已解析「{name}」，核对挂载角色后点击保存即可生效。", { name: file.name }));
     } catch {
       setNote(tx("读取 Skill 文件失败，请确认文件为 UTF-8 编码。"));
+    }
+  };
+
+  const closeImport = () => {
+    setImportOpen(false);
+    setImportPreview(null);
+    setNote("");
+  };
+
+  const handleImportFiles = async (files: File[], folder: boolean) => {
+    if (!files.length || importBusy || saving) return;
+    setImportOpen(true);
+    setImportPreview(null);
+    setImportBusy(true);
+    setNote("");
+    try {
+      const file = files[0];
+      const isZip = /\.zip$/i.test(file.name);
+      if (!folder && !isZip && file.name.toLowerCase() !== "skill.md") {
+        throw new Error("请选择 SKILL.md 或 ZIP 文件。");
+      }
+      const data = folder ? await packSkillFolder(files) : file;
+      setImportPreview(await chatApi.previewSkillImport(folder || isZip ? "zip" : "markdown", data));
+    } catch (error) {
+      setNote(tx(error instanceof Error ? error.message : "读取技能预览失败。"));
     } finally {
-      if (fileRef.current) fileRef.current.value = "";
+      setImportBusy(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    const token = importPreview?.token;
+    if (!token || importPreview.findings.length || saving) return;
+    setSaving(true);
+    setNote("");
+    try {
+      const created = await chatApi.confirmSkillImport(token);
+      setCustomSkills((prev) => [created, ...prev.filter((skill) => skill.id !== created.id)]);
+      closeImport();
+      setNote(tx("已添加技能「{name}」。", { name: created.name }));
+    } catch (error) {
+      setNote(tx(error instanceof Error ? error.message : "导入技能失败。"));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1311,7 +1432,7 @@ function SkillsPane() {
         <div>
           <h2 className={styles.sectionTitle}>{tx("技能 (Skills)")}</h2>
           <p className={styles.settingRowDesc}>
-            {tx("可上传 .md / SKILL.md / .txt 技能文件。AI 会按对话角色查看目录，并在需要时加载技能。")}
+            {tx("可导入 SKILL.md、技能文件夹或 ZIP。AI 会按对话角色查看目录，并在需要时加载技能。")}
           </p>
         </div>
         <div className={styles.skillHeadActions}>
@@ -1320,14 +1441,24 @@ function SkillsPane() {
             type="file"
             accept=".md,.txt,.markdown"
             hidden
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleFileUpload(file);
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (!file) return;
+              if (file.name.toLowerCase() === "skill.md") void handleImportFiles([file], false);
+              else void handleFileUpload(file);
             }}
           />
-          <button type="button" className={styles.rowBtn} disabled={saving} onClick={() => fileRef.current?.click()}>
+          <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => fileRef.current?.click()}>
             <Upload size={13} aria-hidden />
             <span>{tx("上传 Skill 文件")}</span>
+          </button>
+          <button type="button" className={styles.rowBtn} disabled={saving || importBusy} aria-expanded={importOpen}
+            onClick={() => {
+              if (importOpen) closeImport();
+              else { setImportOpen(true); setNote(""); }
+            }}>
+            <span>{tx("导入技能")}</span>
           </button>
           <button
             type="button"
@@ -1345,6 +1476,33 @@ function SkillsPane() {
       </div>
 
       {note && <p className={styles.skillNotice}>{note}</p>}
+
+      {importOpen && (importPreview ? (
+        <SkillImportReview preview={importPreview} saving={saving}
+          onCancel={closeImport} onConfirm={() => void handleConfirmImport()} />
+      ) : (
+        <div className={styles.skillEditorCard}>
+          <input ref={importFileRef} type="file" accept=".md,.zip" hidden onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = "";
+            void handleImportFiles(files, false);
+          }} />
+          <input ref={importFolderRef} type="file" {...{ webkitdirectory: "" }} multiple hidden onChange={(event) => {
+            const files = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = "";
+            void handleImportFiles(files, true);
+          }} />
+          <div className={styles.skillEditorActions}>
+            <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => importFileRef.current?.click()}>
+              {tx("选择 SKILL.md 或 ZIP")}
+            </button>
+            <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => importFolderRef.current?.click()}>
+              {tx("选择技能文件夹")}
+            </button>
+          </div>
+          {importBusy && <p className={styles.settingRowDesc} role="status">{tx("正在读取技能预览…")}</p>}
+        </div>
+      ))}
 
       {composerOpen && (
         <div className={styles.skillEditorCard} ref={editorRef}>
@@ -1387,7 +1545,7 @@ function SkillsPane() {
           </label>
 
           <label className={styles.skillField}>
-            <span>{tx("Skill 指令内容（支持粘贴或通过上方按钮上传 SKILL.md）")}</span>
+            <span>{tx("Skill 指令内容（可粘贴或上传 .md / .txt 文件）")}</span>
             <textarea
               className={styles.skillTextarea}
               rows={5}
@@ -1419,7 +1577,7 @@ function SkillsPane() {
       <p className={styles.sectionLabel}>{tx("用户技能 ({count})", { count: customSkills.length })}</p>
       {customSkills.length === 0 ? (
         <p className={styles.emptyLine}>
-          {tx("还没有自定义技能。点击右上角「上传 Skill 文件」导入本地 .md 技能包，或点击「新建技能」。")}
+          {tx("还没有自定义技能。可导入社区技能或新建技能。")}
         </p>
       ) : (
         customSkills.map((sk) => (
@@ -1429,7 +1587,7 @@ function SkillsPane() {
                 <p className={styles.settingRowTitle}>
                   {sk.name}
                   <span className={styles.skillBadgeInline}>{tx(ROLE_LABEL[sk.role])}</span>
-                  <span className={styles.skillTriggerTag} title={tx("技能来源")}>{tx(sk.source === "ai" ? "AI 创建" : "手动创建")}</span>
+                  <span className={styles.skillTriggerTag} title={tx("技能来源")}>{tx(SKILL_SOURCE_LABEL[sk.source])}</span>
                   <span className={styles.skillTriggerTag}>{tx(sk.enabled ? "已启用" : "已停用")}</span>
                 </p>
                 <p className={styles.skillContentPreview}>{sk.description || sk.content}</p>
