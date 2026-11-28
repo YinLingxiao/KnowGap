@@ -98,7 +98,7 @@ async function mountChat(t) {
     enqueue: async (id, content) => { queued.push({ id, content }); },
     stop: async (id) => { stopped.push(id); },
     askAside: (id, body, onChunk, signal) => new Promise((resolve, reject) => {
-      aside.push({ id, body, onChunk, signal, resolve });
+      aside.push({ id, body, onChunk, signal, resolve, reject });
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     }),
   };
@@ -154,6 +154,8 @@ async function mountChat(t) {
   prototype.scrollTo = function (options) { this.lastScroll = options; };
   window.innerWidth = 1000;
   window.innerHeight = 700;
+  window.requestAnimationFrame = (callback) => setTimeout(callback, 0);
+  window.cancelAnimationFrame = (handle) => clearTimeout(handle);
   Object.defineProperties(prototype, {
     offsetWidth: { configurable: true, get() {
       return this.getAttribute("role") === "dialog" ? Math.min(380, window.innerWidth - 32) : 360;
@@ -320,7 +322,7 @@ test("aside streams Markdown in its portal, sends local history, and aborts when
   await h.key(question(), "Escape");
   assert.equal(h.aside[1].signal.aborted, true);
   assert.match(dialog().getAttribute("class"), /closing/);
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 340)); });
   assert.equal(dialog(), undefined);
   assert.equal(h.box().value, draft);
   assert.equal(h.chat.quoteFor("main"), quote);
@@ -334,12 +336,20 @@ test("one aside fits the viewport and honors application and system reduced moti
   const nearBottom = { top: 550, bottom: 586, left: 4, right: 120 };
   await h.select("main", nearBottom);
   await h.click(button(document.body, "小窗提问"));
+  // 选区在下半屏：向上展开，底边贴住选区上方，宽度受 9:16 与最小宽度约束
+  assert.equal(dialog().getAttribute("data-side"), "above");
   assert.equal(dialog().style.left, "8px");
-  assert.equal(dialog().style.top, "432px");
-  dialog().naturalHeight = 390;
-  h.resize(dialog());
-  assert.equal(dialog().style.top, "152px");
-  assert.match(dialog().style.transformOrigin, /bottom$/);
+  assert.equal(dialog().style.width, "260px");
+  assert.equal(dialog().style.top, "");
+  assert.equal(dialog().style.bottom, "158px");
+  assert.equal(dialog().style.height, "70px");
+  assert.equal(dialog().style.transformOrigin, "54px calc(100% + 8px)");
+  const header = find(dialog(), (node) => node.tagName === "HEADER");
+  header.naturalHeight = 600;
+  await act(() => h.resize(header));
+  // 内容变多时框向上长高，但不超过面积 2/5 的 9:16 上限
+  assert.equal(dialog().style.bottom, "158px");
+  assert.equal(Number.parseFloat(dialog().style.height).toFixed(1), "399.1");
   const old = dialog();
   const question = byLabel(old, "问问这句…");
   await act(() => input(question, "第一问"));
@@ -408,4 +418,98 @@ test("historical Markdown quotes recover the original body without interpreting 
     quote: "> 第一行\n>\n> 第二行", body: draft,
   });
   assert.deepEqual(splitLeadingQuote(">2 时成立"), { quote: "", body: ">2 时成立" });
+});
+
+test("aside size follows the half of the screen, a 2/5 area cap and a 9:16 shape", () => {
+  const { asideBounds, growAsideWidth, placeAside, ASIDE_MAX_AREA, ASIDE_RATIO } = loader()("components/chat/AsidePopover");
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01, `${actual} ≈ ${expected}`);
+
+  // 上半屏的选区向下展开，下半屏的选区向上展开
+  const upper = { top: 180, bottom: 206, left: 300, right: 420 };
+  const lower = { top: 500, bottom: 526, left: 300, right: 420 };
+  assert.equal(asideBounds(upper, 1000, 700).opensBelow, true);
+  assert.equal(asideBounds(lower, 1000, 700).opensBelow, false);
+
+  // 剩余空间限制高度时，最大框仍是 9:16
+  const tall = asideBounds({ top: 100, bottom: 120, left: 600, right: 800 }, 1440, 900);
+  close(tall.maxHeight, 764);
+  close(tall.maxWidth / tall.maxHeight, ASIDE_RATIO);
+  assert.ok(tall.maxWidth * tall.maxHeight <= ASIDE_MAX_AREA * 1440 * 900);
+
+  // 空间足够时，最大框面积正好是视口的 2/5
+  const roomy = asideBounds({ top: 10, bottom: 30, left: 600, right: 800 }, 1440, 2000);
+  close(roomy.maxWidth * roomy.maxHeight, ASIDE_MAX_AREA * 1440 * 2000);
+  close(roomy.maxWidth / roomy.maxHeight, ASIDE_RATIO);
+
+  // 内容越多框越宽，但只增不减，也不超过上限
+  const bounds = asideBounds(upper, 1000, 700);
+  assert.equal(growAsideWidth(bounds, 260, 100), 260);
+  close(growAsideWidth(bounds, 260, 600), bounds.maxWidth);
+  close(growAsideWidth(bounds, bounds.maxWidth, 80), bounds.maxWidth);
+
+  // 向下展开时顶边贴住选区下方；高度不超过上限；左右夹在视口内
+  const below = placeAside(bounds, 260, 2000, upper, 1000, 700);
+  assert.deepEqual([below.top, below.bottom, below.left, below.originX], [214, null, 230, 130]);
+  close(below.height, bounds.maxHeight);
+  const moved = { ...lower, left: 900, right: 990 };
+  const above = placeAside(asideBounds(moved, 1000, 700), 260, 120, moved, 1000, 700);
+  assert.deepEqual([above.top, above.bottom, above.left, above.height], [null, 208, 732, 120]);
+});
+
+test("aside blooms from a dot into a box and shrinks back into a dot", () => {
+  const css = fs.readFileSync(path.join(src, "components/chat/AsidePopover.module.css"), "utf8");
+  const frames = (name) => css.match(new RegExp(`@keyframes ${name} \\{[\\s\\S]*?\\n\\}`))[0];
+  // 展开从正圆点开始，结束时是圆角框；收起反过来，最后停在点上淡出
+  assert.match(frames("aside-bloom"), /0% \{\s*transform: scale\(var\(--dot-sx\), var\(--dot-sy\)\);\s*border-radius: 50%;\s*opacity: 0;/);
+  assert.match(frames("aside-bloom"), /100% \{ transform: none; border-radius: var\(--radius-xl\)/);
+  assert.match(frames("aside-shrink"), /0% \{\s*transform: none;\s*border-radius: var\(--radius-xl\)/);
+  assert.match(frames("aside-shrink"), /100% \{ transform: scale\(var\(--dot-sx\), var\(--dot-sy\)\); border-radius: 50%; opacity: 0; \}/);
+  assert.match(css, /\.closing \{[\s\S]*?animation: aside-shrink/);
+  const source = fs.readFileSync(path.join(src, "components/chat/AsidePopover.tsx"), "utf8");
+  assert.match(source, /--dot-sx", String\(DOT \/ Math\.max\(w, DOT\)\)/);
+});
+
+test("aside shows both sides as bubbles, sends with the button and explains errors in Chinese", async (t) => {
+  const h = await mountChat(t);
+  await h.select();
+  await h.click(button(document.body, "小窗提问"));
+  const quotePill = find(dialog(), (node) => node.getAttribute("class") === "quote");
+  assert.equal(quotePill.getAttribute("title"), quote);
+  const send = byLabel(dialog(), "发送");
+  assert.equal(send.getAttribute("data-ready"), null);
+  assert.equal(send.getAttribute("aria-disabled"), "true");
+  await h.click(send);
+  assert.equal(h.aside.length, 0);
+  await act(() => input(byLabel(dialog(), "问问这句…"), "什么意思？"));
+  assert.equal(byLabel(dialog(), "发送").getAttribute("data-ready"), "");
+  assert.equal(byLabel(dialog(), "发送").getAttribute("aria-disabled"), "false");
+  await h.click(byLabel(dialog(), "发送"));
+  assert.equal(h.aside.length, 1);
+  assert.equal(find(dialog(), (node) => node.getAttribute("class") === "ask").textContent, "什么意思？");
+  assert.match(byLabel(dialog(), "正在回答").getAttribute("class"), /reply/);
+  await act(() => h.aside[0].onChunk("压到栈顶。"));
+  assert.match(find(dialog(), (node) => node.getAttribute("class") === "reply").textContent, /压到栈顶/);
+  await act(() => { h.aside[0].resolve(); });
+
+  await act(() => input(byLabel(dialog(), "问问这句…"), "再说说"));
+  await h.key(byLabel(dialog(), "问问这句…"), "Enter");
+  await act(async () => { h.aside[1].reject(new h.ApiError("not_found", "Not Found", 404)); await tick(); });
+  const alert = find(dialog(), (node) => node.getAttribute("role") === "alert");
+  assert.equal(alert.getAttribute("class"), "replyError");
+  assert.equal(alert.textContent, "找不到这段对话了，关掉小窗重新选一次试试。");
+});
+
+test("aside error text keeps readable backend messages and replaces bare English statuses", () => {
+  const { asideErrorText } = loader()("components/chat/AsidePopover");
+  const { ApiError } = loader()("lib/api/errors");
+  const t = (key) => key;
+  assert.equal(asideErrorText(new ApiError("network", "Failed to fetch"), t), "aside.error.network");
+  assert.equal(asideErrorText(new ApiError("timeout", "timeout"), t), "aside.error.network");
+  assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t), "aside.error.notFound");
+  assert.equal(asideErrorText(new ApiError("server", "Internal Server Error", 500), t), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t), "没有可用的模型，请在设置里添加。");
+  // 前端自己拼的通用兜底和英文界面下的中文说明，都换成通用提示
+  assert.equal(asideErrorText(new ApiError("server", "请求失败（HTTP 500）", 500), t), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t, "en"), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t, "en"), "aside.error.notFound");
 });

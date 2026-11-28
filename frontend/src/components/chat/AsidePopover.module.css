@@ -1,102 +1,201 @@
+/*
+ * 小窗提问：从选区处的一个点放大成框，收起时再缩回点。
+ * 宽高由 AsidePopover.tsx 按内容量计算，这里只负责外观与动效。
+ */
 .panel {
+  --bloom-in: 400ms;
+  --bloom-out: 260ms;
   position: fixed;
   z-index: 59;
   display: flex;
-  flex-direction: column;
-  width: min(380px, calc(100vw - 32px));
-  max-height: 60vh;
+  justify-content: center;
   overflow: hidden;
   box-sizing: border-box;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow-elevated);
-  animation: aside-in 200ms var(--ease-out) both;
+  box-shadow: var(--shadow-popover);
+  outline: none;
+  animation: aside-bloom var(--bloom-in) linear both;
 }
+
+.panel[data-side="above"] { align-items: flex-end; }
+
+/* 定位完成后，内容变化带来的尺寸和位置变化平滑过渡 */
+.panel[data-ready] {
+  transition:
+    width var(--t-ui) var(--ease-out),
+    height var(--t-ui) var(--ease-out),
+    left var(--t-ui) var(--ease-out);
+}
+
+/* 展开初段的强调色「点」，随框放大淡出 */
+.panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: var(--accent);
+  pointer-events: none;
+  opacity: 0;
+  animation: aside-tint-in var(--bloom-in) linear both;
+}
+
+.frame {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  animation: aside-content-in 210ms var(--ease-out) 185ms both;
+}
+
+.panel[data-side="above"] .frame { animation-name: aside-content-in-above; }
 
 .closing {
   pointer-events: none;
-  animation: aside-out 140ms var(--ease-out) both;
+  animation: aside-shrink var(--bloom-out) linear both;
 }
+
+.closing::before { animation: aside-tint-out var(--bloom-out) linear both; }
+
+.closing .frame { animation: aside-content-out 95ms ease-in both; }
+.panel[data-side="above"].closing .frame { animation: aside-content-out-above 95ms ease-in both; }
 
 .header {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 12px 10px 14px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px 8px 10px;
 }
 
-.header blockquote {
+/* 被选中的原文：和输入框上方的引用条同一种胶囊 */
+.quote {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  white-space: pre-line;
-  margin: 3px 0 0;
-  padding-inline-start: 9px;
-  border-inline-start: 1px solid var(--border-strong);
+  margin: 0;
+  padding: 5px 11px 5px 9px;
+  border-radius: 999px;
+  background: var(--bg-user-bubble);
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: 1.45;
+  line-height: 1.35;
 }
 
-.header button {
+.quote svg { flex: none; color: var(--text-tertiary); }
+
+.quote span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  transition: background-color var(--t-hover) var(--ease-out);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--text-tertiary);
+  transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
 }
 
-.header button:hover { background: var(--bg-hover); }
-.header button:focus-visible { outline: var(--focus-ring); }
+.close:hover { background: var(--bg-hover); color: var(--text); }
+.close:focus-visible { outline: var(--focus-ring); }
 
 .transcript {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 14px 9px;
+  padding: 4px 10px 8px;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
 }
 
+.turns {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 一问一答：提问在右、回答在左，两边都是气泡 */
 .turn {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  animation: aside-turn-in 200ms var(--ease-out) both;
 }
 
-.turn + .turn { margin-top: 13px; }
-
-.question {
+.ask {
   align-self: flex-end;
-  max-width: 92%;
+  max-width: 85%;
   margin: 0;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  background: var(--bg-subtle);
-  color: var(--text);
+  padding: 6px 12px;
+  border-radius: 18px;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   font-size: var(--text-sm);
+  line-height: 1.45;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.reply,
+.replyError {
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-width: 92%;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.reply {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+/* 回答气泡里的 Markdown 用和提问同一档的轻量字号，首尾不留外边距（代码块、表格、公式也一样） */
+.reply > div > div {
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.reply > div > div > :first-child { margin-top: 0; }
+.reply > div > div > :last-child { margin-bottom: 0; }
+
+.replyError {
+  background: var(--red-soft);
+  color: var(--red);
 }
 
 .waiting {
   display: flex;
   gap: 4px;
   align-items: center;
-  height: 22px;
-  padding-inline-start: 2px;
+  height: 36px;
+  padding-block: 0;
   color: var(--text-secondary);
 }
 
 .waiting i {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
   animation: aside-breathe 900ms var(--ease-out) infinite alternate;
@@ -116,17 +215,38 @@
   animation: aside-blink 900ms step-end infinite;
 }
 
+.footer {
+  flex: none;
+  padding: 2px 10px 10px;
+}
+
+/* 圆角输入框，发送键在框内右侧 */
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg);
+  transition: border-color var(--t-hover) var(--ease-out);
+}
+
+.composer:focus-within { border-color: var(--border-strong); }
+
 .input {
   field-sizing: content;
-  flex: none;
-  min-height: 34px;
+  display: block;
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 28px;
   max-height: 88px;
-  margin: 0 12px 12px;
-  padding: 7px 9px;
+  margin: 0;
+  padding: 5px 0;
   resize: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border: none;
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
@@ -134,23 +254,102 @@
 }
 
 .input::placeholder { color: var(--text-tertiary); }
-.input:focus-visible { outline: var(--focus-ring); }
+.input:focus-visible { outline: none; }
 .input:disabled { color: var(--text-secondary); }
 
-.error {
-  margin: 0;
-  color: var(--red);
-  font-size: var(--text-sm);
+.send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-active);
+  color: var(--text-tertiary);
+  transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
 }
 
-@keyframes aside-in {
-  from { transform: scale(.96); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
+.send[data-ready] {
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 
-@keyframes aside-out {
-  from { transform: scale(1); opacity: 1; }
-  to { transform: scale(.96); opacity: 0; }
+.send[data-ready]:hover { background: var(--accent-solid-hover); }
+.send:not([data-ready]) { cursor: default; }
+.send:not([data-ready]):active { transform: none; }
+.send:focus-visible { outline: var(--focus-ring); }
+
+/*
+ * 展开：先在选区处「点」出一个直径约 10px 的强调色圆点，平滑舒展成框；
+ * 圆角在舒展中段先收拢到接近 --radius-xl，避免矩形缩放过程中的椭圆胶囊失真。
+ * 起始缩放比例由脚本按框的实际尺寸写入 --dot-sx / --dot-sy，所以点始终是正圆。
+ */
+@keyframes aside-bloom {
+  0% {
+    transform: scale(var(--dot-sx), var(--dot-sy));
+    border-radius: 50%;
+    opacity: 0;
+    animation-timing-function: cubic-bezier(.22, 1, .36, 1);
+  }
+  14% {
+    transform: scale(calc(var(--dot-sx) * 1.4), calc(var(--dot-sy) * 1.4));
+    border-radius: 50%;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(.16, 1, .3, 1);
+  }
+  52% { border-radius: calc(var(--radius-xl) * 1.25); }
+  100% { transform: none; border-radius: var(--radius-xl); opacity: 1; }
+}
+
+/* 收起：框顺势加速缩回成点，在点处保持动量收稳并淡出 */
+@keyframes aside-shrink {
+  0% {
+    transform: none;
+    border-radius: var(--radius-xl);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(.45, 0, .85, .5);
+  }
+  34% { border-radius: calc(var(--radius-xl) * 1.25); }
+  76% {
+    transform: scale(calc(var(--dot-sx) * 1.4), calc(var(--dot-sy) * 1.4));
+    border-radius: 50%;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(.22, 1, .36, 1);
+  }
+  100% { transform: scale(var(--dot-sx), var(--dot-sy)); border-radius: 50%; opacity: 0; }
+}
+
+@keyframes aside-tint-in {
+  0%, 14% { opacity: 1; }
+  52%, 100% { opacity: 0; }
+}
+
+@keyframes aside-tint-out {
+  0%, 34% { opacity: 0; }
+  76%, 100% { opacity: 1; }
+}
+
+@keyframes aside-content-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes aside-content-in-above {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes aside-content-out {
+  to { opacity: 0; transform: translateY(-3px); }
+}
+
+@keyframes aside-content-out-above {
+  to { opacity: 0; transform: translateY(3px); }
+}
+
+@keyframes aside-turn-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes aside-breathe {
@@ -163,10 +362,25 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel, .closing, .waiting i, .streaming > div > :last-child::after { animation: none; }
+  .panel, .panel::before, .frame, .panel[data-side="above"] .frame,
+  .closing, .closing::before, .closing .frame, .panel[data-side="above"].closing .frame,
+  .turn, .waiting i, .streaming > div > :last-child::after { animation: none; }
+  .panel[data-ready], .close, .composer, .send { transition: none; }
 }
 
 :global(:root[data-motion="reduced"]) .panel,
+:global(:root[data-motion="reduced"]) .panel::before,
+:global(:root[data-motion="reduced"]) .frame,
+:global(:root[data-motion="reduced"]) .panel[data-side="above"] .frame,
 :global(:root[data-motion="reduced"]) .closing,
+:global(:root[data-motion="reduced"]) .closing::before,
+:global(:root[data-motion="reduced"]) .closing .frame,
+:global(:root[data-motion="reduced"]) .panel[data-side="above"].closing .frame,
+:global(:root[data-motion="reduced"]) .turn,
 :global(:root[data-motion="reduced"]) .waiting i,
 :global(:root[data-motion="reduced"]) .streaming > div > :last-child::after { animation: none; }
+
+:global(:root[data-motion="reduced"]) .panel[data-ready],
+:global(:root[data-motion="reduced"]) .close,
+:global(:root[data-motion="reduced"]) .composer,
+:global(:root[data-motion="reduced"]) .send { transition: none; }
