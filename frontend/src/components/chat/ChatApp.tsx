@@ -824,7 +824,10 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     generalChat={chat.activeConversation?.kind === "chat"}
                     value={chat.draft}
                     onChange={chat.setDraft}
-                    onSend={(source) => void chat.sendMessage(undefined, source === "manual" ? chat.mode : null)}
+                    quote={chat.quoteFor(chat.draftKey)}
+                    onQuote={(text) => chat.setQuoteFor(chat.draftKey, text)}
+                    onClearQuote={() => chat.clearQuote(chat.draftKey)}
+                    onSend={(source) => void chat.sendMessage(undefined, source === "manual" ? chat.mode : null, source === "manual")}
                     onStop={() => chat.activeId && void chat.stop(chat.activeId)}
                     onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft, chat.mode) : undefined}
                     phase={phase}
@@ -886,11 +889,14 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 acceptUnscoped
                 value={chat.draft}
                 onChange={chat.setDraft}
+                quote={chat.quoteFor(chat.draftKey)}
+                onQuote={(text) => chat.setQuoteFor(chat.draftKey, text)}
+                onClearQuote={() => chat.clearQuote(chat.draftKey)}
                 modelKey={chat.pendingModelKey}
                 onModelKeyChange={(key) => chat.setConversationModel(null, key)}
                 onSend={async (source) => {
                   const spaceId = chat.draftSubjectId;
-                  const ok = await chat.sendMessage(undefined, source === "manual" ? chat.mode : null);
+                  const ok = await chat.sendMessage(undefined, source === "manual" ? chat.mode : null, source === "manual");
                   if (ok && spaceId) setView({ type: "subject", id: spaceId });
                 }}
                 onStop={() => undefined}

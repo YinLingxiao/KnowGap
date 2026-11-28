@@ -553,6 +553,10 @@ export const zh = {
   "chat.quick": "快捷",
 
   "composer.continue": "继续提问，或说说你的理解…",
+  "composer.removeQuote": "移除引用",
+  "aside.open": "小窗提问",
+  "aside.question": "问问这句…",
+  "aside.waiting": "正在回答",
   "composer.addMore": "更多：附件、技能、工作区与对话设置",
   "composer.addMoreTitle": "添加附件、选择技能，或调整工作区与对话设置",
   "composer.attach": "上传文件或图片",
@@ -1197,6 +1201,10 @@ export const en: Record<MessageKey, string> = {
   "chat.quick": "Quick",
 
   "composer.continue": "Ask a follow-up, or explain what you understand…",
+  "composer.removeQuote": "Remove quote",
+  "aside.open": "Ask in a popover",
+  "aside.question": "Ask about this passage…",
+  "aside.waiting": "Answering",
   "composer.addMore": "More: attachments, skills, workspace and chat settings",
   "composer.addMoreTitle": "Add attachments, choose skills, or adjust workspace and chat settings",
   "composer.attach": "Upload files or images",

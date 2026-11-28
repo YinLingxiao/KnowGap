@@ -2,9 +2,12 @@
   position: fixed;
   z-index: 60;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
   padding: 3px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
   border-radius: var(--radius);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-popover);
@@ -65,4 +68,8 @@
   .bar {
     animation: none;
   }
+}
+
+:global(:root[data-motion="reduced"]) .bar {
+  animation: none;
 }

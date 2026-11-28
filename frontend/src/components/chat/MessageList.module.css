@@ -62,6 +62,14 @@
   overflow-wrap: anywhere;
 }
 
+.userQuote {
+  white-space: normal;
+}
+
+.userQuote {
+  margin-bottom: 8px;
+}
+
 .newLine {
   display: flex;
   align-items: center;

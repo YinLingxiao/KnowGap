@@ -34,7 +34,9 @@ function StreamingPreviewBody() {
       : <div style={{ flex: 1, display: "grid", placeItems: "center", color: "var(--text-secondary)" }}>发送问题后，可测试排队、修改要求、滚动阅读和刷新恢复。</div>}
     {chat.sendFailure && <p role="alert">{chat.sendFailure.error.message}</p>}
     <Composer conversationId={chat.activeId} value={chat.draft} onChange={chat.setDraft}
-      messages={chat.activeThread?.messages} onSend={() => void chat.sendMessage()}
+      quote={chat.quoteFor(chat.draftKey)} onQuote={(text) => chat.setQuoteFor(chat.draftKey, text)}
+      onClearQuote={() => chat.clearQuote(chat.draftKey)}
+      messages={chat.activeThread?.messages} onSend={(source) => void chat.sendMessage(undefined, null, source === "manual")}
       onStop={() => { if (chat.activeId) void chat.stop(chat.activeId); }}
       onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft) : undefined}
       phase={chat.activeStream?.phase ?? null} busy={chat.creating} autoFocusKey={chat.activeId ?? "new"} />

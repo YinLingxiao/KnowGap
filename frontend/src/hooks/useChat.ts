@@ -6,11 +6,13 @@ import { ApiError, toApiError } from "@/lib/api/errors";
 import { chatApi } from "@/lib/chat/api";
 import { parseFileMarkers } from "@/lib/chat/attachments";
 import { PLAN_EVENT, type PlanEventDetail } from "@/lib/chat/plan";
+import { toQuote } from "@/lib/chat/quote";
 import type { ChatMode } from "@/lib/chat/modes";
 import type {
   ChatMessage, ContextSummary, Conversation, ConversationSummary, LearnerMemory, LearnerMemoryStatus, SpaceInput, SpaceMaterialDisposition, StreamEvent, Subject,
 } from "@/lib/chat/types";
 import { MEMORY_CHANGED_EVENT } from "@/components/chat/widgets/memoryContext";
+import { splitDraftImages } from "@/components/chat/widgets/visionData";
 import { MODELS_CHANGED_EVENT } from "@/lib/api/model-library";
 import { API_BASE_URL } from "@/lib/config";
 import { errorText } from "@/lib/i18n/errors";
@@ -89,6 +91,7 @@ export function useChat(notify: Notify, userId: string) {
   const [threads, setThreads] = useState<Record<string, Thread>>({});
   const [streams, setStreams] = useState<Record<string, StreamHandle>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [quotes, setQuotes] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<ChatMode | null>(null);
   const [creating, setCreating] = useState(false);
   const [sendFailure, setSendFailure] = useState<SendFailure | null>(null);
@@ -341,6 +344,10 @@ export function useChat(notify: Notify, userId: string) {
   const setDraft = useCallback((value: string) => {
     setDrafts((all) => ({ ...all, [draftKey]: value }));
   }, [draftKey]);
+  const setQuoteFor = useCallback((key: string, text: string) => {
+    setQuotes((all) => ({ ...all, [key]: text }));
+  }, []);
+  const clearQuote = useCallback((key: string) => setQuoteFor(key, ""), [setQuoteFor]);
 
   const endStream = useCallback((id: string, controller: AbortController) => {
     if (streamsRef.current[id]?.controller === controller) {
@@ -518,29 +525,40 @@ export function useChat(notify: Notify, userId: string) {
     }
   }, [endStream, loadConversation, loadMemories, loadSubjects, notify, patchMessages, refreshList, setPhase, t, upsertSummary]);
 
-  const sendTo = useCallback(async (id: string, text: string, afterStop = false, sendMode: ChatMode | null = null) => {
+  const sendTo = useCallback(async (
+    id: string, text: string, afterStop = false, sendMode: ChatMode | null = null, quote = "",
+  ) => {
     const trimmed = text.trim();
     if (!trimmed) return false;
+    let content = trimmed;
+    if (quote) {
+      const { files, body } = parseFileMarkers(trimmed);
+      if (!splitDraftImages(body).text.trim()) return false;
+      // Keep file markers on the leading lines so the attachment reader still recognizes them.
+      const fileLines = trimmed.split("\n", files.length);
+      content = [...fileLines, toQuote(quote), "", body].join("\n");
+    }
     if (sending.current.has(id)) return false;
     sending.current.add(id);
     const previous = pending.current[id];
-    const requestId = previous && previous.text === trimmed ? previous.requestId : newId();
-    pending.current[id] = { text: trimmed, requestId };
+    const requestId = previous && previous.text === content ? previous.requestId : newId();
+    pending.current[id] = { text: content, requestId };
     setSendFailure(null);
     const acknowledge = () => {
       delete pending.current[id];
       setDrafts((all) => ({ ...all, [id]: (all[id] ?? "").trim() === trimmed ? "" : all[id] ?? "" }));
+      if (quote) setQuotes((all) => all[id] === quote ? { ...all, [id]: "" } : all);
       window.dispatchEvent(new CustomEvent("knowgap:outbox-updated", { detail: { conversationId: id } }));
     };
     try {
       const running = streamsRef.current[id]?.phase;
       if (!afterStop && ((running && running !== "analyzing") || threadsRef.current[id]?.messages.some((m) => m.status === "streaming"))) {
-        await chatApi.enqueue(id, trimmed, requestId, sendMode ?? undefined);
+        await chatApi.enqueue(id, content, requestId, sendMode ?? undefined);
         acknowledge();
         return true;
       }
       // Release the sending lock once the receipt arrives, so another prompt can be queued.
-      await runStream(id, (onEvent, signal) => chatApi.sendMessage(id, trimmed, requestId, onEvent, signal, sendMode ?? undefined), () => {
+      await runStream(id, (onEvent, signal) => chatApi.sendMessage(id, content, requestId, onEvent, signal, sendMode ?? undefined), () => {
         acknowledge(); sending.current.delete(id);
       });
       return true;
@@ -548,7 +566,7 @@ export function useChat(notify: Notify, userId: string) {
       const apiError = toApiError(error);
       if (apiError.kind === "conflict" && !apiError.message.includes("已停止")) {
         try {
-          await chatApi.enqueue(id, trimmed, requestId, sendMode ?? undefined);
+          await chatApi.enqueue(id, content, requestId, sendMode ?? undefined);
           acknowledge();
           return true;
         } catch (queueError) {
@@ -587,11 +605,17 @@ export function useChat(notify: Notify, userId: string) {
     return promise;
   }, [activeId, draftSubjectId, subjects]);
 
-  const sendMessage = useCallback(async (override?: string, selectedMode: ChatMode | null = null) => {
+  const sendMessage = useCallback(async (override?: string, selectedMode: ChatMode | null = null, includeQuote = true) => {
     const key = activeId ?? NEW;
     const text = (override ?? drafts[key] ?? "").trim();
     if (!text || creating) return false;
-    if (activeId) return sendTo(activeId, text, false, selectedMode);
+    const quote = includeQuote ? quotes[key] ?? "" : "";
+    if (activeId) return sendTo(activeId, text, false, selectedMode, quote);
+    if (quote && !splitDraftImages(parseFileMarkers(text).body).text.trim()) return false;
+    const moveDraft = (id: string) => {
+      setDrafts((all) => ({ ...all, [id]: text, [NEW]: "" }));
+      if (quote) setQuotes((all) => ({ ...all, [id]: quote, [NEW]: all[NEW] === quote ? "" : all[NEW] }));
+    };
     const draftId = draftConvRef.current;
     if (draftId) {
       draftConvRef.current = null;
@@ -601,19 +625,19 @@ export function useChat(notify: Notify, userId: string) {
         putConversation(await chatApi.getConversation(draftId));
       } catch { /* 流式结果仍会补上这条消息 */ }
       await applyPendingModel(draftId);
-      setDrafts((all) => ({ ...all, [draftId]: text, [NEW]: "" }));
+      moveDraft(draftId);
       setActiveId(draftId);
-      return sendTo(draftId, text, false, selectedMode);
+      return sendTo(draftId, text, false, selectedMode, quote);
     }
     if (draftSubjectId) {
       const mainId = subjects.find((item) => item.id === draftSubjectId)?.mainConversationId;
       if (mainId) {
-        setDrafts((all) => ({ ...all, [mainId]: text, [NEW]: "" }));
+        moveDraft(mainId);
         try {
           putConversation(await chatApi.getConversation(mainId));
         } catch { /* 流式结果仍会补上这条消息 */ }
         await applyPendingModel(mainId);
-        return sendTo(mainId, text, false, selectedMode);
+        return sendTo(mainId, text, false, selectedMode, quote);
       }
     }
     let id = "";
@@ -627,19 +651,19 @@ export function useChat(notify: Notify, userId: string) {
       id = conversation.id;
       putConversation(conversation);
       await applyPendingModel(id);
-      setDrafts((all) => ({ ...all, [conversation.id]: text, [NEW]: "" }));
+      moveDraft(id);
       pending.current[id] = { text, requestId };
       delete pending.current[NEW];
       setActiveId(id);
       setCreating(false);
-      return await sendTo(id, text, false, selectedMode);
+      return await sendTo(id, text, false, selectedMode, quote);
     } catch (error) {
       setSendFailure({ conversationId: id || null, error: toApiError(error) });
       return false;
     } finally {
       setCreating(false);
     }
-  }, [activeId, applyPendingModel, creating, draftSubjectId, drafts, putConversation, sendTo, setActiveId, subjects]);
+  }, [activeId, applyPendingModel, creating, draftSubjectId, drafts, putConversation, quotes, sendTo, setActiveId, subjects]);
 
   const regenerate = useCallback(async (id: string) => {
     try {
@@ -675,10 +699,11 @@ export function useChat(notify: Notify, userId: string) {
   }, [endStream, lang, loadConversation, notify, t]);
 
   const reviseTo = useCallback(async (id: string, text: string, sendMode: ChatMode | null = null) => {
-    if (!text.trim()) return false;
+    const quote = quotes[id] ?? "";
+    if (!text.trim() || (quote && !splitDraftImages(parseFileMarkers(text).body).text.trim())) return false;
     if (!await stop(id)) return false;
-    return sendTo(id, text, true, sendMode);
-  }, [sendTo, stop]);
+    return sendTo(id, text, true, sendMode, quote);
+  }, [quotes, sendTo, stop]);
 
   const startExerciseOn = useCallback(async (id: string | null, problemId: string) => {
     if (id && streamsRef.current[id] && streamsRef.current[id].phase !== "analyzing") {
@@ -775,6 +800,7 @@ export function useChat(notify: Notify, userId: string) {
         return next;
       });
       setDrafts((all) => ({ ...all, [id]: "" }));
+      clearQuote(id);
       if (activeId === id) newChat();
       void loadMemories();
       return true;
@@ -782,7 +808,7 @@ export function useChat(notify: Notify, userId: string) {
       notify({ tone: "error", title: t("toast.deleteFailed"), description: errorText(toApiError(error), t, lang) });
       return false;
     }
-  }, [activeId, lang, loadMemories, newChat, notify, t]);
+  }, [activeId, clearQuote, lang, loadMemories, newChat, notify, t]);
 
   const updateMemory = useCallback(async (
     id: string, patch: { summary?: string; status?: LearnerMemoryStatus; subjectId?: string | null },
@@ -884,9 +910,11 @@ export function useChat(notify: Notify, userId: string) {
     conversations, listLoading, listError, refreshList,
     activeId, activeConversation, activeThread: activeThread ?? null, restored,
     streams, activeStream, creating, mode, setMode,
-    draft: drafts[draftKey] ?? "", setDraft,
+    draft: drafts[draftKey] ?? "", draftKey, setDraft,
     draftFor: (id: string) => drafts[id] ?? "",
     setDraftFor: (id: string, value: string) => setDrafts((all) => ({ ...all, [id]: value })),
+    quoteFor: (key: string) => quotes[key] ?? "",
+    setQuoteFor, clearQuote,
     streamFor: (id: string | null) => (id ? streams[id] ?? null : null),
     messagesFor: (id: string | null) => (id ? threads[id] ?? null : null),
     followNonceFor: (id: string | null) => (id ? follows[id] ?? 0 : 0),

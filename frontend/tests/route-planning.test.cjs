@@ -63,7 +63,7 @@ test("space composer and outbox preserve Plan mode", async (t) => {
   const page = fs.readFileSync(path.join(source, "components/chat/SubjectPage.tsx"), "utf8");
   assert.match(page, /modelKey=\{chat\.modelKeyFor\(mainId\)\}[\s\S]{0,200}mode=\{chat\.mode\}\s+onModeChange=\{chat\.setMode\}/);
   const controller = fs.readFileSync(path.join(source, "hooks/useChat.ts"), "utf8");
-  assert.equal([...controller.matchAll(/chatApi\.enqueue\(id, trimmed, requestId, sendMode \?\? undefined\)/g)].length, 2);
+  assert.equal([...controller.matchAll(/chatApi\.enqueue\(id, content, requestId, sendMode \?\? undefined\)/g)].length, 2);
   t.mock.method(global, "fetch", async () => response({ id: "queued" }));
   await chatApi.enqueue("c/1", "Plan", "req-route-test", "plan");
   const [url, options] = global.fetch.mock.calls[0].arguments;

@@ -51,7 +51,7 @@ export async function request<T = unknown>(
   }
 }
 
-async function readDetail(response: Response): Promise<string | null> {
+export async function readDetail(response: Response): Promise<string | null> {
   try {
     const body: unknown = await response.json();
     if (!body || typeof body !== "object" || !("detail" in body)) return null;
@@ -69,7 +69,7 @@ export function authHeader(): Record<string, string> {
   return {};
 }
 
-function statusToKind(status: number): ApiErrorKind {
+export function statusToKind(status: number): ApiErrorKind {
   if (status === 409) return "conflict";
   if (status === 404) return "not_found";
   if (status === 400 || status === 413 || status === 415 || status === 422) return "validation";

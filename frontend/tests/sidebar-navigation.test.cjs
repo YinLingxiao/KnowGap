@@ -56,6 +56,7 @@ async function setup(t, { lang = "zh", narrow = false, rejectPanelWrite = false,
     openConversation: t.mock.fn(async () => null), loadSubjects: async () => spaces,
     messagesFor: () => ({ messages: [] }), streamFor: () => null, followNonceFor: () => 0,
     draftFor: () => "", modelKeyFor: () => null,
+    quoteFor: () => "", setQuoteFor: noop, clearQuote: noop,
   };
   const dependencies = {
     "@/components/LanguageProvider": { useI18n: () => i18n },
