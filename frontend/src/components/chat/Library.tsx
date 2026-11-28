@@ -13,7 +13,7 @@ import { DOCUMENT_EXTENSIONS } from "@/lib/chat/attachments";
 import type { Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
 import { localeOf, type Language } from "@/lib/i18n";
-import { sizeText, splitName } from "@/lib/materials/uploads";
+import { sizeText, splitName, type UploadEvent } from "@/lib/materials/uploads";
 import type { CourseMaterial } from "@/lib/types";
 import { useI18n } from "@/components/LanguageProvider";
 import { MaterialMoveDialog } from "@/components/MaterialMoveDialog";
@@ -76,7 +76,7 @@ interface LibraryProps {
   /** 空间笔记的字数；0 表示还没有内容 */
   notesChars: number;
   onOpenNotes: () => void;
-  onChange: () => void;
+  onChange: (event?: Extract<UploadEvent, { type: "done" }>) => void;
 }
 
 // Library 拿不到会话 id，走无作用域事件，由空间主线的 Composer 响应
@@ -135,8 +135,11 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
   }, [refresh, refreshWorkspace]);
   // 后台上传的文件传完一个就刷新一次列表；失败的留在上传区，由用户重试或移除
   useEffect(() => uploadQueue.watch((event) => {
-    if (event.type === "done" && event.job.subjectId === subjectId) void refresh();
-  }), [refresh, subjectId]);
+    if (event.type === "done" && event.job.subjectId === subjectId) {
+      void refresh();
+      onChange(event);
+    }
+  }), [onChange, refresh, subjectId]);
   useEffect(() => {
     if (!confirming) return;
     const timer = window.setTimeout(() => setConfirming(null), 3000);

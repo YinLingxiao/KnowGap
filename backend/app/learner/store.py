@@ -145,27 +145,30 @@ def delete_knowledge_point(store, student_id: str, subject_id: str, knowledge_id
         ).rowcount == 1
 
 
-def write_outline_knowledge(store, student_id: str, subject_id: str, entries: Iterable[OutlinePoint]) -> list[dict]:
+def write_outline_knowledge(store, student_id: str, subject_id: str, entries: Iterable[OutlinePoint], *,
+                            db: sqlite3.Connection | None = None) -> list[dict]:
     """Upsert an entire outline atomically. Parent names may refer to later rows or existing points."""
-    with store.connection() as db:
-        db.execute("BEGIN IMMEDIATE")
-        if not owned_subject(db, student_id, subject_id):
-            raise LookupError("学习空间不存在或已删除。")
-        written = {}
-        for entry in entries:
-            point = ensure_point(db, student_id, subject_id, entry["name"], description=entry.get("description", ""),
-                                 source="outline", sort_order=entry.get("sort_order"))
-            written.setdefault(point["id"], entry)
-        by_name = points_by_name(db, student_id, subject_id)
-        for point in by_name.values():
-            entry = written.get(point["id"])
-            if entry is None or not entry.get("parent_name"):
-                continue
-            parent = by_name.get(name_key(clean_name(entry["parent_name"])))
-            if parent is None:
-                raise LookupError("大纲里的父知识点不存在。")
-            _set_parent(db, point, parent["id"])
-        return [dict(_point(db, student_id, subject_id, point_id)) for point_id in written]
+    if db is None:
+        with store.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            return write_outline_knowledge(store, student_id, subject_id, entries, db=connection)
+    if not owned_subject(db, student_id, subject_id):
+        raise LookupError("学习空间不存在或已删除。")
+    written = {}
+    for entry in entries:
+        point = ensure_point(db, student_id, subject_id, entry["name"], description=entry.get("description", ""),
+                             source="outline", sort_order=entry.get("sort_order"))
+        written.setdefault(point["id"], entry)
+    by_name = points_by_name(db, student_id, subject_id)
+    for point in by_name.values():
+        entry = written.get(point["id"])
+        if entry is None or not entry.get("parent_name"):
+            continue
+        parent = by_name.get(name_key(clean_name(entry["parent_name"])))
+        if parent is None:
+            raise LookupError("大纲里的父知识点不存在。")
+        _set_parent(db, point, parent["id"])
+    return [dict(_point(db, student_id, subject_id, point_id)) for point_id in written]
 
 
 def _link_memory(db, row, knowledge_name: str) -> None:

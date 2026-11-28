@@ -1038,7 +1038,7 @@ export function SubjectPage({
                   subjects={chat.subjects}
                   notesChars={pages.id === subject.id ? pages.text.trim().length : 0}
                   onOpenNotes={() => setPanel({ mode: "pages" })}
-                  onChange={() => void chat.loadSubjects()}
+                  onChange={loadSubjects}
                 />
               )}
             </div>

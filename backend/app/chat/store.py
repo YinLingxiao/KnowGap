@@ -892,6 +892,8 @@ class ChatStore:
             timestamp = now()
             space_sync.forget(db, student_id, subject_id, timestamp)
             space_notes.drop(db, student_id, subject_id)
+            db.execute("DELETE FROM conversation_messages WHERE id = (SELECT message_id FROM space_outlines WHERE subject_id = ?)",
+                       (subject_id,))
             db.execute(
                 "UPDATE conversations SET subject_id = NULL, kind = 'chat', parent_id = NULL, "
                 "anchor_message_id = NULL, thread_status = NULL, resolved_at = NULL WHERE subject_id = ?",
@@ -1472,6 +1474,7 @@ class ChatStore:
             dispatched_threads=[DispatchedThread(thread_id=item) for item in dispatched or []],
             # Set on the hidden user message that wakes the coordinator; the learner never sees it.
             system_event=_system_event(meta.get("system_event")),
+            space_outline_card=meta.get("space_outline_card") is True,
             thread_proposals=meta.get("thread_proposals", []),
             review_proposal=meta.get("review_proposal"),
             pending_approval=meta.get("pending_approval"),
@@ -1525,7 +1528,7 @@ class ChatStore:
             ).fetchall()
 
     def last_user_message(self, conversation_id: str) -> tuple[str | None, bool]:
-        """Returns the latest user text message and whether anything but its own replies follows it."""
+        """Return the latest user message and whether a later turn prevents regenerating it."""
         with self.connection() as db:
             row = db.execute("""
                 SELECT id, seq FROM conversation_messages WHERE conversation_id = ? AND role = 'user'
@@ -1536,6 +1539,7 @@ class ChatStore:
             later = db.execute("""
                 SELECT COUNT(*) FROM conversation_messages
                 WHERE conversation_id = ? AND seq > ? AND COALESCE(reply_to, '') != ?
+                  AND COALESCE(json_type(meta_json, '$.space_outline_card'), '') != 'true'
             """, (conversation_id, row["seq"], row["id"])).fetchone()[0]
             return row["id"], later > 0
 

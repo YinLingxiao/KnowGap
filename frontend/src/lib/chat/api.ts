@@ -12,10 +12,24 @@ import type {
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
   CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
   CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
+  SpaceOutline, OutlineEdit,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
 type Wire = any;
+
+export function mapSpaceOutline(data: Wire): SpaceOutline {
+  const event = data.confirmation_event;
+  return {
+    subjectId: data.subject_id, conversationId: data.conversation_id, revision: data.revision,
+    basedOnMaterials: data.based_on_materials, chapters: data.chapters, confirmed: data.confirmed,
+    canGenerateRoute: data.can_generate_route,
+    confirmationEvent: event ? {
+      type: event.type, subjectId: event.subject_id, conversationId: event.conversation_id,
+      confirmedAt: event.confirmed_at, knowledgeIds: event.knowledge_ids,
+    } : null,
+  };
+}
 
 export function mapKnowledgePoint(data: Wire): KnowledgePoint {
   return {
@@ -193,6 +207,7 @@ function mapMessage(data: Wire): ChatMessage {
       reportIds: Array.isArray(data.system_event.report_ids) ? data.system_event.report_ids.map(String) : [],
       threadIds: Array.isArray(data.system_event.thread_ids) ? data.system_event.thread_ids.map(String) : [],
     } : null,
+    spaceOutlineCard: data.space_outline_card === true,
     threadSummary: data.thread_summary ? {
       threadId: data.thread_summary.thread_id, title: data.thread_summary.title, summary: data.thread_summary.summary,
       takeaways: data.thread_summary.takeaways ?? [], memoryIds: data.thread_summary.memory_ids ?? [],
@@ -448,6 +463,24 @@ export const chatApi = {
   },
   async createSubject(input: SpaceInput & { name: string }): Promise<Subject> {
     return mapSubject(await request(root, "/api/subjects", { method: "POST", body: JSON.stringify(spaceBody(input)) }));
+  },
+  async generateSpaceOutline(subjectId: string, language: "zh" | "en", draft?: SpaceOutline): Promise<SpaceOutline> {
+    return mapSpaceOutline(await request(root, `/api/subjects/${encodeURIComponent(subjectId)}/outline`, {
+      method: "POST", timeoutMs: 15 * 60_000,
+      body: JSON.stringify({
+        language, ...(draft ? { conversation_id: draft.conversationId, revision: draft.revision } : {}),
+      }),
+    }));
+  },
+  async editSpaceOutline(draft: SpaceOutline, edit: OutlineEdit): Promise<SpaceOutline> {
+    return mapSpaceOutline(await request(root, `/api/subjects/${encodeURIComponent(draft.subjectId)}/outline`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        conversation_id: draft.conversationId, revision: draft.revision, action: edit.action,
+        ...("pointId" in edit ? { point_id: edit.pointId } : {}),
+        ...(edit.action === "rename" ? { name: edit.name } : {}),
+      }),
+    }));
   },
   async updateSubject(id: string, patch: SpaceInput): Promise<Subject> {
     return mapSubject(await request(root, `/api/subjects/${encodeURIComponent(id)}`, {

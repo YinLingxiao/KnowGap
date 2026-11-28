@@ -53,6 +53,7 @@ from app.agent_tools.web_search import TOOL_NAME as WEB_SEARCH_TOOL
 from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
 from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.learner.review_store import due_for_space
+from app.learner.outline import SpaceOutlines
 from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.memory import promotion, space_notes
 from app.memory.compaction import run_with_compaction
@@ -212,6 +213,7 @@ class ChatService:
         self.review_handles: dict[str, tuple[str, str, asyncio.TimerHandle]] = {}
         self.closing = False
         self.streams = StreamStore(store)
+        self.outlines = SpaceOutlines(self)
 
     async def close(self) -> None:
         self.closing = True

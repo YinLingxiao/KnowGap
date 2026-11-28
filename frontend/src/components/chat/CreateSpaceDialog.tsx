@@ -159,6 +159,7 @@ export function CreateSpaceDialog({ onClose, onCreate }: CreateSpaceDialogProps)
               onChange={(event) => { addFiles(event.target.files); event.target.value = ""; }}
             />
           </div>
+          <p className={styles.fileHint}>{t("createSpace.materialsRecommendation")}</p>
           {rejected && <p className={styles.fileRejected} role="alert">{rejected}</p>}
           {files.length > 0 && (
             <>

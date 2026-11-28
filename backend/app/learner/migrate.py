@@ -28,6 +28,13 @@ def initialize(store) -> None:
                 parent_id TEXT REFERENCES knowledge_points(id) ON DELETE SET NULL,
                 UNIQUE(student_id, subject_id, name_key)
             );
+            CREATE TABLE IF NOT EXISTS space_outlines (
+                subject_id TEXT PRIMARY KEY REFERENCES subjects(id) ON DELETE CASCADE,
+                message_id TEXT NOT NULL UNIQUE REFERENCES conversation_messages(id) ON DELETE CASCADE,
+                revision INTEGER NOT NULL,
+                payload_json TEXT NOT NULL,
+                confirmed_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS knowledge_memory_links (
                 memory_id TEXT PRIMARY KEY REFERENCES learner_memories(id) ON DELETE CASCADE,
                 knowledge_id TEXT REFERENCES knowledge_points(id) ON DELETE CASCADE
@@ -75,6 +82,12 @@ def initialize(store) -> None:
             BEGIN
                 INSERT OR IGNORE INTO knowledge_memory_links(memory_id) VALUES (NEW.id);
             END;
+        """)
+        db.execute("""
+            UPDATE conversation_messages
+            SET meta_json = json_set(meta_json, '$.space_outline_card', json('true'))
+            WHERE id IN (SELECT message_id FROM space_outlines)
+              AND json_extract(meta_json, '$.space_outline_card') IS NULL
         """)
         if db.execute("SELECT 1 FROM learner_migrations WHERE version = ?", (VERSION,)).fetchone():
             return

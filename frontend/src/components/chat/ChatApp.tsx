@@ -18,7 +18,8 @@ import { errorText } from "@/lib/i18n/errors";
 import type { Translate } from "@/lib/i18n";
 import type { Problem } from "@/lib/types";
 import { chatApi } from "@/lib/chat/api";
-import type { SpaceInput, SpaceMaterialDisposition } from "@/lib/chat/types";
+import { whenOutlineReady } from "@/lib/chat/spaceOutline";
+import type { SpaceInput, SpaceMaterialDisposition, Subject } from "@/lib/chat/types";
 import type { AuthUser } from "@/lib/api/auth";
 import { applyAppearance, readAppearance } from "@/lib/appearance";
 import { useAuth } from "../auth/useAuth";
@@ -35,6 +36,7 @@ import { ConversationSidebar, type SidebarMode } from "./ConversationSidebar";
 import { MemoryDrawer } from "./MemoryDrawer";
 import { UpdateIndicator } from "../desktop/UpdateIndicator";
 import { MessageList } from "./MessageList";
+import { SpaceOutlineMaterialCount } from "./widgets/SpaceOutlineCard";
 import { CreateSpaceDialog } from "./CreateSpaceDialog";
 import { SpaceSettingsDialog, type SpaceSettingsTab } from "./SpaceSettingsDialog";
 import { CoachmarkHost } from "../onboarding/Coachmark";
@@ -128,7 +130,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const loadSubjectsRef = useRef(chat.loadSubjects);
   loadSubjectsRef.current = chat.loadSubjects;
   useEffect(() => uploadQueue.watch((event) => {
-    if (event.type === "done") void loadSubjectsRef.current();
+    if (event.type === "done") void loadSubjectsRef.current(event);
     else push({ tone: "error", title: t("chat.uploadFailed", { name: event.job.name }), description: event.job.error ?? undefined });
   }), [push, t]);
   const [narrow, setNarrow] = useState(false);
@@ -152,7 +154,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const [view, setViewState] = useState<View>({ type: "chat" });
   const [citationPreview, setCitationPreview] = useState<{ conversationId: string; request: CitationOpenRequest } | null>(null);
   const [sidebarMode, setSidebarModeState] = useState<SidebarMode>("chat");
-  const [spaceDialog, setSpaceDialog] = useState<null | { editId?: string; tab?: SpaceSettingsTab; select: boolean }>(null);
+  const [spaceDialog, setSpaceDialog] = useState<null | { editId?: string; tab?: SpaceSettingsTab }>(null);
   const [viewRestored, setViewRestored] = useState(false);
   const [health, setHealth] = useState<HealthState>("checking");
   const [modelConfigured, setModelConfigured] = useState<boolean | null>(null);
@@ -454,6 +456,41 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   showConversationRef.current = showConversation;
   useEffect(() => window.knowgap?.onOpenConversation?.((id) => showConversationRef.current(id)), []);
 
+  const outlineRequests = useRef(new Map<string, () => void>());
+  const liveStreams = useRef(chat.streams);
+  liveStreams.current = chat.streams;
+  const { loadConversation } = chat;
+  const requestOutline = useCallback((subject: Subject) => {
+    const mainId = subject.mainConversationId;
+    const requests = outlineRequests.current;
+    if (!mainId || modelConfigured !== true || requests.has(subject.id)) return;
+    const cancel = whenOutlineReady(uploadQueue, subject.id, () => {
+      void chatApi.generateSpaceOutline(subject.id, lang).then(() => {
+        if (requests.has(subject.id) && !liveStreams.current[mainId]) void loadConversation(mainId);
+      }).catch(() => requests.delete(subject.id));
+    });
+    requests.set(subject.id, cancel);
+  }, [lang, loadConversation, modelConfigured]);
+
+  const pageSubject = view.type === "subject" ? chat.subjects.find((subject) => subject.id === view.id) ?? null : null;
+  const mainSubjectId = view.type === "chat" && chat.activeConversation?.kind === "main" ? chat.activeConversation.subjectId : null;
+  const outlineSubject = pageSubject ?? chat.subjects.find((subject) => subject.id === mainSubjectId);
+  useEffect(() => {
+    if (DATA_SOURCE !== "api" || gate !== "app" || !outlineSubject) return;
+    requestOutline(outlineSubject);
+  }, [gate, outlineSubject, requestOutline]);
+  useEffect(() => uploadQueue.watch(({ job }) => {
+    const subject = chat.subjects.find((item) => item.id === job.subjectId);
+    if (subject) requestOutline(subject);
+  }), [chat.subjects, requestOutline]);
+  useEffect(() => {
+    const requests = outlineRequests.current;
+    return () => {
+      requests.forEach((cancel) => cancel());
+      requests.clear();
+    };
+  }, []);
+
   if (DATA_SOURCE !== "api") {
     return (
       <div className={styles.mockNotice}>
@@ -467,7 +504,6 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
 
   const phase = chat.activeStream?.phase ?? null;
   const materialsOpen = view.type === "materials";
-  const pageSubject = view.type === "subject" ? chat.subjects.find((subject) => subject.id === view.id) ?? null : null;
   const deleteSpace = async (id: string, materials?: SpaceMaterialDisposition) => {
     const ok = await chat.deleteSubject(id, materials);
     if (ok) {
@@ -550,6 +586,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const appBlocked = gate !== "app";
 
   return (
+    <SpaceOutlineMaterialCount.Provider value={outlineSubject?.materialCount ?? 0}>
     <div className={cx(styles.app, (appBlocked || !sidebarOpen) && styles.sidebarClosed, narrow && styles.narrow)} data-coachmark="spotlight">
       <CoachmarkHost userId={user.id} enabled={!appBlocked} />
       <ReminderScheduler userId={user.id} subjects={chat.subjects} />
@@ -578,7 +615,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             onOpen={showConversation}
             onOpenSubject={(id) => { openSpace(id); closeOverlays(); }}
             onOpenSpaces={() => { setView({ type: "spaces" }); closeOverlays(); }}
-            onCreateSpace={() => setSpaceDialog({ select: false })}
+            onCreateSpace={() => setSpaceDialog({})}
             spacesActive={view.type === "spaces"}
             onOpenAgenda={() => { setView({ type: "agenda" }); closeOverlays(); }}
             agendaActive={view.type === "agenda"}
@@ -659,8 +696,8 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             sidebarOpen={sidebarOpen}
             onOpenSidebar={() => setSidebarOpen(true)}
             onOpen={(id) => setView({ type: "subject", id })}
-            onCreate={() => setSpaceDialog({ select: false })}
-            onEdit={(id) => setSpaceDialog({ editId: id, select: false })}
+            onCreate={() => setSpaceDialog({})}
+            onEdit={(id) => setSpaceDialog({ editId: id })}
             onDelete={chat.deleteSubject}
           />
         ) : view.type === "subject" ? (
@@ -677,7 +714,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               subjectNames={subjectNames}
               userId={user.id}
               onOpenSidebar={() => setSidebarOpen(true)}
-              onEdit={(tab) => setSpaceDialog({ editId: pageSubject.id, tab, select: false })}
+              onEdit={(tab) => setSpaceDialog({ editId: pageSubject.id, tab })}
               onDelete={(materials) => deleteSpace(pageSubject.id, materials)}
             />
             </>
@@ -893,7 +930,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     subjects={chat.subjects}
                     value={chat.draftSubjectId}
                     onChange={(subjectId) => chat.newChat(subjectId)}
-                    onCreate={() => setSpaceDialog({ select: true })}
+                    onCreate={() => setSpaceDialog({})}
                   />
                 </div>
               </div>
@@ -901,7 +938,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               <GettingStarted
                 userId={user.id}
                 hasSpace={chat.subjects.length > 0}
-                onCreateSpace={() => setSpaceDialog({ select: false })}
+                onCreateSpace={() => setSpaceDialog({})}
                 onExplain={() => {
                   const space = recentSpaces[0];
                   if (space?.mainConversationId) {
@@ -927,7 +964,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 onSheet={() => {
                   const space = recentSpaces[0];
                   if (!space) {
-                    setSpaceDialog({ select: false });
+                    setSpaceDialog({});
                     return;
                   }
                   setView({ type: "subject", id: space.id });
@@ -1111,8 +1148,8 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 localStorage.setItem(`knowgap.space.panel.v1:${API_BASE_URL}:${subject.id}`, JSON.stringify({ mode: "info", section: "files" }));
               } catch { /* 记不住面板也不影响上传 */ }
             }
-            if (spaceDialog.select) chat.newChat(subject.id);
-            else setView({ type: "subject", id: subject.id });
+            requestOutline(subject);
+            setView({ type: "subject", id: subject.id });
             return true;
           }}
         />
@@ -1120,6 +1157,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
       <Toaster toasts={toasts} onDismiss={dismiss} />
       {!appBlocked && <TaskComposer subjects={chat.subjects} />}
     </div>
+    </SpaceOutlineMaterialCount.Provider>
   );
 }
 
