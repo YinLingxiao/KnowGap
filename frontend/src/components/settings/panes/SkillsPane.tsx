@@ -113,14 +113,14 @@ function SystemSkillsSection() {
       </p>
       {error && <p className={styles.skillNotice}>{error}</p>}
       {skills && groups.map((group) => (
-        <details key={group.category} className={styles.subgroup} data-settings-group={`system-${group.category}`}>
-          <summary>{group.label}</summary>
+        <details key={group.category} className={styles.systemSkillGroup} data-settings-group={`system-${group.category}`}>
+          <summary className={styles.systemSkillSummary}>{group.label}</summary>
           {skills.filter((skill) => skill.category === group.category).map((skill) => {
             const name = lang === "en" ? skill.nameEn : skill.name;
             const open = openId === skill.id;
             return (
               <div key={skill.id} className={styles.systemSkillItem}>
-                <div className={styles.settingRow}>
+                <div className={cx(styles.settingRow, styles.skillListRow)}>
                   <div className={styles.settingRowInfo}>
                     <p className={styles.settingRowTitle}>
                       {name}
@@ -375,14 +375,12 @@ export default function SkillsPane() {
   };
 
   return (
-    <div className={styles.pageGroups}>
+    <div className={cx(styles.pageGroups, styles.skillsPane)}>
       <SettingsGroup id="custom">
-        <div className={styles.skillHeadRow}>
-          <div>
-            <p className={styles.settingRowDesc}>
-              {tx("可导入 SKILL.md、技能文件夹或 ZIP。AI 会按对话角色查看目录，并在需要时加载技能。")}
-            </p>
-          </div>
+        <div className={styles.skillIntroRow}>
+          <p className={cx(styles.settingRowDesc, styles.skillIntroDescription)}>
+            {tx("可导入 SKILL.md、技能文件夹或 ZIP。AI 会按对话角色查看目录，并在需要时加载技能。")}
+          </p>
           <div className={styles.skillHeadActions}>
             <input
               ref={fileRef}
@@ -523,15 +521,15 @@ export default function SkillsPane() {
           </div>
         )}
 
-        <p className={styles.sectionLabel}>{tx("用户技能 ({count})", { count: customSkills.length })}</p>
+        <p className={cx(styles.sectionLabel, styles.skillListHeading)}>{tx("用户技能 ({count})", { count: customSkills.length })}</p>
         {customSkills.length === 0 ? (
-          <p className={styles.emptyLine}>
+          <p className={cx(styles.emptyLine, styles.skillListEmpty)}>
             {tx("还没有自定义技能。可导入社区技能或新建技能。")}
           </p>
         ) : (
           customSkills.map((sk) => (
-            <div key={sk.id}>
-              <div className={styles.settingRow}>
+            <div className={styles.skillListItem} key={sk.id}>
+              <div className={cx(styles.settingRow, styles.skillListRow)}>
                 <div className={styles.settingRowInfo}>
                   <p className={styles.settingRowTitle}>
                     {sk.name}

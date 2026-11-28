@@ -15,13 +15,15 @@ function reducedMotion(): boolean {
     || Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
 
-export function WidgetStream({ type, live, ready, settled = !live, confirm = true, inert, children }: {
+export function WidgetStream({ type, live, ready, settled = !live, confirm = true, inert, preview, children }: {
   type?: string;
   live: boolean;
   ready: boolean;
   settled?: boolean;
   confirm?: boolean;
   inert?: boolean;
+  /** A compact preview can replace the placeholder as soon as its data arrives. */
+  preview?: ReactNode;
   children: ReactNode;
 }) {
   const estimate = widgetReserveHeight(type);
@@ -87,12 +89,14 @@ export function WidgetStream({ type, live, ready, settled = !live, confirm = tru
   if (!children && !live && !sized) return null;
 
   const busy = phase === "skeleton" || (phase === "revealing" && !settled);
+  const pending = phase === "skeleton" || phase === "revealing";
+  const content = phase === "skeleton" ? <WidgetSkeleton type={type} height={estimate} /> : children;
   return (
     <div ref={frame} className={styles.frame} data-widget-phase={phase} data-widget-sized={sized ? "" : undefined}
       data-widget-confirmed={phase === "complete" && ready && confirm ? "" : undefined}
       aria-busy={busy || undefined} style={sized ? { height } : undefined}>
       <div ref={inner} className={styles.inner} inert={phase === "revealing" && inert}>
-        {phase === "skeleton" ? <WidgetSkeleton type={type} height={estimate} /> : children}
+        {pending ? preview ?? content : content}
       </div>
     </div>
   );
