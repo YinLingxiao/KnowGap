@@ -102,6 +102,37 @@ export interface MemoryWriteItem {
   content: string;
 }
 
+export interface CustomSkillDraft {
+  name: string;
+  role: "thread" | "chat" | "main";
+  triggerKeywords: string;
+  description: string;
+  content: string;
+}
+
+export interface CustomSkill extends CustomSkillDraft {
+  id: string;
+  enabled: boolean;
+  source: "manual" | "ai";
+}
+
+export interface CustomSkillVersion {
+  id: string;
+  action: "legacy" | "create" | "edit" | "patch" | "disable" | "enable" | "restore" | "undo";
+  createdAt: string;
+  snapshot: Omit<CustomSkill, "id">;
+}
+
+export interface SkillWriteItem {
+  id: string;
+  skillId: string;
+  action: "create" | "patch" | "disable";
+  name: string;
+  description: string;
+  content: string;
+  revoked: boolean;
+}
+
 export interface TokenUsage {
   requests: number;
   reportedRequests: number;
@@ -183,6 +214,7 @@ export interface ChatMessage {
   memoryChanges: MemoryChange[];
   /** 该条回复触发的通用记忆写入；历史消息可能没有此字段 */
   memoryWrites?: MemoryWriteItem[];
+  skillWrites?: SkillWriteItem[];
   usedMemoryIds: string[];
   suggestedProblemId: string | null;
   sources: SourceReference[];

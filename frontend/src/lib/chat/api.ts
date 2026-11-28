@@ -9,6 +9,7 @@ import type {
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, LearnerMemory, LearnerMemoryStatus, MemoryChange,
   MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
+  CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillWriteItem,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -76,6 +77,18 @@ export function mapMemoryWrites(raw: Wire): MemoryWriteItem[] {
     }));
 }
 
+function mapSkillWrites(raw: Wire): SkillWriteItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.flatMap((item: Wire): SkillWriteItem[] => {
+    if (!item || typeof item.id !== "string" || typeof item.skill_id !== "string"
+      || !["create", "patch", "disable"].includes(item.action)) return [];
+    return [{
+      id: item.id, skillId: item.skill_id, action: item.action, name: String(item.name ?? ""),
+      description: String(item.description ?? ""), content: String(item.content ?? ""), revoked: item.revoked === true,
+    }];
+  });
+}
+
 function mapMessage(data: Wire): ChatMessage {
   return {
     id: data.id, conversationId: data.conversation_id, seq: data.seq, role: data.role, kind: data.kind,
@@ -87,6 +100,7 @@ function mapMessage(data: Wire): ChatMessage {
     } : null,
     memoryChanges: mapMemoryChanges(data.memory_changes),
     memoryWrites: Array.isArray(data.memory_writes) ? mapMemoryWrites(data.memory_writes) : undefined,
+    skillWrites: mapSkillWrites(data.skill_writes),
     usedMemoryIds: data.used_memory_ids ?? [],
     suggestedProblemId: data.suggested_problem_id ?? null,
     sources: (data.sources ?? []).map((source: WireSource) => mapSource(source)),
@@ -270,6 +284,22 @@ export interface SystemSkill {
   summary: string;
   summaryEn: string;
   content: string;
+}
+
+function mapCustomSkillSnapshot(item: Wire): CustomSkillVersion["snapshot"] {
+  return {
+    name: item.name,
+    role: item.role === "chat" || item.role === "main" ? item.role : "thread",
+    triggerKeywords: item.trigger_keywords ?? "",
+    description: item.description ?? "",
+    content: item.content ?? "",
+    enabled: Boolean(item.enabled),
+    source: item.source === "ai" ? "ai" : "manual",
+  };
+}
+
+function mapCustomSkill(item: Wire): CustomSkill {
+  return { id: item.id, ...mapCustomSkillSnapshot(item) };
 }
 
 function toSystemSkill(item: Wire): SystemSkill {
@@ -593,55 +623,45 @@ export const chatApi = {
       spaces: (data.spaces ?? []).map((item: Wire) => ({ id: item.id, name: item.name, ...mapUsage(item) })),
     };
   },
-  async listCustomSkills(): Promise<Array<{ id: string; name: string; role: "thread" | "chat" | "main"; triggerKeywords: string; content: string; enabled: boolean }>> {
+  async listCustomSkills(): Promise<CustomSkill[]> {
     const data = await request<Wire>(root, "/api/skills", { cache: "no-store" });
-    return (data.custom_skills ?? []).map((item: Wire) => ({
-      id: item.id,
-      name: item.name,
-      role: item.role === "chat" || item.role === "main" ? item.role : "thread",
-      triggerKeywords: item.trigger_keywords ?? "",
-      content: item.content ?? "",
-      enabled: Boolean(item.enabled),
-    }));
+    return (data.custom_skills ?? []).map(mapCustomSkill);
   },
-  async createCustomSkill(input: { name: string; role: "thread" | "chat" | "main"; triggerKeywords: string; content: string }) {
+  async createCustomSkill(input: CustomSkillDraft): Promise<CustomSkill> {
+    const { triggerKeywords, ...fields } = input;
     const item = await request<Wire>(root, "/api/skills", {
       method: "POST",
-      body: JSON.stringify({
-        name: input.name,
-        role: input.role,
-        trigger_keywords: input.triggerKeywords,
-        content: input.content,
-      }),
+      body: JSON.stringify({ ...fields, trigger_keywords: triggerKeywords }),
     });
-    return {
-      id: item.id as string,
-      name: item.name as string,
-      role: (item.role === "chat" || item.role === "main" ? item.role : "thread") as "thread" | "chat" | "main",
-      triggerKeywords: (item.trigger_keywords ?? "") as string,
-      content: (item.content ?? "") as string,
-      enabled: Boolean(item.enabled),
-    };
+    return mapCustomSkill(item);
   },
-  async updateCustomSkill(id: string, patch: { enabled?: boolean; name?: string; role?: "thread" | "chat" | "main"; triggerKeywords?: string; content?: string }) {
+  async updateCustomSkill(id: string, patch: Partial<CustomSkillDraft & Pick<CustomSkill, "enabled">>): Promise<CustomSkill> {
+    const { triggerKeywords, ...fields } = patch;
     const item = await request<Wire>(root, `/api/skills/${encodeURIComponent(id)}`, {
       method: "PATCH",
-      body: JSON.stringify({
-        ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.role !== undefined ? { role: patch.role } : {}),
-        ...(patch.triggerKeywords !== undefined ? { trigger_keywords: patch.triggerKeywords } : {}),
-        ...(patch.content !== undefined ? { content: patch.content } : {}),
-      }),
+      body: JSON.stringify({ ...fields, trigger_keywords: triggerKeywords }),
     });
-    return {
-      id: item.id as string,
-      name: item.name as string,
-      role: (item.role === "chat" || item.role === "main" ? item.role : "thread") as "thread" | "chat" | "main",
-      triggerKeywords: (item.trigger_keywords ?? "") as string,
-      content: (item.content ?? "") as string,
-      enabled: Boolean(item.enabled),
-    };
+    return mapCustomSkill(item);
+  },
+  async listCustomSkillVersions(id: string): Promise<CustomSkillVersion[]> {
+    const data = await request<Wire>(root, `/api/skills/${encodeURIComponent(id)}/versions`, { cache: "no-store" });
+    return (data.versions ?? []).map((version: Wire) => ({
+      id: version.id, action: version.action, createdAt: version.created_at,
+      snapshot: mapCustomSkillSnapshot(version.snapshot),
+    }));
+  },
+  async restoreCustomSkillVersion(id: string, versionId: string): Promise<CustomSkill> {
+    const item = await request<Wire>(root, `/api/skills/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`, {
+      method: "POST",
+    });
+    return mapCustomSkill(item);
+  },
+  async undoCustomSkillWrite(id: string, messageId: string, writeId: string): Promise<CustomSkill> {
+    const item = await request<Wire>(root, `/api/skills/${encodeURIComponent(id)}/undo`, {
+      method: "POST",
+      body: JSON.stringify({ message_id: messageId, write_id: writeId }),
+    });
+    return mapCustomSkill(item);
   },
   async deleteCustomSkill(id: string): Promise<void> {
     await request(root, `/api/skills/${encodeURIComponent(id)}`, { method: "DELETE" });

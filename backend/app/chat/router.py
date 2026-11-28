@@ -14,7 +14,7 @@ from app.chat.schemas import (
 )
 from app.models.model_library_schemas import ConversationModelUpdate
 from app.chat.service import ChatService
-from app.chat.skills import system_skills
+from app.chat.skills import system_skills, user_skills
 from app.chat.store import UNSET, ChatStore, is_system_event_row
 from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
@@ -72,6 +72,7 @@ class CreateCustomSkillBody(BaseModel):
     name: str
     role: str = "thread"
     trigger_keywords: str = ""
+    description: str = ""
     content: str
 
 
@@ -80,7 +81,13 @@ class PatchCustomSkillBody(BaseModel):
     name: str | None = None
     role: str | None = None
     trigger_keywords: str | None = None
+    description: str | None = None
     content: str | None = None
+
+
+class UndoCustomSkillBody(BaseModel):
+    message_id: str
+    write_id: str
 
 
 def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *, sandbox_origins=()) -> APIRouter:
@@ -482,6 +489,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
                 name=body.name,
                 role=body.role,
                 trigger_keywords=body.trigger_keywords,
+                description=body.description,
                 content=body.content,
             )
         except ValueError as exc:
@@ -489,17 +497,36 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
 
     @router.patch("/skills/{skill_id}")
     def patch_skill(skill_id: str, body: PatchCustomSkillBody):
-        updated = store.update_custom_skill(
-            current_student(),
-            skill_id,
-            enabled=body.enabled,
-            name=body.name,
-            role=body.role,
-            trigger_keywords=body.trigger_keywords,
-            content=body.content,
-        )
+        try:
+            updated = store.update_custom_skill(current_student(), skill_id, **body.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         if updated is None:
             raise HTTPException(404, "自定义 Skill 不存在或已删除。")
+        return updated
+
+    @router.get("/skills/{skill_id}/versions")
+    def list_skill_versions(skill_id: str):
+        versions = store.list_custom_skill_versions(current_student(), skill_id)
+        if versions is None:
+            raise HTTPException(404, "自定义 Skill 不存在或已删除。")
+        return {"versions": versions}
+
+    @router.post("/skills/{skill_id}/versions/{version_id}/restore")
+    def restore_skill_version(skill_id: str, version_id: str):
+        updated = store.restore_custom_skill(current_student(), skill_id, version_id)
+        if updated is None:
+            raise HTTPException(404, "技能版本不存在或已超出保留范围。")
+        return updated
+
+    @router.post("/skills/{skill_id}/undo")
+    def undo_skill_write(skill_id: str, body: UndoCustomSkillBody):
+        try:
+            updated = store.undo_custom_skill_write(current_student(), skill_id, body.message_id, body.write_id)
+        except user_skills.WriteConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        if updated is None:
+            raise HTTPException(404, "技能写入记录不存在或已删除。")
         return updated
 
     @router.delete("/skills/{skill_id}", status_code=204)

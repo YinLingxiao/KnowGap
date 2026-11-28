@@ -806,7 +806,7 @@ export function Composer({
       const items: MentionItem[] = [];
       if (skillsRes.status === "fulfilled") {
         for (const skill of skillsRes.value) {
-          if (skill.enabled) items.push({ key: `skill:${skill.id}`, kind: "skill", name: skill.name, hint: skill.triggerKeywords || "自定义 Skill" });
+          if (skill.enabled) items.push({ key: `skill:${skill.id}`, kind: "skill", name: skill.name, hint: skill.description || skill.triggerKeywords || tx("自定义") });
         }
       }
       if (treeRes.status === "fulfilled") {
