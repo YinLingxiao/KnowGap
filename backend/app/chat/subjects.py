@@ -1,5 +1,6 @@
 """Subjects: Project-like folders that own conversations, instructions, course files and memories."""
 
+from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Response
@@ -57,6 +58,12 @@ class OutlineDelete(_OutlineEdit):
 
 class OutlineConfirm(_OutlineEdit):
     action: Literal["confirm"]
+
+
+class DailyTaskConfirmation(BaseModel):
+    day: date
+    revision: int = Field(ge=1)
+    selected_ids: list[str] = Field(min_length=1, max_length=7)
 
 
 def subject_router(store: ChatStore, service=None, *, library: MaterialStore) -> APIRouter:
@@ -167,6 +174,18 @@ def subject_router(store: ChatStore, service=None, *, library: MaterialStore) ->
         if points is None:
             raise HTTPException(404, "学习空间不存在或已删除。")
         return {"subject_id": subject_id, "knowledge": points}
+
+    @router.get("/{subject_id}/daily-tasks")
+    async def daily_tasks(subject_id: str, language: Literal["zh", "en"] = "zh"):
+        if service is None:
+            raise HTTPException(503, "模型服务不可用。")
+        return service.daily.open(current_student(), subject_id, language)
+
+    @router.post("/{subject_id}/daily-tasks/confirm")
+    def confirm_daily_tasks(subject_id: str, body: DailyTaskConfirmation):
+        if service is None:
+            raise HTTPException(503, "模型服务不可用。")
+        return service.daily.confirm(current_student(), subject_id, body.day, body.revision, body.selected_ids)
 
     @router.get("/{subject_id}/outline")
     def space_outline(subject_id: str):

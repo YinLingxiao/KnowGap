@@ -35,6 +35,7 @@ import { SpaceDeleteConfirmation } from "./SpaceDeleteConfirmation";
 import type { SpaceSettingsTab } from "./SpaceSettingsDialog";
 import { Library } from "./Library";
 import { MessageList } from "./MessageList";
+import { DailyTasksCard } from "./DailyTasksCard";
 import { UsageStats } from "./UsageStats";
 import { hasThreadsNeedingAttention, mergeNoticeFor } from "@/lib/chat/threadAlerts";
 import { SpaceIcon } from "./SpaceIcon";
@@ -616,6 +617,7 @@ export function SubjectPage({
                 <div className={styles.todayLine} aria-hidden>
                   <span>{tx("今天")}</span>
                 </div>
+                <DailyTasksCard key={subject.id} subjectId={subject.id} />
                 <div className={styles.welcomeBlock}>
                   <p className={styles.welcomeGreeting}>{tx("准备好开始学习「{name}」了。", { name: subject.name })}</p>
                   <p className={styles.welcomeSub}>

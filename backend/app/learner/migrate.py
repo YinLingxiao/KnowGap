@@ -47,6 +47,13 @@ def initialize(store) -> None:
             );
             CREATE UNIQUE INDEX IF NOT EXISTS current_space_route
                 ON space_routes(student_id, subject_id) WHERE superseded_at IS NULL;
+            CREATE TABLE IF NOT EXISTS space_daily_plans (
+                student_id TEXT NOT NULL,
+                subject_id TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+                day TEXT NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                PRIMARY KEY(student_id, subject_id, day)
+            );
             CREATE TABLE IF NOT EXISTS knowledge_memory_links (
                 memory_id TEXT PRIMARY KEY REFERENCES learner_memories(id) ON DELETE CASCADE,
                 knowledge_id TEXT REFERENCES knowledge_points(id) ON DELETE CASCADE
@@ -75,6 +82,13 @@ def initialize(store) -> None:
                 knowledge_id TEXT PRIMARY KEY REFERENCES knowledge_points(id) ON DELETE CASCADE,
                 retry_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS knowledge_daily_completions (
+                task_id TEXT PRIMARY KEY,
+                knowledge_id TEXT NOT NULL REFERENCES knowledge_points(id) ON DELETE CASCADE,
+                completed_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_knowledge_daily_completions
+                ON knowledge_daily_completions(knowledge_id);
             -- Preserve the existing memory writers. An explicit analysis can fill the
             -- link immediately. Other writers leave a space-scoped name to resolve.
             CREATE TRIGGER IF NOT EXISTS knowledge_track_memory_insert AFTER INSERT ON learner_memories

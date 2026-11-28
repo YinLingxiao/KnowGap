@@ -11,6 +11,7 @@ from app.memory.store import ensure_column, new_id, now
 
 KNOWLEDGE_REVIEW_SOURCE = "knowledge_review"
 ROUTE_MILESTONE_SOURCE = "route_milestone"
+DAILY_TASK_SOURCE = "daily_task"
 _purged_review_databases = set()
 
 
@@ -49,10 +50,20 @@ def ensure(store):
         db.execute("BEGIN IMMEDIATE")
         if "reminder_minutes" not in {row["name"] for row in db.execute("PRAGMA table_info(agenda_tasks)")}:
             db.execute("ALTER TABLE agenda_tasks ADD COLUMN reminder_minutes INTEGER")
+        ensure_column(db, "agenda_tasks", "layer", "TEXT")
+        ensure_column(db, "agenda_tasks", "basis", "TEXT")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_points'").fetchone():
             ensure_column(db, "agenda_tasks", "knowledge_id", "TEXT REFERENCES knowledge_points(id) ON DELETE SET NULL")
             db.execute("CREATE INDEX IF NOT EXISTS agenda_knowledge_review "
                        "ON agenda_tasks(student_id, subject_id, source, status, knowledge_id)")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_daily_completions'").fetchone():
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS agenda_remove_daily_completion AFTER DELETE ON agenda_tasks
+                WHEN OLD.layer IS NOT NULL
+                BEGIN
+                    DELETE FROM knowledge_daily_completions WHERE task_id = OLD.id;
+                END
+            """)
         if purge:
             # parent_id cascades on delete; detach learner-added subtasks so they survive the purge.
             db.execute("UPDATE agenda_tasks SET parent_id=NULL WHERE source!='review' AND parent_id IN "
@@ -149,6 +160,15 @@ def delete_route_milestones(db, student, subject_id):
     db.execute("DELETE FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND source = ?", params)
 
 
+def delete_daily_tasks(db, student, subject_id):
+    if not any(row["name"] == "layer" for row in db.execute("PRAGMA table_info(agenda_tasks)")):
+        return
+    params = (student, subject_id)
+    scoped = "SELECT id FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND layer IS NOT NULL"
+    db.execute(f"UPDATE agenda_tasks SET parent_id = NULL WHERE parent_id IN ({scoped})", params)
+    db.execute(f"DELETE FROM agenda_tasks WHERE id IN ({scoped})", params)
+
+
 def update(db, student, task_id, changes):
     previous = owned(db, student, task_id)
     # Null clears collections/text to their empty representations, not SQL NULL.
@@ -157,6 +177,9 @@ def update(db, student, task_id, changes):
             changes[key] = empty
     merged = {**previous, **changes}
     is_review = previous["source"] == KNOWLEDGE_REVIEW_SOURCE
+    is_daily = previous["layer"] is not None
+    if is_daily and (merged["source"] != previous["source"] or merged["subject_id"] != previous["subject_id"]):
+        raise HTTPException(422, "每日任务须保留原来源与空间")
     if is_review:
         if merged["source"] != KNOWLEDGE_REVIEW_SOURCE or (
             previous["knowledge_id"] is not None and merged["subject_id"] != previous["subject_id"]
@@ -188,6 +211,14 @@ def update(db, student, task_id, changes):
             record_completion(db, {**updated, "student_id": student})
         elif previous["status"] == "done":
             retract_completion(db, task_id)
+    elif is_daily and previous["status"] != updated["status"]:
+        if updated["status"] == "done" and updated["knowledge_id"]:
+            db.execute("""
+                INSERT OR IGNORE INTO knowledge_daily_completions(task_id, knowledge_id, completed_at)
+                SELECT ?, id, ? FROM knowledge_points WHERE id = ? AND student_id = ? AND subject_id = ?
+                """, (task_id, updated["completed_at"], updated["knowledge_id"], student, updated["subject_id"]))
+        elif previous["status"] == "done":
+            db.execute("DELETE FROM knowledge_daily_completions WHERE task_id = ?", (task_id,))
     return updated
 
 
