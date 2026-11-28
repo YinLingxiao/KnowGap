@@ -4,6 +4,23 @@ import type { LearningPlan, PlanChange } from "./plan";
 
 export type MessageStatus = "complete" | "streaming" | "failed" | "cancelled";
 export type MemoryKind = "misconception" | "mastery" | "preference";
+
+export type MasteryLevel = "unmastered" | "learning" | "mastered" | "insufficient_evidence";
+
+export interface KnowledgePoint {
+  id: string;
+  name: string;
+  description: string;
+  source: "memory" | "concept_graph" | "outline" | "quiz";
+  sortOrder: number;
+  parentId: string | null;
+  level: MasteryLevel;
+  score: number | null;
+  confidence: number;
+  lastEvidenceAt: string | null;
+  memoryIds: string[];
+  threadIds: string[];
+}
 export type LearnerMemoryStatus = "suspected" | "needs_review" | "improving" | "resolved" | "observed" | "uncertain";
 export type Level = "beginner" | "some" | "fluent" | "exam";
 export type ConversationKind = "chat" | "main" | "thread";

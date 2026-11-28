@@ -161,29 +161,12 @@
   stroke-linecap: round;
 }
 
-.centerName,
-.centerPct,
-.centerHint {
+.centerName {
   text-anchor: middle;
   pointer-events: none;
-}
-
-.centerName {
   fill: var(--text);
   font-size: calc(13px * min(var(--ink, 1), 1.8));
   font-weight: 650;
-}
-
-.centerPct {
-  fill: var(--text);
-  font-size: calc(18px * min(var(--ink, 1), 1.8));
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.centerHint {
-  fill: var(--text-tertiary);
-  font-size: calc(10px * min(var(--ink, 1), 1.8));
 }
 
 .solidGreen {
@@ -251,6 +234,25 @@
   font-size: calc(11px * var(--ink, 1));
   font-weight: 500;
 }
+
+.nodeBadge {
+  color: var(--text-secondary);
+}
+
+.nodeBadge rect {
+  fill: var(--bg-panel);
+  stroke: var(--border);
+}
+
+.nodeBadge text {
+  fill: currentColor;
+  font-size: calc(8px * var(--ink, 1));
+  font-weight: 500;
+}
+
+.nodeBadge[data-level="mastered"] { color: var(--green); }
+.nodeBadge[data-level="learning"] { color: var(--accent); }
+.nodeBadge[data-level="unmastered"] { color: var(--red); }
 
 .breathe {
   animation: concept-breathe 2.6s ease-in-out infinite;

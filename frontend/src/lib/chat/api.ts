@@ -6,13 +6,22 @@ import type { Problem } from "@/lib/types";
 import { mapPlan, mapPlanChanges } from "./plan";
 import type { ChatMode } from "./modes";
 import type {
-  ChatMessage, Conversation, ConversationSummary, GeneratedFile, LearnerMemory, LearnerMemoryStatus, MemoryChange,
+  ChatMessage, Conversation, ConversationSummary, GeneratedFile, KnowledgePoint, LearnerMemory, LearnerMemoryStatus, MemoryChange,
   MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
 type Wire = any;
+
+export function mapKnowledgePoint(data: Wire): KnowledgePoint {
+  return {
+    id: data.id, name: data.name, description: data.description, source: data.source,
+    sortOrder: data.sort_order, parentId: data.parent_id ?? null, level: data.level,
+    score: data.score ?? null, confidence: data.confidence, lastEvidenceAt: data.last_evidence_at ?? null,
+    memoryIds: data.memory_ids ?? [], threadIds: data.thread_ids ?? [],
+  };
+}
 
 interface SendMessageBody {
   content: string;
@@ -362,6 +371,10 @@ export const chatApi = {
   },
   async listThreads(subjectId: string): Promise<ConversationSummary[]> {
     return (await request<Wire[]>(root, `/api/subjects/${encodeURIComponent(subjectId)}/threads`, { cache: "no-store" })).map(mapSummary);
+  },
+  async spaceKnowledge(subjectId: string): Promise<KnowledgePoint[]> {
+    const data = await request<Wire>(root, `/api/subjects/${encodeURIComponent(subjectId)}/knowledge`, { cache: "no-store" });
+    return data.knowledge.map(mapKnowledgePoint);
   },
   async createThread(subjectId: string, input: { title?: string; anchorMessageId?: string; clientRequestId: string }): Promise<Conversation> {
     return mapConversation(await request(root, `/api/subjects/${encodeURIComponent(subjectId)}/threads`, {

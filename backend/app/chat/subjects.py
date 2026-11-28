@@ -11,6 +11,7 @@ from app.chat.insights import subject_insights
 
 from app.chat.schemas import Conversation, ConversationSummary, CreateSubject, CreateThread, Subject, UpdateSubject
 from app.chat.store import ChatStore
+from app.learner.query import subject_knowledge_mastery
 from app.memory import space_notes
 from app.auth.deps import current_student
 from app.services.materials import MaterialStore
@@ -130,6 +131,13 @@ def subject_router(store: ChatStore, service=None, *, library: MaterialStore) ->
         if insights is None:
             raise HTTPException(404, "学习空间不存在或已删除。")
         return insights
+
+    @router.get("/{subject_id}/knowledge")
+    def get_knowledge(subject_id: str):
+        points = subject_knowledge_mastery(store, current_student(), subject_id)
+        if points is None:
+            raise HTTPException(404, "学习空间不存在或已删除。")
+        return {"subject_id": subject_id, "knowledge": points}
 
     @router.post("/{subject_id}/cheatsheet")
     async def cheatsheet(subject_id: str, body: CheatSheetRequest | None = None):

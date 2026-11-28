@@ -7,7 +7,7 @@ import { chatApi } from "@/lib/chat/api";
 import { toApiError } from "@/lib/api/errors";
 import { MODELS_CHANGED_EVENT, modelLibraryApi, type CatalogModel, type ModelLibraryClient } from "@/lib/api/model-library";
 import type {
-  ConversationSummary, LearnerMemory, MemoryKind, SpaceInput, SpaceMaterialDisposition, SpaceMemoryNotes,
+  ConversationSummary, KnowledgePoint, LearnerMemory, MemoryKind, SpaceInput, SpaceMaterialDisposition, SpaceMemoryNotes,
   SpaceMemoryNoteWrite, SpaceMemorySync, SpaceThreadNote, SpaceUsage, Subject, TokenUsage,
 } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
@@ -350,6 +350,7 @@ function MemoryPane(props: SpaceSettingsDialogProps) {
   const [sync, setSync] = useState<SpaceMemorySync | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [knowledge, setKnowledge] = useState<{ subjectId: string; points: KnowledgePoint[] } | null>(null);
   const alive = useAlive();
   const latest = useLatest({ instructions, subject, onUpdate });
   // 已经发出去（或已确认）的教学说明：失焦刚发过的，卸载时不再重复发
@@ -362,6 +363,30 @@ function MemoryPane(props: SpaceSettingsDialogProps) {
   useEffect(() => {
     chatApi.spaceMemorySync(subject.id).then((state) => { if (alive.current) setSync(state); }).catch(() => {});
   }, [subject.id, alive]);
+
+  useEffect(() => {
+    let current = true;
+    chatApi.spaceKnowledge(subject.id)
+      .then((points) => { if (current) setKnowledge({ subjectId: subject.id, points }); })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [subject.id, spaceMemories]);
+
+  const points = knowledge?.subjectId === subject.id ? knowledge.points : [];
+  const linkedIds = new Set(points.flatMap((point) => point.memoryIds));
+  const memoriesById = new Map(spaceMemories.map((memory) => [memory.id, memory]));
+  const memoryItem = (memory: LearnerMemory) => (
+    <MemoryItem
+      key={memory.id}
+      memory={memory}
+      subjects={props.subjects}
+      showKind={false}
+      conversationTitles={props.conversationTitles}
+      onUpdate={props.onUpdateMemory}
+      onDelete={props.onDeleteMemory}
+      onOpenConversation={props.onOpenConversation}
+    />
+  );
 
   // 关弹窗或切分区时，没失焦的教学说明也保存
   const saveInstructions = async (text: string) => {
@@ -424,27 +449,33 @@ function MemoryPane(props: SpaceSettingsDialogProps) {
       <div className={styles.block}>
         <span className={styles.rowLabel}>{tx("误区与掌握")}</span>
         <span className={styles.rowHint}>{tx("对话中有依据时逐条记下，用于召回、测验和知识图谱；只在这个空间里使用，其他空间看不到。")}</span>
-        {spaceMemories.length === 0 ? (
+        {points.length > 0 && (
+          <ul className={styles.knowledgeList}>
+            {points.map((point) => (
+              <li key={point.id} className={styles.memoryGroup}>
+                <div className={styles.knowledgeRow}>
+                  <strong>{point.name}</strong>
+                  <span className={styles.knowledgeBadge} data-level={point.level}>{t(`knowledge.${point.level}`)}</span>
+                </div>
+                {point.description && point.source !== "memory" && <p className={styles.rowHint}>{point.description}</p>}
+                {point.memoryIds.map((id) => {
+                  const memory = memoriesById.get(id);
+                  return memory && memoryItem(memory);
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+        {spaceMemories.length === 0 && points.length === 0 ? (
           <p className={styles.empty}>{t("space.noMemories")}</p>
         ) : (
           MEMORY_GROUPS.map((kind) => {
-            const items = spaceMemories.filter((memory) => memory.kind === kind);
+            const items = spaceMemories.filter((memory) => memory.kind === kind && !linkedIds.has(memory.id));
             if (!items.length) return null;
             return (
               <div key={kind} className={styles.memoryGroup}>
                 <p className={styles.groupLabel}>{t(KIND_KEY[kind])} · {items.length}</p>
-                {items.map((memory) => (
-                  <MemoryItem
-                    key={memory.id}
-                    memory={memory}
-                    subjects={props.subjects}
-                    showKind={false}
-                    conversationTitles={props.conversationTitles}
-                    onUpdate={props.onUpdateMemory}
-                    onDelete={props.onDeleteMemory}
-                    onOpenConversation={props.onOpenConversation}
-                  />
-                ))}
+                {items.map(memoryItem)}
               </div>
             );
           })

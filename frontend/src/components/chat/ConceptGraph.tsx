@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { X } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
 import { toApiError } from "@/lib/api/errors";
+import { chatApi } from "@/lib/chat/api";
 import { conceptGraphApi, type ConceptGraphResult, type FogConcept } from "@/lib/chat/conceptGraph";
 import { insightsApi, type InsightThread, type SubjectInsights } from "@/lib/chat/insights";
+import type { KnowledgePoint, MasteryLevel } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
 import { localeOf, type Language } from "@/lib/i18n";
 import styles from "./ConceptGraph.module.css";
@@ -38,7 +40,7 @@ interface GraphNode {
 }
 
 const TYPE_LABEL: Record<GraphKind, string> = {
-  mastery: "已掌握",
+  mastery: "掌握记录",
   "resolved-thread": "已解决支线",
   misconception: "误区",
   "open-thread": "进行中支线",
@@ -130,6 +132,38 @@ function layout(insights: SubjectInsights, fog: FogConcept[], generatedAt: strin
   return { nodes, edges };
 }
 
+function levelsByNode(knowledge: KnowledgePoint[], fog: FogConcept[]) {
+  const levels = new Map<string, MasteryLevel | null>();
+  const byPoint = new Map(knowledge.map((point) => [point.id, point.level]));
+  for (const point of knowledge) {
+    for (const id of point.memoryIds) levels.set(id, point.level);
+    for (const id of point.threadIds) {
+      const previous = levels.get(id);
+      if (previous === undefined) levels.set(id, point.level);
+      else if (previous !== point.level) levels.set(id, null);
+    }
+  }
+  for (const concept of fog) {
+    const level = concept.knowledgeId && byPoint.get(concept.knowledgeId);
+    if (level) levels.set(concept.id, level);
+  }
+  return levels;
+}
+
+function NodeMasteryBadge({ label, ink, level, text }: {
+  label: ReturnType<typeof labelOf>; ink: number; level: MasteryLevel; text: string;
+}) {
+  const width = (10 + Array.from(text).reduce((sum, char) => sum + (char.charCodeAt(0) > 127 ? 8 : 4.5), 0)) * ink;
+  const x = label.x - (label.anchor === "end" ? width : label.anchor === "middle" ? width / 2 : 0);
+  const y = label.y + 14 * ink;
+  return (
+    <g className={styles.nodeBadge} data-level={level} aria-hidden="true">
+      <rect x={x} y={y - 6 * ink} width={width} height={12 * ink} rx={6 * ink} />
+      <text x={x + width / 2} y={y} textAnchor="middle" dominantBaseline="central">{text}</text>
+    </g>
+  );
+}
+
 function labelOf(node: GraphNode, count: number, ink = 1) {
   const radius = RADIUS[node.ring];
   const next = node.ring === "inner" ? RADIUS.mid : node.ring === "mid" ? RADIUS.outer : null;
@@ -182,9 +216,10 @@ export function ConceptGraph({
   onOpenThread: (threadId: string) => void;
   onStart?: () => void;
 }) {
-  const { tx, lang } = useI18n();
+  const { t, tx, lang } = useI18n();
   const [insights, setInsights] = useState<SubjectInsights | null>(null);
   const [fog, setFog] = useState<ConceptGraphResult | null>(null);
+  const [knowledge, setKnowledge] = useState<{ subjectId: string; points: KnowledgePoint[] } | null>(null);
   const [insightsError, setInsightsError] = useState<string | null>(null);
   const [fogLoading, setFogLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
@@ -213,8 +248,17 @@ export function ConceptGraph({
 
   const reload = useCallback(async (force: boolean) => {
     const token = ++requestId.current;
+    const loadKnowledge = async () => {
+      try {
+        const points = await chatApi.spaceKnowledge(subjectId);
+        if (requestId.current === token) setKnowledge({ subjectId, points });
+      } catch {
+        // The graph remains usable when the knowledge request fails.
+      }
+    };
     setFogLoading(true);
     setInsightsError(null);
+    const initialKnowledge = loadKnowledge();
     try {
       const data = await insightsApi.getInsights(subjectId);
       if (requestId.current !== token) return;
@@ -229,6 +273,10 @@ export function ConceptGraph({
       const graph = await conceptGraphApi.get(subjectId, { force });
       if (requestId.current !== token) return;
       setFog(graph);
+      if (!graph.cached && graph.nodes.length > 0) {
+        await initialKnowledge;
+        if (requestId.current === token) await loadKnowledge();
+      }
     } catch (error) {
       if (requestId.current !== token) return;
       setFog({
@@ -243,13 +291,18 @@ export function ConceptGraph({
   useEffect(() => {
     setInsights(null);
     setFog(null);
+    setKnowledge(null);
     setSelected(null);
     setCam(IDENTITY);
     setTip(null);
     void reload(false);
+    return () => { requestId.current += 1; };
   }, [reload]);
 
-  const graph = insights ? layout(insights, fog?.nodes ?? [], fog?.generatedAt ?? "") : null;
+  const fogNodes = fog?.subjectId === subjectId ? fog.nodes : [];
+  const graph = insights?.subject.id === subjectId ? layout(insights, fogNodes, fog?.generatedAt ?? "") : null;
+  const points = knowledge?.subjectId === subjectId ? knowledge.points : null;
+  const levels = points && levelsByNode(points, fogNodes);
   const showGraph = Boolean(graph && graph.nodes.length > 0);
 
   useEffect(() => {
@@ -280,8 +333,7 @@ export function ConceptGraph({
   const settled = graph?.nodes.filter((node) => node.ring === "inner").length ?? 0;
   const pending = graph?.nodes.filter((node) => node.ring === "mid").length ?? 0;
   const locked = graph?.nodes.filter((node) => node.ring === "outer").length ?? 0;
-  const total = settled + pending;
-  const pct = total === 0 ? 0 : Math.round((settled / total) * 100);
+  const masteryShare = points?.length ? points.filter((point) => point.level === "mastered").length / points.length : 0;
   const progress = 2 * Math.PI * 40;
 
   const showTip = (event: { clientX: number; clientY: number }, text: string, full: string) => {
@@ -311,7 +363,6 @@ export function ConceptGraph({
   };
 
   const counts = {
-    mastery: graph?.nodes.filter((node) => node.kind === "mastery" || node.kind === "resolved-thread").length ?? 0,
     misconception: graph?.nodes.filter((node) => node.kind === "misconception").length ?? 0,
     "open-thread": graph?.nodes.filter((node) => node.kind === "open-thread").length ?? 0,
     fog: locked,
@@ -352,9 +403,7 @@ export function ConceptGraph({
               viewBox={`0 0 ${VB} ${VB}`}
               style={{ "--ink": ink } as CSSProperties}
               role="application"
-              aria-label={tx("{name}的知识迷雾拓扑图，已掌握 {settled}，待攻克 {pending}，待解锁 {locked}", {
-                name, settled, pending, locked,
-              })}
+              aria-label={tx("{name}的知识迷雾拓扑图", { name })}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 const target = event.target as Element;
@@ -396,24 +445,25 @@ export function ConceptGraph({
                 })}
                 <circle cx={CX} cy={CY} r={58 * hubScale} className={styles.hub} />
                 <circle cx={CX} cy={CY} r={40 * hubScale} className={styles.track} />
-                {total > 0 && pct > 0 && (
+                {masteryShare > 0 && (
                   <circle
                     cx={CX}
                     cy={CY}
                     r={40 * hubScale}
                     className={styles.value}
-                    strokeDasharray={`${(pct / 100) * progress * hubScale} ${progress * hubScale}`}
+                    strokeDasharray={`${masteryShare * progress * hubScale} ${progress * hubScale}`}
                     transform={`rotate(-90 ${CX} ${CY})`}
                   />
                 )}
-                <text x={CX} y={CY - 8 * hubScale} className={styles.centerName}>{truncate(name, 6)}</text>
-                <text x={CX} y={CY + 14 * hubScale} className={styles.centerPct}>{total ? `${pct}%` : "—"}</text>
-                <text x={CX} y={CY + 32 * hubScale} className={styles.centerHint}>{total ? tx("已掌握 {settled}/{total}", { settled, total }) : tx("待开始")}</text>
+                <text x={CX} y={CY} dominantBaseline="central" className={styles.centerName}>{truncate(name, 6)}</text>
                 <title>{name}</title>
                 {graph.nodes.map((node) => {
                   const count = graph.nodes.filter((item) => item.ring === node.ring).length;
                   const label = labelOf(node, count, ink);
                   const on = selected === node.id;
+                  const associatedLevel = levels?.get(node.id);
+                  const level = levels && associatedLevel === undefined ? "insufficient_evidence" : associatedLevel;
+                  const badge = level ? t(`knowledge.${level}`) : "";
                   return (
                     <g
                       key={node.id}
@@ -421,7 +471,7 @@ export function ConceptGraph({
                       className={styles.node}
                       tabIndex={0}
                       role="button"
-                      aria-label={`${tx(TYPE_LABEL[node.kind])} ${node.label}`}
+                      aria-label={[tx(TYPE_LABEL[node.kind]), node.label, badge].filter(Boolean).join(" · ")}
                       aria-pressed={on}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -465,6 +515,7 @@ export function ConceptGraph({
                         {label.text}
                         <title>{label.full}</title>
                       </text>
+                      {level && <NodeMasteryBadge label={label} ink={ink} level={level} text={badge} />}
                     </g>
                   );
                 })}
@@ -510,7 +561,7 @@ export function ConceptGraph({
             )}
           </div>
           <div className={styles.legend}>
-            <span className={styles.legendItem}><Mark kind="mastery" />{tx("已掌握 {count}", { count: counts.mastery })}</span>
+            <span className={styles.legendItem}><Mark kind="mastery" />{tx("掌握记录")}</span>
             <span className={styles.legendItem}><Mark kind="misconception" />{tx("误区 {count}", { count: counts.misconception })}</span>
             <span className={styles.legendItem}><Mark kind="open-thread" />{tx("进行中 {count}", { count: counts["open-thread"] })}</span>
             <span className={styles.legendItem}><Mark kind="fog" />{tx("待解锁 {count}", { count: counts.fog })}</span>

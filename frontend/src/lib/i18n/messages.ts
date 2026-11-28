@@ -252,6 +252,10 @@ export const zh = {
 
   "memory.kind.misconception": "可能的误区",
   "memory.kind.mastery": "已掌握",
+  "knowledge.unmastered": "未掌握",
+  "knowledge.learning": "学习中",
+  "knowledge.mastered": "已掌握",
+  "knowledge.insufficient_evidence": "证据不足",
   "memory.kind.preference": "学习偏好",
   "memory.status.suspected": "待确认",
   "memory.status.needs_review": "需要巩固",
@@ -940,6 +944,10 @@ export const en: Record<MessageKey, string> = {
 
   "memory.kind.misconception": "Misconception",
   "memory.kind.mastery": "Mastered",
+  "knowledge.unmastered": "Not mastered",
+  "knowledge.learning": "Learning",
+  "knowledge.mastered": "Mastered",
+  "knowledge.insufficient_evidence": "Insufficient evidence",
   "memory.kind.preference": "Preference",
   "memory.status.suspected": "Unconfirmed",
   "memory.status.needs_review": "Needs review",
