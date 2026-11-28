@@ -20,12 +20,12 @@ export const annotationMarker = (index: number) => CIRCLED[index] ?? String(inde
  *         shape: "ellipse" | "rect", note, color?, arrow_to? }], route? }
  * Legacy cards with imageUrl / aspectRatio / label are still accepted.
  */
-export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }) {
+export function ImageAnnotatorWidget({ data, previewing = false }: { data: Record<string, unknown>; previewing?: boolean }) {
   const { tx } = useI18n();
   const scope = useWidgetScope();
   const parsed = useMemo(() => parseAnnotatorData(data), [data]);
   const { title, summary, annotations, aspect, route } = parsed;
-  const image = useImageUrl(parsed.imageId);
+  const image = useImageUrl(previewing ? null : parsed.imageId);
   const [active, setActive] = useState<number | null>(null);
   // Match the SVG viewBox to the source image's real proportions so circles stay round,
   // including very wide textbook screenshots.
@@ -38,7 +38,7 @@ export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }
   );
 
   if (annotations.length === 0 && !parsed.imageId && !parsed.imageSrc) return null;
-  const src = parsed.imageId ? image.url : parsed.imageSrc;
+  const src = previewing ? "" : parsed.imageId ? image.url : parsed.imageSrc;
   const current = active === null ? null : annotations[active] ?? null;
   const toggle = (index: number) => setActive((previous) => (previous === index ? null : index));
   const stageHint = parsed.imageId && !image.url
@@ -48,7 +48,7 @@ export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }
 
   return (
     <section className={base.widgetCard} aria-label={tx(title)}>
-      <header className={base.widgetHead}>
+      <header className={base.widgetHead} data-widget-block="">
         <div className={base.widgetTitleWrap}>
           <strong className={base.widgetTitle}>{tx(title)}</strong>
         </div>
@@ -58,10 +58,10 @@ export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }
         </div>
       </header>
 
-      <div className={base.annoStage} style={{ aspectRatio: String(aspect) }}>
+      <div className={base.annoStage} data-widget-block="" style={{ aspectRatio: String(aspect) }}>
         <svg className={base.annoSvg} viewBox={`0 0 1000 ${viewHeight}`} preserveAspectRatio="none" role="img" aria-label={label}>
           {src ? (
-            <image href={src} x={0} y={0} width={1000} height={viewHeight} preserveAspectRatio="none" />
+            <image href={src} x={0} y={0} width={1000} height={viewHeight} preserveAspectRatio="none" data-widget-block="" />
           ) : (
             <rect x={0} y={0} width={1000} height={viewHeight} className={base.annoEmpty} />
           )}
@@ -77,9 +77,9 @@ export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }
             };
             const [ymin, xmin, ymax, xmax] = anno.box;
             return anno.shape === "rect" ? (
-              <rect key={`shape-${i}`} x={xmin} y={ymin * scaleY} width={xmax - xmin} height={(ymax - ymin) * scaleY} rx={6} {...paint} />
+              <rect key={`shape-${i}`} x={xmin} y={ymin * scaleY} width={xmax - xmin} height={(ymax - ymin) * scaleY} rx={6} data-widget-block="" {...paint} />
             ) : (
-              <ellipse key={`shape-${i}`} cx={shapes[i].cx} cy={shapes[i].cy} rx={shapes[i].rx} ry={shapes[i].ry} {...paint} />
+              <ellipse key={`shape-${i}`} cx={shapes[i].cx} cy={shapes[i].cy} rx={shapes[i].rx} ry={shapes[i].ry} data-widget-block="" {...paint} />
             );
           })}
           {arrows.map((arrow, i) => arrow && (
@@ -94,6 +94,7 @@ export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }
         {annotations.map((anno, i) => (
           <button
             key={`badge-${i}`}
+            data-widget-block=""
             type="button"
             className={cx(base.annoBadge, styles.badge, active === i && base.annoBadgeOn)}
             style={{ left: `${anno.box[1] / 10}%`, top: `${anno.box[0] / 10}%`, background: anno.color }}
@@ -106,12 +107,12 @@ export function ImageAnnotatorWidget({ data }: { data: Record<string, unknown> }
         ))}
       </div>
 
-      {summary && <p className={base.matrixTakeaway}>{summary}</p>}
+      {summary && <p className={base.matrixTakeaway} data-widget-block="">{summary}</p>}
 
       {annotations.length > 0 ? (
         <ul className={base.annoList}>
           {annotations.map((anno, i) => (
-            <li key={`item-${i}`}>
+            <li key={`item-${i}`} data-widget-block="">
               <button
                 type="button"
                 className={cx(base.annoItem, active === i && base.annoItemOn)}

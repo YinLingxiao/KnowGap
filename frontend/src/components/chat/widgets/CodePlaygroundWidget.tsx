@@ -527,7 +527,7 @@ function PlaygroundPanel({ spec, onAsk }: { spec: PlaygroundSpec; onAsk?: (promp
 
   return (
     <section className={base.widgetCard} aria-label={spec.title}>
-      <header className={base.widgetHead}>
+      <header className={base.widgetHead} data-widget-block="">
         <div className={base.widgetTitleWrap}>
           <strong className={base.widgetTitle}>{spec.title}</strong>
         </div>
@@ -542,9 +542,9 @@ function PlaygroundPanel({ spec, onAsk }: { spec: PlaygroundSpec; onAsk?: (promp
         </div>
       </header>
 
-      {spec.instructions && <p className={styles.instructions}>{spec.instructions}</p>}
+      {spec.instructions && <p className={styles.instructions} data-widget-block="">{spec.instructions}</p>}
 
-      <div className={styles.editor} ref={hostRef} />
+      <div className={styles.editor} ref={hostRef} data-widget-block="" />
 
       {restored && (
         <p className={styles.askedNote} role="status">

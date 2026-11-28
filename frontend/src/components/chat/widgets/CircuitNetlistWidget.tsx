@@ -59,7 +59,7 @@ function IssueList({ issues }: { issues: NetIssue[] }) {
  *         issues?, route? }
  * Cards written without a netlist_id (by the model directly) still work and confirm through a text prompt.
  */
-export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }) {
+export function CircuitNetlistWidget({ data, previewing = false }: { data: Record<string, unknown>; previewing?: boolean }) {
   const { tx } = useI18n();
   const scope = useWidgetScope();
   const initial = useMemo(() => parseNetlistData(data), [data]);
@@ -80,7 +80,7 @@ export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }
     setCard(initial);
   }, [initial]);
 
-  const netlistId = initial.netlistId;
+  const netlistId = previewing ? null : initial.netlistId;
   useEffect(() => {
     if (!netlistId) return;
     let alive = true;
@@ -97,7 +97,7 @@ export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }
   }, [netlistId]);
 
   const editing = mode === "edit";
-  const rows = editing ? draft : card.branches;
+  const rows = previewing ? card.branches.filter((branch) => branch.from && branch.to) : editing ? draft : card.branches;
   const editErrors = useMemo(() => (editing ? checkNetlist(draft) : []), [editing, draft]);
   const viewIssues = useMemo(
     () => (card.issues.length ? card.issues : checkNetlist(card.branches)),
@@ -108,7 +108,7 @@ export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }
     [card.nodes, rows],
   );
 
-  if (card.branches.length === 0 && !editing) return null;
+  if (rows.length === 0 && !editing) return null;
 
   const blocking = viewIssues.some((issue) => issue.level === "error");
   const errorRefs = new Set(
@@ -198,7 +198,7 @@ export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }
 
   return (
     <section className={base.widgetCard} aria-label={card.title}>
-      <header className={base.widgetHead}>
+      <header className={base.widgetHead} data-widget-block="">
         <div className={base.widgetTitleWrap}>
           <strong className={base.widgetTitle}>{card.title}</strong>
         </div>
@@ -217,7 +217,7 @@ export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }
       {!editing && card.nodes.length > 0 && (
         <div className={base.netNodes} role="list" aria-label={tx("识别出的节点")}>
           {card.nodes.map((node) => (
-            <span key={node.id} role="listitem" className={base.netNode} title={node.note || undefined}>
+            <span key={node.id} role="listitem" className={base.netNode} title={node.note || undefined} data-widget-block="">
               {node.id}
             </span>
           ))}
@@ -245,7 +245,7 @@ export function CircuitNetlistWidget({ data }: { data: Record<string, unknown> }
               const rowClass = cx(flagged && styles.rowError, !flagged && doubtful && styles.rowUncertain);
               if (!editing) {
                 return (
-                  <tr key={`${row.id}-${i}`} className={rowClass}>
+                  <tr key={`${row.id}-${i}`} className={rowClass} data-widget-block="">
                     <td className={base.dimCell}>
                       {row.id}
                       {doubtful && (

@@ -15,17 +15,6 @@
   font-size: var(--text-xs);
 }
 
-.skeletonIcon {
-  color: var(--accent);
-  animation: pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 .widgetCard {
   position: relative;
   display: flex;
@@ -37,7 +26,10 @@
   border-radius: var(--radius-xl);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-card);
-  animation: widget-enter 260ms var(--ease-out);
+}
+
+.widgetCard:not(:where([data-widget-phase="revealing"] *, [data-widget-phase="complete"] *)) {
+  animation: widget-enter var(--t-ui) var(--ease-out);
 }
 
 @keyframes widget-enter {
@@ -144,7 +136,7 @@
   letter-spacing: 0;
 }
 
-.liveWrap .liveTag {
+:global([data-widget-phase="revealing"]) [inert] .liveTag {
   display: inline-flex;
 }
 
@@ -153,7 +145,6 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-  animation: pulse 1.2s ease-in-out infinite;
 }
 
 /* 微测：题干是整张卡的主角，比正文略大；嵌在对话里不能压过上下文，所以不超过 17px */
@@ -183,51 +174,8 @@
   font-size: var(--text-sm);
 }
 
-/* 流式中的半成品卡片：内容边到边显示，交互要等 JSON 完整后才开放（外层 inert）。
-   顶边一条来回推进的细线表示还在写；新到的行、选项、格子各自淡入，不整卡闪动。 */
-.liveWrap > .widgetCard {
-  overflow: hidden;
-  animation: none;
-}
-
-.liveWrap > .widgetCard::before {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 28%;
-  height: 2px;
-  background: var(--accent);
-  content: "";
-  animation: live-sweep 1.5s var(--ease) infinite;
-}
-
-@keyframes live-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(360%);
-  }
-}
-
-.liveWrap .widgetFoot {
+:global([data-widget-phase="revealing"]) [inert] .widgetFoot {
   opacity: 0.45;
-}
-
-.liveWrap .matrixTable tbody tr,
-.liveWrap .quizOptionBtn,
-.liveWrap .stateCell,
-.liveWrap .dimPill,
-.liveWrap .takeawayList > div {
-  animation: part-in 260ms var(--ease-out) backwards;
-}
-
-@keyframes part-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
 }
 
 /* 回复结束仍解析不出来，或类型已不再支持 */
@@ -308,10 +256,6 @@
   gap: 12px;
   --motion-slide-distance: 8px;
   animation: global(kg-slide-in-right) var(--t-ui) var(--ease-out);
-}
-
-.liveWrap .stepStage {
-  animation: none;
 }
 
 .stepLine {
@@ -941,7 +885,14 @@
   color: var(--text);
   font-size: var(--text-md);
   line-height: var(--leading-read);
-  animation: part-in 220ms var(--ease-out);
+  animation: quiz-hint-in var(--t-ui) var(--ease-out);
+}
+
+@keyframes quiz-hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 
 .quizSubmit {
@@ -1085,12 +1036,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 4;
-}
-
-.codeCaret::after {
-  color: var(--accent);
-  content: "▍";
-  animation: pulse 1s steps(2, jump-none) infinite;
 }
 
 /* 5. code_playground 代码填空 */
@@ -1399,20 +1344,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .widgetCard,
-  .skeletonIcon,
+  .widgetCard:not(:where([data-widget-phase="revealing"] *, [data-widget-phase="complete"] *)),
   .stepStage,
-  .liveDot,
-  .codeCaret::after,
   .quizHintBox,
   .iconPop,
-  .quizOptionShake,
-  .liveWrap > .widgetCard::before,
-  .liveWrap .matrixTable tbody tr,
-  .liveWrap .quizOptionBtn,
-  .liveWrap .stateCell,
-  .liveWrap .dimPill,
-  .liveWrap .takeawayList > div {
+  .quizOptionShake {
     animation: none;
   }
 

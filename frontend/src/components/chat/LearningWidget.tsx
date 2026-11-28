@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, CircleHelp, Code2, Columns3,
   Lightbulb, LoaderCircle, MessageSquarePlus, Pause, Play, RotateCcw, Route, type LucideIcon,
@@ -11,7 +11,6 @@ import { cachedQuizAttempt, loadQuizAttempts, submitQuizAttempt, subscribeQuizAt
 import { PLAN_EVENT, planApi, type PlanEventDetail } from "@/lib/chat/plan";
 import type { QuizAttemptResult } from "@/lib/chat/types";
 import { parsePartialWidgetJson, parseWidgetJson } from "@/lib/chat/widgetJson";
-import type { TranslatePhrase } from "@/lib/i18n";
 import { useI18n } from "@/components/LanguageProvider";
 import styles from "./LearningWidget.module.css";
 import { SpaceOutlineCard } from "./widgets/SpaceOutlineCard";
@@ -19,10 +18,11 @@ import { MathText } from "./math";
 import { CircuitNetlistWidget } from "./widgets/CircuitNetlistWidget";
 import { GapCard } from "./widgets/GapCard";
 import { ImageAnnotatorWidget } from "./widgets/ImageAnnotatorWidget";
-import { MEMORY_CHANGED_EVENT } from "./widgets/memoryContext";
+import { MEMORY_CHANGED_EVENT, useMemoriesById } from "./widgets/memoryContext";
 import { WIDGET_ASK_EVENT, askInComposer, sendNow, useWidgetScope } from "./widgets/widgetEvents";
 import { ProblemSourceBadge, type ProblemSource } from "./widgets/ProblemSourceBadge";
-import { WidgetSkeleton } from "./widgets/WidgetSkeleton";
+import { parseAnnotatorData, parseNetlistData } from "./widgets/visionData";
+import { WidgetStream } from "./widgets/WidgetStream";
 
 function CodeEditorLoading() {
   const { tx } = useI18n();
@@ -30,8 +30,12 @@ function CodeEditorLoading() {
 }
 
 const CodePlaygroundWidget = dynamic(
-  () => import("./widgets/CodePlaygroundWidget").then((m) => m.CodePlaygroundWidget),
-  { ssr: false, loading: () => <CodeEditorLoading /> },
+  () => import("./widgets/CodePlaygroundWidget").then(({ CodePlaygroundWidget }) =>
+    function LoadedEditor({ data, onReady }: { data: Record<string, unknown>; onReady: () => void }) {
+      useLayoutEffect(onReady, [onReady]);
+      return <CodePlaygroundWidget data={data} />;
+    }),
+  { ssr: false },
 );
 
 export { WIDGET_ASK_EVENT };
@@ -59,25 +63,35 @@ interface CompareRow {
   takeaway?: string;
 }
 
-/** Types that can be previewed while streaming, with the least data that makes the preview worth showing. */
-const PREVIEWABLE: Record<string, (data: Record<string, unknown>) => boolean> = {
-  step_simulator: (data) => Array.isArray(data.steps) && data.steps.length > 0,
-  comparison_matrix: (data) =>
-    Array.isArray(data.columns) && data.columns.length > 0 && Array.isArray(data.rows) && data.rows.length > 0,
-  micro_quiz: (data) => Boolean(data.question) && Array.isArray(data.options) && data.options.length > 0,
-  code_playground: (data) => typeof data.starter_code === "string" && data.starter_code.trim().length > 0,
-};
+function stepsOf(data: Record<string, unknown>, previewing: boolean): SimulatorStep[] {
+  const steps = Array.isArray(data.steps) ? data.steps as SimulatorStep[] : [];
+  return previewing ? steps.filter((step) => step && (step.label || step.detail)) : steps;
+}
 
-function renderWidget(type: string, data: Record<string, unknown>, previewing = false) {
+function compareRows(data: Record<string, unknown>): CompareRow[] {
+  return Array.isArray(data.rows) ? data.rows.filter((row): row is CompareRow =>
+    row !== null && typeof row === "object" && typeof row.dimension === "string" && row.dimension.trim().length > 0) : [];
+}
+
+function renderWidget(type: string, data: Record<string, unknown>, previewing: boolean, editor: {
+  ready: boolean;
+  streamed: boolean;
+  onReady: () => void;
+}) {
   if (type === "space_outline") return <SpaceOutlineCard key={String(data.subject_id)} data={data} />;
   if (type === "step_simulator") return <StepSimulatorWidget data={data} previewing={previewing} />;
   if (type === "comparison_matrix") return <ComparisonMatrixWidget data={data} />;
-  if (type === "micro_quiz") return <MicroQuizWidget data={data} />;
-  // 编辑器要等代码写完才挂载：生成中先把题目和代码按到达顺序显示出来
-  if (type === "code_playground" && previewing) return <CodePlaygroundPreview data={data} />;
-  if (type === "code_playground") return <CodePlaygroundWidget data={data} />;
-  if (type === "image_annotator") return <ImageAnnotatorWidget data={data} />;
-  if (type === "circuit_netlist") return <CircuitNetlistWidget data={data} />;
+  if (type === "micro_quiz") return <MicroQuizWidget data={data} previewing={previewing} />;
+  if (type === "code_playground") {
+    return (
+      <>
+        {(previewing || !editor.ready) && (editor.streamed ? <CodePlaygroundPreview data={data} /> : <CodeEditorLoading />)}
+        {!previewing && <CodePlaygroundWidget data={data} onReady={editor.onReady} />}
+      </>
+    );
+  }
+  if (type === "image_annotator") return <ImageAnnotatorWidget data={data} previewing={previewing} />;
+  if (type === "circuit_netlist") return <CircuitNetlistWidget data={data} previewing={previewing} />;
   if (type === "gap") return <GapCard data={data} />;
   return null;
 }
@@ -86,96 +100,72 @@ const KNOWN_TYPES = new Set([
   "step_simulator", "comparison_matrix", "micro_quiz", "code_playground", "image_annotator", "circuit_netlist", "gap", "space_outline",
 ]);
 
-/** 完成播报里的标题：优先用卡片自带的 title，再按类型回退到卡片名。 */
-function widgetTitle(type: string, data: Record<string, unknown>, tx: TranslatePhrase): string {
-  const title = typeof data.title === "string" ? data.title.trim() : "";
-  if (title) return title;
-  if (type === "step_simulator") return tx("过程步进推演");
-  if (type === "comparison_matrix") return tx("核心差异对比");
-  if (type === "micro_quiz") return tx("随堂即时自测");
-  if (type === "code_playground") return tx("编程代码实验台");
-  if (type === "image_annotator") return tx("图片批注");
-  if (type === "circuit_netlist") return tx("电路拓扑确认");
-  return tx("卡片");
-}
-
-/** 完成播报前确认卡片真的有内容可画：step/comparison 缺数据时会渲染成 null。 */
-function widgetHasContent(type: string, data: Record<string, unknown>): boolean {
-  if (type === "step_simulator") return Array.isArray(data.steps) && data.steps.length > 0;
+function widgetHasContent(type: string, data: Record<string, unknown>, partial: boolean, hasMemory: boolean): boolean {
+  if (type === "step_simulator") return stepsOf(data, partial).length > 0;
   if (type === "comparison_matrix") {
-    return Array.isArray(data.columns) && data.columns.length > 0
-      && Array.isArray(data.rows) && data.rows.length > 0;
+    return Array.isArray(data.columns) && data.columns.length > 0 && compareRows(data).length > 0;
   }
-  return true;
-}
-
-/** 只在卡片从生成中变为可用时播报一次；静态卡片挂载时不播报。 */
-function useCompletionAnnouncement(live: boolean, ready: boolean, title: string) {
-  const { tx } = useI18n();
-  const [message, setMessage] = useState("");
-  const wasGenerating = useRef(false);
-  const announced = useRef(false);
-
-  useEffect(() => {
-    if (live) {
-      wasGenerating.current = true;
-      return;
-    }
-    if (!ready || !wasGenerating.current || announced.current) return;
-    announced.current = true;
-    setMessage(tx("卡片已生成：{title}", { title }));
-  }, [live, ready, title, tx]);
-
-  return message;
+  if (type === "micro_quiz") {
+    return Boolean(data.question) && (partial || (Array.isArray(data.options) && data.options.length > 0));
+  }
+  if (type === "code_playground") {
+    return !partial || Boolean(textField(data.title) || textField(data.instructions) || textField(data.starter_code));
+  }
+  if (type === "gap") return hasMemory;
+  if (type === "image_annotator") {
+    const { annotations, imageId, imageSrc } = parseAnnotatorData(data);
+    return annotations.length > 0 || (!partial && Boolean(imageId || imageSrc));
+  }
+  if (type === "circuit_netlist") {
+    return parseNetlistData(data).branches.some((branch) => !partial || (branch.from && branch.to));
+  }
+  return false;
 }
 
 export function LearningWidget({ rawCode }: { rawCode: string }) {
   const { tx } = useI18n();
   const live = useContext(WidgetLiveContext);
+  const streamed = useRef(live);
+  const memories = useMemoriesById();
+  const [editorReady, setEditorReady] = useState(false);
+  const onEditorReady = useCallback(() => setEditorReady(true), []);
   const parsed = useMemo(() => parseWidgetJson(rawCode), [rawCode]);
   const partial = useMemo(() => (!parsed && live ? parsePartialWidgetJson(rawCode) : null), [parsed, live, rawCode]);
+  const lastPartial = useRef<{ rawCode: string; data: Record<string, unknown> } | null>(null);
+  useLayoutEffect(() => {
+    if (live) streamed.current = true;
+    if (partial) lastPartial.current = { rawCode, data: partial };
+    else if (!live || parsed) lastPartial.current = null;
+  }, [live, parsed, partial, rawCode]);
 
-  const previewType = String(partial?.type || "");
-  const previewing = Boolean(partial && PREVIEWABLE[previewType]?.(partial));
-  const data = parsed ?? (previewing ? partial : null);
+  // A chunk can end mid-escape. Keep blocks already shown until the prefix parses again.
+  const previous = lastPartial.current;
+  const data = parsed ?? partial ?? (live && previous && rawCode.startsWith(previous.rawCode) ? previous.data : null);
   const type = String(data?.type || "");
-  const renderable = Boolean(data) && KNOWN_TYPES.has(type);
-  // 已知类型也可能因为数据不足渲染成 null，这时不播报「已生成」
-  const announceable = data !== null && renderable && widgetHasContent(type, data);
-  const title = data && announceable ? widgetTitle(type, data, tx) : "";
-  const announcement = useCompletionAnnouncement(live, announceable, title);
+  const known = KNOWN_TYPES.has(type);
+  const hasMemory = typeof data?.memoryId === "string" && Object.hasOwn(memories, data.memoryId);
+  const hasContent = Boolean(data && known && widgetHasContent(type, data, !parsed, hasMemory));
+  const previewing = !parsed && hasContent;
+  const waitingForMemory = live && type === "gap" && !hasMemory;
+  const settled = (!live || Boolean(parsed) && type !== "micro_quiz" && !waitingForMemory)
+    && (type !== "code_playground" || !parsed || editorReady);
 
   let content: ReactNode;
-  if (data) {
-    content = renderable ? (
-      // 预览和完成后是同一棵树，卡片不会因为 JSON 收尾而重新挂载；
-      // inert 让半成品不能点，避免对着还没写完的选项作答。
-      <div
-        className={previewing ? styles.liveWrap : undefined}
-        aria-busy={live || undefined}
-        inert={previewing}
-      >
-        {renderWidget(type, data, previewing)}
-      </div>
-    ) : (
-      <WidgetFailure rawCode={rawCode} reason={tx("这种卡片已不再支持")} />
-    );
-  } else if (live) {
-    // 生成中且预览不可用时，用 partial 里已经解析出的 type 画出对应骨架
-    content = <WidgetSkeleton type={previewType} />;
-  } else {
+  if (data && known && (previewing || (parsed && !waitingForMemory))) {
+    content = renderWidget(type, data, previewing, { ready: editorReady, streamed: live || streamed.current, onReady: onEditorReady });
+  } else if (parsed && !known) {
+    content = <WidgetFailure rawCode={rawCode} reason={tx("这种卡片已不再支持")} />;
+  } else if (!live) {
     content = <WidgetFailure rawCode={rawCode} reason={tx("这张卡片没能生成")} />;
   }
 
   return (
-    <>
-      {/* 状态区域先挂载、等生成结束后再写入文本，读屏只会播报一次结果 */}
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
+    <WidgetStream type={type} live={live} ready={Boolean(content)} settled={settled} confirm={hasContent} inert={previewing}>
       <WidgetRenderBoundary rawCode={rawCode} resetKey={live ? "streaming" : rawCode}
         reason={tx("这张卡片暂时无法显示，已保留原文")}>
         {content}
       </WidgetRenderBoundary>
-    </>
+    </WidgetStream>
   );
 }
 
@@ -230,8 +220,8 @@ function CardHead({ icon: Icon, kind, title, subtitle, aside }: {
         <span className={styles.liveTag}><span className={styles.liveDot} aria-hidden />{tx("生成中")}</span>
         {aside && <span className={styles.cardAside}>{aside}</span>}
       </div>
-      {title && <strong className={styles.widgetTitle}><MathText text={title} /></strong>}
-      {subtitle && <p className={styles.cardSubtitle}><MathText text={subtitle} /></p>}
+      {title && <strong className={styles.widgetTitle} data-widget-block=""><MathText text={title} /></strong>}
+      {subtitle && <p className={styles.cardSubtitle} data-widget-block=""><MathText text={subtitle} /></p>}
     </header>
   );
 }
@@ -266,7 +256,7 @@ function StepSimulatorWidget({ data, previewing = false }: { data: Record<string
   const { tx } = useI18n();
   const scope = useWidgetScope();
   const title = String(data.title || tx("过程步进推演"));
-  const steps = Array.isArray(data.steps) ? (data.steps as SimulatorStep[]) : [];
+  const steps = stepsOf(data, previewing);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const motionAllowed = useMotionAllowed();
@@ -335,6 +325,7 @@ function StepSimulatorWidget({ data, previewing = false }: { data: Record<string
         {steps.map((s, idx) => (
           <button
             key={idx}
+            data-widget-block=""
             type="button"
             role="tab"
             aria-selected={idx === safeIdx}
@@ -350,7 +341,7 @@ function StepSimulatorWidget({ data, previewing = false }: { data: Record<string
 
       {/* key 随步骤变：切步时这一块重新入场，读的人能看出内容换了 */}
       <div key={safeIdx} className={styles.stepStage}>
-        <div className={styles.stepLine}>
+        <div className={styles.stepLine} data-widget-block="">
           <span className={styles.stepNum} aria-hidden>{safeIdx + 1}</span>
           <div className={styles.stepText}>
             <p className={styles.stepLabel}><MathText text={String(current?.label ?? "")} /></p>
@@ -364,7 +355,7 @@ function StepSimulatorWidget({ data, previewing = false }: { data: Record<string
               const before = previous.get(String(item.key));
               const changed = before !== undefined && before !== String(item.value);
               return (
-                <div key={i} className={cx(styles.stateCell, (item.highlight || changed) && styles.stateCellActive)}>
+                <div key={i} className={cx(styles.stateCell, (item.highlight || changed) && styles.stateCellActive)} data-widget-block="">
                   <span className={styles.stateKey}>{item.key}</span>
                   <span className={styles.stateValRow}>
                     {changed && <s className={styles.statePrev}>{before}</s>}
@@ -450,9 +441,7 @@ function ComparisonMatrixWidget({ data }: { data: Record<string, unknown> }) {
   const scope = useWidgetScope();
   const title = String(data.title || tx("核心差异对比"));
   const columns = Array.isArray(data.columns) ? data.columns.map(String) : [];
-  // The streaming parser can expose a just-opened row as {}. Wait for its label.
-  const rows = Array.isArray(data.rows) ? data.rows.filter((row): row is CompareRow =>
-    row !== null && typeof row === "object" && typeof row.dimension === "string" && row.dimension.trim().length > 0) : [];
+  const rows = compareRows(data);
   const [activeDim, setActiveDim] = useState<string>("all");
   // 聚焦的列号：和维度胶囊是两个独立的筛选，一个管行、一个管列
   const [focusCol, setFocusCol] = useState<number | null>(null);
@@ -516,7 +505,7 @@ function ComparisonMatrixWidget({ data }: { data: Record<string, unknown> }) {
           </thead>
           <tbody role="rowgroup">
             {shownRows.map((row, rowIdx) => (
-              <tr key={rowIdx} role="row">
+              <tr key={rowIdx} role="row" data-widget-block="">
                 <td role="rowheader" className={styles.dimCell}><MathText text={row.dimension} /></td>
                 {columns.map((col, idx) => (
                   <td
@@ -539,7 +528,7 @@ function ComparisonMatrixWidget({ data }: { data: Record<string, unknown> }) {
           <Lightbulb size={14} className={styles.takeawayIcon} aria-hidden />
           <div className={styles.takeawayList}>
             {takeaways.map((row, idx) => (
-              <div key={idx}>
+              <div key={idx} data-widget-block="">
                 {shownRows.length > 1 && <strong><MathText text={row.dimension} />{lang === "en" ? ": " : "："}</strong>}
                 <MathText text={String(row.takeaway)} />
               </div>
@@ -549,7 +538,7 @@ function ComparisonMatrixWidget({ data }: { data: Record<string, unknown> }) {
       )}
 
       {summary && (
-        <p className={styles.matrixSummary}>
+        <p className={styles.matrixSummary} data-widget-block="">
           <span className={styles.summaryTag}>{tx("结论")}</span>
           <span><MathText text={summary} /></span>
         </p>
@@ -578,14 +567,14 @@ function ComparisonMatrixWidget({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-function MicroQuizWidget({ data }: { data: Record<string, unknown> }) {
+function MicroQuizWidget({ data, previewing }: { data: Record<string, unknown>; previewing: boolean }) {
   const { tx } = useI18n();
   const scope = useWidgetScope();
   const live = useContext(WidgetLiveContext);
   const question = String(data.question || "");
   const options = Array.isArray(data.options) ? data.options.map(String) : [];
   // 封存过的题带 quizId、不带答案，由服务端判分；没有 quizId 的旧消息仍按本地答案判
-  const quizId = typeof data.quizId === "string" ? data.quizId : null;
+  const quizId = !previewing && typeof data.quizId === "string" ? data.quizId : null;
   // problem_drill 出的题带服务端核对过的 meta.source；其他技能的普通微测没有 meta，不显示标签
   const meta = data.meta && typeof data.meta === "object" ? (data.meta as Record<string, unknown>) : null;
   const source = meta?.source && typeof meta.source === "object" ? (meta.source as ProblemSource) : null;
@@ -619,7 +608,7 @@ function MicroQuizWidget({ data }: { data: Record<string, unknown> }) {
     }
   }, [freshResult, scope]);
 
-  if (!question || options.length === 0) return null;
+  if (!question || (!previewing && options.length === 0)) return null;
   // 回复还在生成、题目还没封存：服务端核验前不能作答
   const validating = !quizId && live;
   const attempt = quizId ? restored ?? ownResult : null;
@@ -670,7 +659,7 @@ function MicroQuizWidget({ data }: { data: Record<string, unknown> }) {
         ) : undefined}
       />
       <header className={styles.quizHead}>
-        <div className={styles.quizQuestion}>
+        <div className={styles.quizQuestion} data-widget-block="">
           <MathText text={question} />
         </div>
         <div className={styles.quizHintRow}>
@@ -694,6 +683,7 @@ function MicroQuizWidget({ data }: { data: Record<string, unknown> }) {
           return (
             <button
               key={idx}
+              data-widget-block=""
               type="button"
               role="radio"
               aria-checked={picked}
@@ -803,8 +793,10 @@ function CodePlaygroundPreview({ data }: { data: Record<string, unknown> }) {
         title={textField(data.title)}
         aside={language ? <span className={styles.metaChip}>{language}</span> : undefined}
       />
-      {instructions && <p className={styles.cardSubtitle}><MathText text={instructions} /></p>}
-      <pre className={styles.codePreview}><code>{String(data.starter_code ?? "")}</code><span className={styles.codeCaret} aria-hidden /></pre>
+      {instructions && <p className={styles.cardSubtitle} data-widget-block=""><MathText text={instructions} /></p>}
+      {typeof data.starter_code === "string" && (
+        <pre className={styles.codePreview} data-widget-block=""><code>{data.starter_code}</code></pre>
+      )}
     </section>
   );
 }

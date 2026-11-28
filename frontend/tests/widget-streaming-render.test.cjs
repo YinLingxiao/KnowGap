@@ -35,10 +35,11 @@ function loadWidgets(extra = {}) {
     './math': math,
     './widgets/CircuitNetlistWidget': {}, './widgets/GapCard': {}, './widgets/ImageAnnotatorWidget': {},
     './widgets/SpaceOutlineCard': {},
-    './widgets/memoryContext': {},
+    './widgets/memoryContext': { useMemoriesById: () => ({}) },
     './widgets/widgetEvents': { useWidgetScope: () => ({}) },
     './widgets/ProblemSourceBadge': {},
-    './widgets/WidgetSkeleton': { WidgetSkeleton: () => React.createElement('div', null, '生成中') },
+    './widgets/visionData': {},
+    './widgets/WidgetStream': { WidgetStream: ({ ready, inert, children }) => React.createElement('div', { inert }, ready ? children : '生成中') },
     ...extra,
   });
 }
