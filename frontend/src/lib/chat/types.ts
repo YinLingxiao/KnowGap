@@ -46,6 +46,11 @@ export interface MemoryEvidence {
   source: "message_quote" | "quiz_attempt" | "inferred";
 }
 
+export interface LearningActivity {
+  days: Array<{ date: string; count: number }>;
+  total: number;
+}
+
 export interface SpaceProgress {
   toReview: number;
   improving: number;

@@ -13,7 +13,7 @@ import type {
   CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
   CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
   SpaceOutline, OutlineEdit, RouteDecision, RouteDraft, RouteItem,
-  DailyTaskPlan,
+  DailyTaskPlan, LearningActivity,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -793,6 +793,11 @@ export const chatApi = {
       total: mapUsage(data.total),
       spaces: (data.spaces ?? []).map((item: Wire) => ({ id: item.id, name: item.name, ...mapUsage(item) })),
     };
+  },
+  learningActivity(days: number, tzOffsetMinutes: number, signal?: AbortSignal): Promise<LearningActivity> {
+    return request(root, `/api/learning/activity?days=${days}&tz_offset=${tzOffsetMinutes}`, {
+      cache: "no-store", signal,
+    });
   },
   async listCustomSkills(): Promise<CustomSkill[]> {
     const data = await request<Wire>(root, "/api/skills", { cache: "no-store" });
