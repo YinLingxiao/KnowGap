@@ -2,9 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ArrowUp, CornerDownRight, X } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
-import { toApiError } from "@/lib/api/errors";
+import type { Language } from "@/lib/i18n";
+import { toApiError, type ApiError } from "@/lib/api/errors";
 import { chatApi, type AsideHistoryItem } from "@/lib/chat/api";
 import { Markdown } from "./Markdown";
 import styles from "./AsidePopover.module.css";
@@ -37,8 +38,8 @@ const MIN_HEIGHT = 120;
 /** 展开起点和收起终点的「点」的直径 */
 const DOT = 10;
 const EXIT_MS = 300;
-/** 对话区上下留白与顶部分隔线，计入内容的自然高度 */
-const TRANSCRIPT_PAD = 17;
+/** 对话区上下留白，计入内容的自然高度 */
+const TRANSCRIPT_PAD = 12;
 /** 面板上下边框，无论有没有问答都计入高度 */
 const PANEL_BORDER = 2;
 
@@ -88,6 +89,24 @@ export function placeAside(bounds: AsideBounds, width: number, natural: number, 
   };
 }
 
+type Translate = (key: "aside.error.network" | "aside.error.notFound" | "aside.error.generic") => string;
+
+/** 前端自己拼的通用兜底（如「请求失败（HTTP 500）」），不是后端给的说明 */
+const CLIENT_FALLBACK = /^(请求失败（HTTP|后端返回了无法读取的数据)/;
+
+/**
+ * 小窗里的报错要让人看得懂，并跟随界面语言：
+ * 连不上、找不到对话按类型给固定提示；中文界面下，后端给的中文说明原样显示；
+ * 其余（英文状态如 "Not Found"、前端的通用兜底、英文界面下的中文说明）都换成简短的通用提示。
+ */
+export function asideErrorText(error: ApiError, t: Translate, lang: Language = "zh"): string {
+  if (error.kind === "network" || error.kind === "timeout") return t("aside.error.network");
+  if (error.kind === "not_found") return t("aside.error.notFound");
+  const message = error.message.trim();
+  const readable = lang === "zh" && /[\u4e00-\u9fff]/.test(message) && !CLIENT_FALLBACK.test(message);
+  return readable ? message : t("aside.error.generic");
+}
+
 function motionReduced() {
   return document.documentElement.getAttribute("data-motion") === "reduced"
     || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -107,7 +126,7 @@ interface Turn {
 }
 
 export function AsidePopover({ conversationId, selection, anchor, onClose }: AsidePopoverProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState(false);
@@ -256,7 +275,7 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
         if (!controller.signal.aborted) updateAnswer((turn) => ({ ...turn, answer: turn.answer + chunk }));
       }, controller.signal);
     } catch (error) {
-      if (!controller.signal.aborted) updateAnswer((turn) => ({ ...turn, error: toApiError(error).message }));
+      if (!controller.signal.aborted) updateAnswer((turn) => ({ ...turn, error: asideErrorText(toApiError(error), t, lang) }));
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
@@ -264,6 +283,8 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
       }
     }
   }
+
+  const canSend = Boolean(question.trim()) && !pending && !closing;
 
   return createPortal(
     <div
@@ -279,9 +300,12 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
     >
       <div ref={frame} className={styles.frame}>
         <header ref={header} className={styles.header}>
-          <blockquote title={selection}>{selection}</blockquote>
-          <button type="button" aria-label={t("common.close")} onClick={close} disabled={closing}>
-            <X size={16} aria-hidden />
+          <p className={styles.quote} title={selection}>
+            <CornerDownRight size={13} aria-hidden />
+            <span>{selection}</span>
+          </p>
+          <button type="button" className={styles.close} aria-label={t("common.close")} onClick={close} disabled={closing}>
+            <X size={15} aria-hidden />
           </button>
         </header>
         {turns.length > 0 && (
@@ -298,18 +322,20 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
                 const live = pending && index === turns.length - 1;
                 return (
                   <div className={styles.turn} key={index}>
-                    <p className={styles.question}>{turn.question}</p>
+                    <p className={styles.ask}>{turn.question}</p>
                     {turn.answer && (
-                      <div className={live ? styles.streaming : undefined}>
-                        <Markdown text={turn.answer} live={live} renderWidgets={false} />
+                      <div className={styles.reply}>
+                        <div className={live ? styles.streaming : undefined}>
+                          <Markdown text={turn.answer} live={live} renderWidgets={false} />
+                        </div>
                       </div>
                     )}
                     {live && !turn.answer && (
-                      <div className={styles.waiting} role="status" aria-label={t("aside.waiting")}>
+                      <div className={`${styles.reply} ${styles.waiting}`} role="status" aria-label={t("aside.waiting")}>
                         <i /><i /><i />
                       </div>
                     )}
-                    {turn.error && <p className={styles.error} role="alert">{turn.error}</p>}
+                    {turn.error && <p className={styles.replyError} role="alert">{turn.error}</p>}
                   </div>
                 );
               })}
@@ -317,22 +343,34 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
           </div>
         )}
         <div ref={footer} className={styles.footer}>
-          <textarea
-            ref={input}
-            className={styles.input}
-            rows={1}
-            maxLength={2000}
-            aria-label={t("aside.question")}
-            placeholder={t("aside.question")}
-            value={question}
-            disabled={pending || closing}
-            onChange={(event) => setQuestion(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void ask();
-            }}
-          />
+          <div className={styles.composer}>
+            <textarea
+              ref={input}
+              className={styles.input}
+              rows={1}
+              maxLength={2000}
+              aria-label={t("aside.question")}
+              placeholder={t("aside.question")}
+              value={question}
+              disabled={pending || closing}
+              onChange={(event) => setQuestion(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void ask();
+              }}
+            />
+            <button
+              type="button"
+              className={styles.send}
+              aria-label={t("aside.send")}
+              data-ready={canSend ? "" : undefined}
+              aria-disabled={!canSend}
+              onClick={() => void ask()}
+            >
+              <ArrowUp size={14} aria-hidden />
+            </button>
+          </div>
         </div>
       </div>
     </div>,

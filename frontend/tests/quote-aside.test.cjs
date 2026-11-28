@@ -98,7 +98,7 @@ async function mountChat(t) {
     enqueue: async (id, content) => { queued.push({ id, content }); },
     stop: async (id) => { stopped.push(id); },
     askAside: (id, body, onChunk, signal) => new Promise((resolve, reject) => {
-      aside.push({ id, body, onChunk, signal, resolve });
+      aside.push({ id, body, onChunk, signal, resolve, reject });
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     }),
   };
@@ -467,4 +467,49 @@ test("aside blooms from a dot into a box and shrinks back into a dot", () => {
   assert.match(css, /\.closing \{[\s\S]*?animation: aside-shrink/);
   const source = fs.readFileSync(path.join(src, "components/chat/AsidePopover.tsx"), "utf8");
   assert.match(source, /--dot-sx", String\(DOT \/ Math\.max\(w, DOT\)\)/);
+});
+
+test("aside shows both sides as bubbles, sends with the button and explains errors in Chinese", async (t) => {
+  const h = await mountChat(t);
+  await h.select();
+  await h.click(button(document.body, "小窗提问"));
+  const quotePill = find(dialog(), (node) => node.getAttribute("class") === "quote");
+  assert.equal(quotePill.getAttribute("title"), quote);
+  const send = byLabel(dialog(), "发送");
+  assert.equal(send.getAttribute("data-ready"), null);
+  assert.equal(send.getAttribute("aria-disabled"), "true");
+  await h.click(send);
+  assert.equal(h.aside.length, 0);
+  await act(() => input(byLabel(dialog(), "问问这句…"), "什么意思？"));
+  assert.equal(byLabel(dialog(), "发送").getAttribute("data-ready"), "");
+  assert.equal(byLabel(dialog(), "发送").getAttribute("aria-disabled"), "false");
+  await h.click(byLabel(dialog(), "发送"));
+  assert.equal(h.aside.length, 1);
+  assert.equal(find(dialog(), (node) => node.getAttribute("class") === "ask").textContent, "什么意思？");
+  assert.match(byLabel(dialog(), "正在回答").getAttribute("class"), /reply/);
+  await act(() => h.aside[0].onChunk("压到栈顶。"));
+  assert.match(find(dialog(), (node) => node.getAttribute("class") === "reply").textContent, /压到栈顶/);
+  await act(() => { h.aside[0].resolve(); });
+
+  await act(() => input(byLabel(dialog(), "问问这句…"), "再说说"));
+  await h.key(byLabel(dialog(), "问问这句…"), "Enter");
+  await act(async () => { h.aside[1].reject(new h.ApiError("not_found", "Not Found", 404)); await tick(); });
+  const alert = find(dialog(), (node) => node.getAttribute("role") === "alert");
+  assert.equal(alert.getAttribute("class"), "replyError");
+  assert.equal(alert.textContent, "找不到这段对话了，关掉小窗重新选一次试试。");
+});
+
+test("aside error text keeps readable backend messages and replaces bare English statuses", () => {
+  const { asideErrorText } = loader()("components/chat/AsidePopover");
+  const { ApiError } = loader()("lib/api/errors");
+  const t = (key) => key;
+  assert.equal(asideErrorText(new ApiError("network", "Failed to fetch"), t), "aside.error.network");
+  assert.equal(asideErrorText(new ApiError("timeout", "timeout"), t), "aside.error.network");
+  assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t), "aside.error.notFound");
+  assert.equal(asideErrorText(new ApiError("server", "Internal Server Error", 500), t), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t), "没有可用的模型，请在设置里添加。");
+  // 前端自己拼的通用兜底和英文界面下的中文说明，都换成通用提示
+  assert.equal(asideErrorText(new ApiError("server", "请求失败（HTTP 500）", 500), t), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t, "en"), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t, "en"), "aside.error.notFound");
 });
