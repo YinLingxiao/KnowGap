@@ -1,13 +1,13 @@
 "use client";
 
 import {
-  useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { BrandMark, BrandWordmark } from "@/components/Brand";
 import { createPortal } from "react-dom";
 import {
-  ArrowUpDown, BookOpen, Brain, CalendarCheck, Check, ChevronUp, CircleHelp, FolderKanban, LayoutGrid,
+  ArrowUpDown, BookOpen, Brain, CalendarCheck, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, FolderKanban, LayoutGrid,
   MessageCircle, MoreHorizontal, PanelLeftClose, PenLine, Pencil, Plus, Search, Settings, Trash2, User, X,
 } from "lucide-react";
 import type { ApiError } from "@/lib/api/errors";
@@ -48,6 +48,7 @@ interface SidebarProps {
   onNewChat: () => void;
   onOpen: (id: string) => void;
   onOpenSubject: (id: string) => void;
+  onOpenThread: (subjectId: string, threadId: string) => void;
   onOpenSpaces: () => void;
   onCreateSpace: () => void;
   spacesActive: boolean;
@@ -343,23 +344,31 @@ function ConversationItem({
   );
 }
 
-function SpaceListItem({ subject, active, attention, relativeTime, onOpen }: {
+function SpaceListItem({ subject, active, attention, relativeTime, expanded, threads, onToggle, onOpen, onOpenThread }: {
   subject: Subject;
   active: boolean;
   attention: boolean;
   relativeTime: string;
+  expanded: boolean;
+  threads: readonly ConversationSummary[];
+  onToggle: () => void;
   onOpen: () => void;
+  onOpenThread: (id: string) => void;
 }) {
   const { t } = useI18n();
+  const entriesId = useId();
+  const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
     <li className={cx(styles.spaceRow, active && styles.spaceRowActive)}>
       <button
         type="button"
         className={styles.spaceButton}
-        onClick={onOpen}
-        aria-current={active ? "page" : undefined}
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={expanded ? entriesId : undefined}
         title={subject.name}
       >
+        <Chevron className={styles.spaceChevron} size={12} aria-hidden />
         <span className={styles.spaceIcon} style={{ color: subject.color }} aria-hidden>
           <SpaceIcon name={subject.icon} size={14} />
         </span>
@@ -369,6 +378,22 @@ function SpaceListItem({ subject, active, attention, relativeTime, onOpen }: {
           {relativeTime && <span className={styles.relativeTime}>{relativeTime}</span>}
         </span>
       </button>
+      {expanded && (
+        <ul id={entriesId} className={cx(styles.list, styles.spaceEntries)}>
+          <li>
+            <button type="button" className={styles.navRow} onClick={onOpen} aria-current={active ? "page" : undefined}>
+              <span>{t("sidebar.openSpaceMain")}</span>
+            </button>
+          </li>
+          {threads.map((thread) => (
+            <li key={thread.id}>
+              <button type="button" className={styles.navRow} onClick={() => onOpenThread(thread.id)} title={thread.title}>
+                <span>{t("sidebar.threadEntry", { title: thread.title })}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -709,6 +734,7 @@ export function ConversationSidebar(props: SidebarProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState<SortField>("updated");
   const [now, setNow] = useState(() => new Date());
+  const [expandedSpaceIds, setExpandedSpaceIds] = useState(() => new Set<string>());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const keyword = query.trim().toLowerCase();
@@ -746,17 +772,31 @@ export function ConversationSidebar(props: SidebarProps) {
       .map((key) => ({ key, items: buckets.get(key) ?? [] }));
   }, [chatItems, now, sort]);
 
-  const attentionSpaces = useMemo(() => {
-    const ids = new Set<string>();
+  const { threadsBySpace, attentionSpaces } = useMemo(() => {
+    const threadsBySpace = new Map<string, ConversationSummary[]>();
+    const attentionSpaces = new Set<string>();
     for (const conversation of conversations) {
-      if ((conversation.kind ?? "chat") !== "thread" || !conversation.subjectId) continue;
+      const { subjectId } = conversation;
+      if (conversation.kind !== "thread" || !subjectId) continue;
+      const threads = threadsBySpace.get(subjectId);
+      if (threads) threads.push(conversation);
+      else threadsBySpace.set(subjectId, [conversation]);
       if (conversation.threadStatus === "resolved") continue;
       if (conversation.executionStatus === "waiting" || conversation.executionStatus === "failed") {
-        ids.add(conversation.subjectId);
+        attentionSpaces.add(subjectId);
       }
     }
-    return ids;
+    return { threadsBySpace, attentionSpaces };
   }, [conversations]);
+
+  function toggleSpace(id: string) {
+    setExpandedSpaceIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const learnSpaces = useMemo(
     () => subjects
@@ -790,6 +830,55 @@ export function ConversationSidebar(props: SidebarProps) {
 
       <div className={styles.topArea}>
         <ModeSwitch mode={mode} onModeChange={props.onModeChange} />
+        <div className={styles.utilityRow}>
+          <button
+            type="button"
+            className={styles.iconButton}
+            onClick={props.onOpenAgenda}
+            aria-current={props.agendaActive ? "page" : undefined}
+            aria-label={t("sidebar.agenda")}
+            title={t("sidebar.agenda")}
+          >
+            <CalendarCheck size={15} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className={styles.iconButton}
+            onClick={props.onOpenMaterials}
+            aria-current={props.materialsActive ? "page" : undefined}
+            aria-label={t("sidebar.workspaceMaterials")}
+            title={t("sidebar.workspaceMaterials")}
+          >
+            <FolderKanban size={15} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className={styles.iconButton}
+            onClick={props.onOpenMemory}
+            aria-label={t("sidebar.workspaceMemories")}
+            title={t("sidebar.workspaceMemories")}
+          >
+            <Brain size={15} aria-hidden />
+          </button>
+          <button
+            type="button"
+            ref={searchTriggerRef}
+            className={styles.iconButton}
+            onClick={() => {
+              if (searchActive) {
+                setQuery("");
+                setSearchOpen(false);
+              } else {
+                setSearchOpen(true);
+              }
+            }}
+            aria-label={t("sidebar.search")}
+            aria-expanded={searchActive}
+            title={t("sidebar.search")}
+          >
+            <Search size={15} aria-hidden />
+          </button>
+        </div>
         {mode === "learn" && (
           <div className={styles.learningShortcuts}>
 
@@ -804,33 +893,6 @@ export function ConversationSidebar(props: SidebarProps) {
             </button>
           </div>
         )}
-        <section className={styles.workspace} aria-label={t("sidebar.workspace")}>
-          <h2 className={styles.sectionTitle}>{t("sidebar.workspace")}</h2>
-          <div className={styles.workspaceList}>
-            <button
-              type="button"
-              className={cx(styles.navRow, props.agendaActive && styles.navRowActive)}
-              onClick={props.onOpenAgenda}
-              aria-current={props.agendaActive ? "page" : undefined}
-            >
-              <CalendarCheck size={15} aria-hidden />
-              <span>{t("sidebar.agenda")}</span>
-            </button>
-            <button
-              type="button"
-              className={cx(styles.navRow, props.materialsActive && styles.navRowActive)}
-              onClick={props.onOpenMaterials}
-              aria-current={props.materialsActive ? "page" : undefined}
-            >
-              <FolderKanban size={15} aria-hidden />
-              <span>{t("sidebar.workspaceMaterials")}</span>
-            </button>
-            <button type="button" className={styles.navRow} onClick={props.onOpenMemory}>
-              <Brain size={15} aria-hidden />
-              <span>{t("sidebar.workspaceMemories")}</span>
-            </button>
-          </div>
-        </section>
       </div>
 
       <div className={styles.scroll}>
@@ -842,24 +904,6 @@ export function ConversationSidebar(props: SidebarProps) {
             </h2>
             <div className={styles.listTools}>
               <SortMenu sort={sort} onSelect={setSort} />
-              <button
-                type="button"
-                ref={searchTriggerRef}
-                className={cx(styles.listTool, searchActive && styles.listToolActive)}
-                onClick={() => {
-                  if (searchActive) {
-                    setQuery("");
-                    setSearchOpen(false);
-                  } else {
-                    setSearchOpen(true);
-                  }
-                }}
-                aria-label={t("sidebar.search")}
-                aria-expanded={searchActive}
-                title={t("sidebar.search")}
-              >
-                <Search size={13} aria-hidden />
-              </button>
             </div>
           </div>
           {searchActive && (
@@ -926,7 +970,11 @@ export function ConversationSidebar(props: SidebarProps) {
                     active={props.activeSubjectId === subject.id}
                     attention={attentionSpaces.has(subject.id)}
                     relativeTime={formatRelativeTime(spaceSortTime(subject, sort), now, t)}
+                    expanded={expandedSpaceIds.has(subject.id)}
+                    threads={threadsBySpace.get(subject.id) ?? []}
+                    onToggle={() => toggleSpace(subject.id)}
                     onOpen={() => props.onOpenSubject(subject.id)}
+                    onOpenThread={(id) => props.onOpenThread(subject.id, id)}
                   />
                 ))}
               </ul>

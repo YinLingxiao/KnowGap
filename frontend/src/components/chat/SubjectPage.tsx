@@ -84,17 +84,27 @@ async function syncPriorSkills(skills: string[]) {
 /** 在空间页里打开一条支线（threadId 为 null 时回到支线列表、看主线）。 */
 export const SPACE_OPEN_EVENT = "knowgap:space-open";
 export interface SpaceOpenDetail { subjectId: string; threadId: string | null }
+let pendingSpacePanel: SpaceOpenDetail | null = null;
 
 /** 进入空间页时要打开的面板：先记下来，空间页挂载时会恢复；已经在空间页时由事件直接切换。 */
 export function rememberSpacePanel(subjectId: string, threadId: string | null): void {
+  const detail = { subjectId, threadId };
+  pendingSpacePanel = null;
   try {
     localStorage.setItem(`knowgap.space.panel.v1:${API_BASE_URL}:${subjectId}`,
       JSON.stringify(threadId ? { mode: "thread", id: threadId } : { mode: "list" }));
-  } catch { /* 存储不可用时只打开空间 */ }
-  window.dispatchEvent(new CustomEvent<SpaceOpenDetail>(SPACE_OPEN_EVENT, { detail: { subjectId, threadId } }));
+  } catch {
+    pendingSpacePanel = detail;
+  }
+  window.dispatchEvent(new CustomEvent<SpaceOpenDetail>(SPACE_OPEN_EVENT, { detail }));
 }
 
 function readPanel(subjectId: string): Panel {
+  if (pendingSpacePanel?.subjectId === subjectId) {
+    const { threadId } = pendingSpacePanel;
+    pendingSpacePanel = null;
+    return threadId ? { mode: "thread", id: threadId } : { mode: "list" };
+  }
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(`knowgap.space.panel.v1:${API_BASE_URL}:${subjectId}`) ?? "null");
     if (!parsed || typeof parsed !== "object" || !("mode" in parsed)) return { mode: "list" };
@@ -182,7 +192,10 @@ export function SubjectPage({
     return () => window.removeEventListener(GUIDES_RESET_EVENT, sync);
   }, [subject.id, userId]);
 
+  const restoredSubjectId = useRef<string | null>(null);
   useEffect(() => {
+    if (restoredSubjectId.current === subject.id) return;
+    restoredSubjectId.current = subject.id;
     const saved = readPanel(subject.id);
     setPanel(saved);
     setOverlay(saved.mode !== "list");
@@ -366,6 +379,7 @@ export function SubjectPage({
     const onOpen = (event: Event) => {
       const detail = (event as CustomEvent<SpaceOpenDetail>).detail;
       if (!detail || detail.subjectId !== subject.id) return;
+      if (pendingSpacePanel === detail) pendingSpacePanel = null;
       if (detail.threadId) openThreadRef.current(detail.threadId);
       else setPanel({ mode: "list" });
     };
