@@ -64,7 +64,8 @@ def test_startup_migrates_legacy_profile_once_and_keeps_pending_and_undo(tmp_pat
             (DEMO_STUDENT, "memory", "[Experience] 资料放本地", stamp),
             ("other-student", "user", "甲" * LIMITS["user"] + SEP + "年级：大二", stamp),
         ])
-        db.executemany("INSERT INTO memory_write_log VALUES (?, ?, ?, ?, ?, ?, ?)", [
+        db.executemany("INSERT INTO memory_write_log "
+                       "(id,student_id,layer,content,conversation_id,message_id,created_at) VALUES (?,?,?,?,?,?,?)", [
             ("note-legacy-user", DEMO_STUDENT, "user", legacy[1], None, None, stamp),
             ("note-legacy-memory", DEMO_STUDENT, "memory", "[Experience] 资料放本地", None, None, stamp),
         ])

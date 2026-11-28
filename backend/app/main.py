@@ -117,7 +117,7 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
     from app.chat.playgrounds import playground_router; app.include_router(playground_router(chat_store))
     app.include_router(agenda_router(chat_store, chat))
     app.include_router(subject_router(chat_store, chat_service, library=library))
-    app.include_router(profile_router(profile_store, chat_store))
+    app.include_router(profile_router(profile_store, chat_store, chat_service.write_curated))
     app.include_router(sandbox_router(allowed_origins=settings.cors_origins))
     app.include_router(vision_router(vision_store, service_models, cors_origins=settings.cors_origins))
     app.include_router(demo_router(chat_store))

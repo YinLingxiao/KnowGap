@@ -46,7 +46,8 @@ def test_initialize_is_idempotent_and_preserves_existing_notes(tmp_path):
     assert store.agent_notes(STUDENT) == before
     with store.connection() as db:
         columns = [row[1] for row in db.execute("PRAGMA table_info(memory_write_log)").fetchall()]
-    assert columns == ["id", "student_id", "layer", "content", "conversation_id", "message_id", "created_at"]
+        assert columns == ["id", "student_id", "layer", "content", "conversation_id", "message_id", "created_at",
+                           "compact_version_id"]
     assert len(write_logs(store)) == 1
 
 
@@ -226,7 +227,7 @@ def test_profile_record_queues_memory_write_for_direct_user_notes(tmp_path):
         {"layer": "Context", "content": "下周三考数据结构"},
         {"layer": "Preference", "content": "先举例再讲定义"},
     ]
-    service._record_profile(STUDENT, ops, "msg-profile", generation=generation)
+    asyncio.run(service._record_profile(STUDENT, ops, "msg-profile", generation=generation))
     asyncio.run(service.close())
 
     writes = [json.loads(data) for kind, data in journal.events if kind == "memory_write"]

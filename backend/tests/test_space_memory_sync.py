@@ -4,8 +4,10 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as Memory
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.chat.subjects import subject_router
 from app.main import create_app
 from app.memory import curated, space_sync
 from tests.test_acceptance_support import isolated_settings
@@ -59,6 +61,25 @@ def test_space_without_learning_evidence_writes_nothing_and_does_not_start_the_c
         result = client.post(f"/api/subjects/{ds['id']}/memory-sync").json()
         assert result["status"] == "unchanged" and result["synced_at"] is None
         assert space_entries(client, "操作系统") == []
+
+
+def test_manual_sync_router_without_service_writes_summary(tmp_path):
+    model = FakeChat(analyses=[
+        observation("misconception", "栈的出入顺序", "认为栈是先进先出", "栈就是先进先出", tags=["栈"]),
+    ])
+    app = create_app(isolated_settings(tmp_path), chat_model=model)
+    with TestClient(app) as client:
+        ds = new_subject(client, "数据结构")
+        send(client, new_chat(client, ds["id"]), "栈就是先进先出", "req-sync-no-service")
+        standalone = FastAPI()
+        standalone.include_router(subject_router(app.state.chat_service.store, library=app.state.materials))
+        with TestClient(standalone) as standalone_client:
+            response = standalone_client.post(f"/api/subjects/{ds['id']}/memory-sync")
+            assert response.status_code == 200
+            assert response.json()["status"] in {"synced", "unchanged"}
+            assert standalone_client.post("/api/subjects/missing/memory-sync").status_code == 404
+        [entry] = space_entries(client, "数据结构")
+        assert "待巩固：栈的出入顺序" in entry
 
 
 def test_deleting_a_space_removes_its_summary_but_keeps_other_notes(tmp_path):

@@ -6,6 +6,7 @@ so deleting an imported item does not resurrect it on the next start.
 """
 
 import json
+from hmac import compare_digest
 import logging
 import re
 import sqlite3
@@ -23,8 +24,9 @@ from app.memory.curated import LIMITS, MemoryWriteItem, apply as apply_note, bum
 from app.memory.curated import ensure as ensure_notes
 from app.memory.curated import (
     ensure_fts, migrate_profile_categories, read_all, read_updated_at, revoke_applied_note,
-    search as search_notes, snapshot_text, split_entries, write as write_note,
+    search as search_notes, snapshot_text, split_entries, store_content, write as write_note,
 )
+from app.memory import history as memory_history, markdown_io
 from app.memory import space_notes, space_sync
 from app.memory.store import Store, ensure_column, new_id, now
 from app.chat import history as conversation_history
@@ -1773,7 +1775,41 @@ class ChatStore:
 
     def save_agent_note(self, student_id: str, target: str, content: str) -> dict:
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             write_note(db, student_id, target, content, now())
+            return self._notes_view(read_all(db, student_id), read_updated_at(db, student_id))
+
+    def preview_agent_memory_import(self, student_id: str, files: dict[str, str]) -> dict:
+        with self.connection() as db:
+            preview, _ = markdown_io.preview(student_id, read_all(db, student_id), files)
+            return preview
+
+    def import_agent_memory(self, student_id: str, files: dict[str, str], token: str) -> dict:
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            preview, updates = markdown_io.preview(student_id, read_all(db, student_id), files)
+            if not compare_digest(token, preview["token"]):
+                raise markdown_io.StalePreview("记忆或导入文件已变化，请重新预览后确认。")
+            timestamp = now()
+            for target, content in updates.items():
+                store_content(db, student_id, target, content, timestamp, "import")
+            return self._notes_view(read_all(db, student_id), read_updated_at(db, student_id))
+
+    def agent_memory_versions(self, student_id: str, target: str) -> list[dict]:
+        with self.connection() as db:
+            return memory_history.list_versions(db, student_id, target)
+
+    def agent_memory_version(self, student_id: str, target: str, version_id: int) -> dict | None:
+        with self.connection() as db:
+            return memory_history.get(db, student_id, target, version_id)
+
+    def restore_agent_memory(self, student_id: str, target: str, version_id: int) -> dict | None:
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            version = memory_history.get(db, student_id, target, version_id)
+            if version is None:
+                return None
+            store_content(db, student_id, target, version["content"], now(), "restore")
             return self._notes_view(read_all(db, student_id), read_updated_at(db, student_id))
 
     def apply_agent_memory(
@@ -1820,6 +1856,7 @@ class ChatStore:
 
     def decide_pending(self, student_id: str, pending_id: str, allow: bool) -> str | None:
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             return decide(db, student_id, pending_id, allow, now())
 
     def bump_note_turns(self, student_id: str, reset: bool, conversation_id: str) -> int:

@@ -5,6 +5,9 @@ import sqlite3
 from typing import Literal, TypedDict
 from uuid import uuid4
 
+from app.memory import history
+from app.memory.store import ensure_column
+
 SEP = "\n§\n"
 LIMITS = {"user": 1375, "memory": 2200}
 INJECTION = re.compile(r"忽略以上|ignore previous|ignore all|system prompt|你现在是|<\s*/?\s*system", re.I)
@@ -28,13 +31,13 @@ PROFILE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _PROFILE_FIELDS = (
-    (ABOUT_ME, re.compile(r"^(?:称呼|姓名|身份|专业|学历|年级|先验技能|背景技能|技能栈|常学领域|学习背景)[：:]")),
+    (ABOUT_ME, re.compile(r"^(?P<field>称呼|姓名|身份|专业|学历|年级|先验技能|背景技能|技能栈|常学领域|学习背景)[：:]")),
     (LEARNING_PREFERENCES, re.compile(
-        r"^(?:讲解偏好|互动偏好|学习偏好|学习特点|学习方法|有效(?:的)?学习方法|经验法则)[：:]"
+        r"^(?P<field>讲解偏好|互动偏好|学习偏好|学习特点|学习方法|有效(?:的)?学习方法|经验法则)[：:]"
         r"|^(?:我\s*)?(?:更?喜欢|更?偏好|习惯于先看|prefer\b|I prefer\b)", re.IGNORECASE,
     )),
     (GOALS_AND_HABITS, re.compile(
-        r"^(?:背景与目标|阶段目标|长期目标|学习目标|目标|背景约束|约束|可用时间|学习时间|学习习惯|"
+        r"^(?P<field>背景与目标|阶段目标|长期目标|学习目标|目标|背景约束|约束|可用时间|学习时间|学习习惯|"
         r"近期动态|阶段复盘|考试|截止日期)[：:]"
         r"|^(?:我\s*)?(?:每天|每周|最近|本周|下周|正在准备|正在学习|打算|计划|准备(?:考|复习))",
     )),
@@ -97,6 +100,8 @@ def ensure(db: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL
         )
     """)
+    ensure_column(db, "memory_write_log", "compact_version_id", "INTEGER")
+    history.ensure(db)
 
 
 def split_entries(content: str) -> list[str]:
@@ -117,6 +122,14 @@ def strip_profile_prefix(entry: str) -> str:
     return PROFILE_PREFIX_RE.sub("", entry, count=1).strip()
 
 
+def profile_field(body: str) -> str:
+    for _, pattern in _PROFILE_FIELDS:
+        match = pattern.match(body)
+        if match and match["field"]:
+            return match["field"]
+    return ""
+
+
 def normalize_profile_entry(entry: str, *, fallback: str = ABOUT_ME) -> str:
     entry = entry.strip()
     if not entry:
@@ -135,14 +148,17 @@ def normalize_profile_entry(entry: str, *, fallback: str = ABOUT_ME) -> str:
 
 def migrate_profile_categories(db: sqlite3.Connection) -> None:
     """Update USER and its exact-match references in the startup transaction."""
+    history.seed_existing(db)
     marker = db.execute("INSERT OR IGNORE INTO legacy_imports VALUES ('migration', 'profile_categories')")
     if marker.rowcount == 0:
         return
-    for student_id, content in db.execute("SELECT student_id, content FROM agent_memory WHERE target = 'user'").fetchall():
+    for student_id, content, updated_at in db.execute(
+        "SELECT student_id, content, updated_at FROM agent_memory WHERE target = 'user'"
+    ).fetchall():
         entries = list(dict.fromkeys(normalize_profile_entry(entry) for entry in split_entries(content)))
         updated = join_entries(entries)
         if content != updated:
-            db.execute("UPDATE agent_memory SET content = ? WHERE student_id = ? AND target = 'user'", (updated, student_id))
+            store_content(db, student_id, "user", updated, updated_at, "migration")
     for note_id, content in db.execute("SELECT id, content FROM memory_write_log WHERE layer = 'user'").fetchall():
         updated = normalize_profile_entry(content)
         if content != updated:
@@ -157,12 +173,16 @@ def migrate_profile_categories(db: sqlite3.Connection) -> None:
             db.execute("UPDATE agent_memory_pending SET content = ?, old_text = ? WHERE id = ?", (updated, previous, pending_id))
 
 
-def scan(text: str) -> str | None:
+def scan_kind(text: str) -> str | None:
     if INJECTION.search(text or ""):
-        return "内容像是在注入指令，已拒绝。"
+        return "injection"
     if SECRET.search(text or "") or LONG_TOKEN.search(text or ""):
-        return "内容像是密钥，已拒绝。"
+        return "secret"
     return None
+
+
+def scan(text: str) -> str | None:
+    return {"injection": "内容像是在注入指令，已拒绝。", "secret": "内容像是密钥，已拒绝。"}.get(scan_kind(text))
 
 
 def snapshot_text(notes: dict[str, str]) -> str:
@@ -187,11 +207,37 @@ def read_updated_at(db: sqlite3.Connection, student_id: str) -> dict[str, str | 
     return {"user": found.get("user"), "memory": found.get("memory")}
 
 
-def _store(db: sqlite3.Connection, student_id: str, target: str, content: str, timestamp: str) -> None:
+def store_content(
+    db: sqlite3.Connection, student_id: str, target: str, content: str, timestamp: str, source: str,
+    *, before_compaction: str | None = None,
+) -> int | None:
+    row = db.execute(
+        "SELECT content, updated_at FROM agent_memory WHERE student_id = ? AND target = ?", (student_id, target),
+    ).fetchone()
+    previous, previous_at = row if row is not None else ("", None)
+    if content == previous:
+        return None
     db.execute("""
         INSERT INTO agent_memory(student_id, target, content, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT(student_id, target) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
     """, (student_id, target, content, timestamp))
+    return history.record(
+        db, student_id, target, timestamp, source, previous, previous_at, content, before_compaction=before_compaction,
+    )
+
+
+def _over_capacity(target: str, current: str, updated: str) -> bool:
+    # An older note or a recovered pre-merge version may already exceed the limit. Allow reductions.
+    return len(updated) > LIMITS[target] and len(updated) >= len(current)
+
+
+def _compact(student_id: str, target: str, current: str, updated: str) -> str | None:
+    from app.memory.compaction import resolve
+    return resolve(student_id, target, current, updated)
+
+
+def _capacity_error(target: str, updated: str) -> str:
+    return f"写入需要 {len(updated)} 字，上限 {LIMITS[target]} 字。无法合并到上限以内，请先精简。"
 
 
 def write(db: sqlite3.Connection, student_id: str, target: str, content: str, timestamp: str) -> None:
@@ -207,11 +253,17 @@ def write(db: sqlite3.Connection, student_id: str, target: str, content: str, ti
         if item not in items:
             items.append(item)
     updated = join_entries(items)
-    if len(updated) > LIMITS[target]:
-        current = read_all(db, student_id)["user"] if target == "user" else ""
-        if len(updated) >= len(current):
-            raise ValueError(f"超过 {LIMITS[target]} 字，请先删减。")
-    _store(db, student_id, target, updated, timestamp)
+    current = read_all(db, student_id)[target]
+    if updated == current:
+        return
+    if _over_capacity(target, current, updated):
+        compacted = _compact(student_id, target, current, updated)
+        if compacted is None:
+            raise ValueError(_capacity_error(target, updated))
+        store_content(db, student_id, target, compacted, timestamp, "compaction", before_compaction=updated)
+        return
+    source = "delete" if set(items) < set(split_entries(current)) else "edit"
+    store_content(db, student_id, target, updated, timestamp, source)
 
 
 def _queue(db: sqlite3.Connection, student_id: str, action: str, target: str, content: str, old_text: str, timestamp: str) -> str:
@@ -279,18 +331,25 @@ def apply(
             del items[hits[0]]
             queued = ("", previous)
     updated = join_entries(items)
-    limit = LIMITS[target]
-    if len(updated) > limit and (target != "user" or len(updated) >= len(current)):
-        return f"写入后有 {len(updated)} 字，上限 {limit}。请在这一轮里先 remove 再写，不会自动压缩。"
+    if updated == current:
+        return "已存在。"
     if approve:
         return _queue(db, student_id, action, target, queued[0], queued[1], timestamp)
-    _store(db, student_id, target, updated, timestamp)
+    before_compaction = None
+    if _over_capacity(target, current, updated):
+        compacted = _compact(student_id, target, current, updated)
+        if compacted is None:
+            return _capacity_error(target, updated)
+        before_compaction, updated = updated, compacted
+    source = "compaction" if before_compaction is not None else action
+    version_id = store_content(db, student_id, target, updated, timestamp, source, before_compaction=before_compaction)
     if action in {"add", "patch"}:
         note_id = f"note-{uuid4().hex}"
         db.execute(
             "INSERT INTO memory_write_log "
-            "(id,student_id,layer,content,conversation_id,message_id,created_at) VALUES (?,?,?,?,?,?,?)",
-            (note_id, student_id, target, piece, conversation_id, message_id, timestamp),
+            "(id,student_id,layer,content,conversation_id,message_id,created_at,compact_version_id) VALUES (?,?,?,?,?,?,?,?)",
+            (note_id, student_id, target, piece, conversation_id, message_id, timestamp,
+             version_id if before_compaction is not None else None),
         )
         if events is not None:
             events.append({
@@ -299,12 +358,12 @@ def apply(
                 "content": piece,
             })
     label = "用户" if target == "user" else "笔记"
-    return f"已更新{label}（{len(updated)}/{limit} 字）。写入在下一轮对话里生效。"
+    return f"已更新{label}（{len(updated)}/{LIMITS[target]} 字）。写入在下一轮对话里生效。"
 
 
 def revoke_applied_note(db: sqlite3.Connection, student_id: str, note_id: str, timestamp: str) -> bool:
     row = db.execute(
-        "SELECT layer, content FROM memory_write_log WHERE id=? AND student_id=?",
+        "SELECT layer, content, compact_version_id FROM memory_write_log WHERE id=? AND student_id=?",
         (note_id, student_id),
     ).fetchone()
     if row is None:
@@ -315,13 +374,18 @@ def revoke_applied_note(db: sqlite3.Connection, student_id: str, note_id: str, t
         (student_id, target),
     ).fetchone()
     raw = note["content"] if note is not None else ""
-    entries = raw.split(SEP) if raw else []
-    try:
-        index = entries.index(row["content"])
-    except ValueError:
-        return False
-    del entries[index]
-    _store(db, student_id, target, join_entries(entries), timestamp)
+    if row["compact_version_id"] is not None:
+        updated = history.before_latest_compaction(db, student_id, target, row["compact_version_id"], raw)
+        if updated is None:
+            return False
+    else:
+        entries = raw.split(SEP) if raw else []
+        try:
+            entries.remove(row["content"])
+        except ValueError:
+            return False
+        updated = join_entries(entries)
+    store_content(db, student_id, target, updated, timestamp, "revoke")
     db.execute(
         "DELETE FROM memory_write_log WHERE id=? AND student_id=?",
         (note_id, student_id),
@@ -342,10 +406,12 @@ def decide(db: sqlite3.Connection, student_id: str, pending_id: str, allow: bool
     ).fetchone()
     if row is None:
         return None
-    db.execute("DELETE FROM agent_memory_pending WHERE id = ?", (pending_id,))
-    if not allow:
-        return "已拒绝。"
-    return apply(db, student_id, row["action"], row["target"], row["content"], row["old_text"], timestamp, False)
+    result = "已拒绝。"
+    if allow:
+        result = apply(db, student_id, row["action"], row["target"], row["content"], row["old_text"], timestamp)
+    if not allow or result.startswith(("已更新", "已存在")):
+        db.execute("DELETE FROM agent_memory_pending WHERE id = ?", (pending_id,))
+    return result
 
 
 def bump_turns(db: sqlite3.Connection, student_id: str, reset: bool, conversation_id: str) -> int:

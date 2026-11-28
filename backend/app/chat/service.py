@@ -50,6 +50,7 @@ from app.agent_tools.web_search import TOOL_NAME as WEB_SEARCH_TOOL
 from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
 from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.memory import space_notes
+from app.memory.compaction import run_with_compaction
 from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
 from app.memory.store import new_id
 from app.services.materials import MaterialStore
@@ -330,6 +331,16 @@ class ChatService:
 
     def _auto_approve(self) -> bool:
         return self._agent_flag("auto_approve")
+
+    async def write_curated(self, write, *args, model=None, **kwargs):
+        return await run_with_compaction(
+            write, lambda messages: self._compact_memory(messages, model), *args, **kwargs,
+        )
+
+    async def _compact_memory(self, messages, model=None, conversation_id=None, message_id=None):
+        return await self._complete_json(
+            self._background_model(model), messages, conversation_id, message_id, "memory_compaction",
+        )
 
     def _usage(self, request_id, model, conversation_id, message_id, purpose, raw=None) -> None:
         usage = normalize_usage(raw)
@@ -1114,6 +1125,9 @@ class ChatService:
             ctx.plan_version = plans.read(generation.conversation_id, student_id)["version"]
             ctx.on_plan = lambda plan: queue.put_nowait(("plan", plan))
             ctx.on_memory_write = lambda items: queue.put_nowait(("memory_write", {"items": items}))
+            ctx.compact_memory = lambda messages: self._compact_memory(
+                messages, model, generation.conversation_id, assistant_id,
+            )
             # search_good_problems 用当前对话的模型抽题、用讲义库做本地检索
             ctx.model = model
             ctx.cheatsheet_service = self
@@ -1526,7 +1540,7 @@ class ChatService:
             # 开了「写入前确认」时不自动写：只在用户手动点「立即同步」时写（那次点击就是确认）。
             try:
                 if not self._agent_flag("memory_write_approval"):
-                    self.store.sync_space_memory(student_id, subject.id)
+                    await self.write_curated(self.store.sync_space_memory, student_id, subject.id, model=model)
             except Exception:
                 logger.exception("Could not sync Subject %s memories into USER notes", subject.id)
             return
@@ -1542,10 +1556,11 @@ class ChatService:
         for op in ops if isinstance(ops, list) else []:
             if not isinstance(op, dict):
                 continue
-            self.store.apply_agent_memory(
+            await self.write_curated(
+                self.store.apply_agent_memory,
                 student_id, str(op.get("action") or ""), str(op.get("target") or ""),
                 op.get("content"), op.get("old_text"), approve,
-                conversation_id=conversation_id, message_id=message_id, events=events,
+                conversation_id=conversation_id, message_id=message_id, events=events, model=model,
             )
         if events and generation is not None:
             generation.queue.put_nowait(("memory_write", {"items": events}))
@@ -1608,7 +1623,7 @@ class ChatService:
             changes += [{"action": change.action, "memory_id": change.memory.id} for change in recorded]
         self.store.merge_meta(user_id, {"analyzed": True, "attempt": result["attempt"], "memory_changes": changes})
         user_turns = sum(1 for row in history if row["role"] == "user" and not is_system_event_row(row))
-        prompt = self._record_profile(
+        prompt = await self._record_profile(
             student_id, result.get("profile_ops") or [], generation.assistant_message_id, generation=generation,
         ) if user_turns <= 3 else None
         from app.chat.next_actions import choose
@@ -1681,7 +1696,7 @@ class ChatService:
             counts[row["topic"]] = counts.get(row["topic"], 0) + row["n"]
         return any(counts.get(topic, 0) >= 2 for topic in topics)
 
-    def _record_profile(self, student_id: str, ops: list[dict], message_id: str, *, generation=None) -> dict | None:
+    async def _record_profile(self, student_id: str, ops: list[dict], message_id: str, *, generation=None) -> dict | None:
         if not ops:
             return None
         existing = [" ".join(strip_profile_prefix(entry).split())
@@ -1701,7 +1716,8 @@ class ChatService:
                 if prompt is None:
                     prompt = self.store.queue_preference(student_id, message_id, content, existing)
                 continue
-            self.store.apply_agent_memory(
+            await self.write_curated(
+                self.store.apply_agent_memory,
                 student_id, "add", "user", f"[{category}] {content}", None, approve,
                 conversation_id=generation.conversation_id if generation is not None else None,
                 message_id=message_id, events=events,
@@ -1791,8 +1807,9 @@ class ChatService:
             if action not in {"add", "patch", "remove"} or target not in {"user", "memory"}:
                 failed.append("模型给出了无法执行的操作。")
                 continue
-            outcome = self.store.apply_agent_memory(
-                student_id, action, target, op.get("content"), op.get("old_text"), approve=False,
+            outcome = await self.write_curated(
+                self.store.apply_agent_memory, student_id, action, target, op.get("content"), op.get("old_text"),
+                approve=False, model=model,
             )
             if outcome.startswith("已更新"):
                 text = op.get("old_text") if action == "remove" else op.get("content")

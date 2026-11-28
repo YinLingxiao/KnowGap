@@ -19,6 +19,7 @@ from app.agent_tools.guard import (
     ToolError, check_content_security_blacklist, check_security_blacklist, enforce_security_blacklist,
 )
 from app.chat.skills import problem_drill_skill
+from app.memory.compaction import run_with_compaction
 
 MAX_RESULT = 8000
 
@@ -183,7 +184,7 @@ DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "memory",
-            "description": "维护两块长期笔记，内容已在系统提示快照里。target=user 记录用户身份、长期目标及明确确认的长期学习/沟通偏好（统一前缀：讲解偏好：或互动偏好：），用户明确自述已学过的技能用先验技能：前缀记录，不能当作经诊断的掌握结论；target=memory 只记环境事实。知识点误区和掌握不要写入。临时要求不写入；空间专属要求不要写入全局 USER。action=add 追加，patch 精确替换唯一 old_text，remove 删除；修改同维度偏好优先 patch 而非追加。返回待确认、拒绝或失败不等于已保存。超限请先精简，已保存或批准的修改下一轮生效。",
+            "description": "维护两块长期笔记，内容已在系统提示快照里。target=user 记录用户身份、长期目标及明确确认的长期学习/沟通偏好（统一前缀：讲解偏好：或互动偏好：），用户明确自述已学过的技能用先验技能：前缀记录，不能当作经诊断的掌握结论；target=memory 只记环境事实。知识点误区和掌握不要写入。临时要求不写入；空间专属要求不要写入全局 USER。action=add 追加，patch 精确替换唯一 old_text，remove 删除；修改同维度偏好优先 patch 而非追加。返回待确认、拒绝或失败不等于已保存。超过容量时会先尝试合并相近条目，已保存或批准的修改下一轮生效。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -384,7 +385,8 @@ async def run(name: str, arguments: dict, ctx) -> str:
             text = await bash_tool.run(ctx.workspace, arguments)
         elif name == "memory":
             events = []
-            text = ctx.store.apply_agent_memory(
+            text = await run_with_compaction(
+                ctx.store.apply_agent_memory, getattr(ctx, "compact_memory", None),
                 ctx.student_id,
                 str(arguments.get("action") or ""),
                 str(arguments.get("target") or ""),

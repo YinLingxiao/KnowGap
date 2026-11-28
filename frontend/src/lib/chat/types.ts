@@ -102,6 +102,36 @@ export interface MemoryWriteItem {
   content: string;
 }
 
+export type CuratedMemoryTarget = "user" | "memory";
+export type MemoryMarkdownFiles = Partial<Record<CuratedMemoryTarget, string>>;
+
+export interface CuratedMemoryNotes extends Record<CuratedMemoryTarget, string> {
+  limits: Record<CuratedMemoryTarget, number>;
+  updatedAt: Record<CuratedMemoryTarget, string | null>;
+}
+
+export interface MemoryImportPreview {
+  token: string;
+  items: Array<{
+    target: CuratedMemoryTarget;
+    index: number;
+    status: "add" | "duplicate" | "overflow" | "blocked";
+    text: string;
+    reason: "format" | "injection" | "secret" | null;
+  }>;
+}
+
+export interface MemoryVersionSummary {
+  id: number;
+  createdAt: string;
+  source: "initial" | "migration" | "add" | "patch" | "remove" | "edit" | "delete" | "revoke"
+    | "import" | "restore" | "before_compaction" | "compaction";
+}
+
+export interface MemoryVersion extends MemoryVersionSummary {
+  content: string;
+}
+
 export interface TokenUsage {
   requests: number;
   reportedRequests: number;

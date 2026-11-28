@@ -13,6 +13,7 @@ import {
 } from "@/lib/chat/memoryGroups";
 import type { LearnerMemory, Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
+import { MemoryFileTools } from "./MemoryFileTools";
 import styles from "./MemorySettingsPane.module.css";
 
 type Tx = (text: string, vars?: Record<string, string | number>) => string;
@@ -326,6 +327,10 @@ export function MemorySettingsPane() {
               {section(tx("环境与资料"), rows.environment ? [rows.environment] : [])}
             </>
           )}
+          <MemoryFileTools updatedAt={updatedAt} onChange={(notes) => {
+            applyNotes(notes);
+            notifyMemoryChanged();
+          }} />
         </div>
       )}
 
