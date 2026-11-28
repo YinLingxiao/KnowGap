@@ -7,8 +7,9 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.agenda.schemas import TaskDraft
-from app.memory.store import new_id, now
+from app.memory.store import ensure_column, new_id, now
 
+KNOWLEDGE_REVIEW_SOURCE = "knowledge_review"
 _purged_review_databases = set()
 
 
@@ -47,6 +48,10 @@ def ensure(store):
         db.execute("BEGIN IMMEDIATE")
         if "reminder_minutes" not in {row["name"] for row in db.execute("PRAGMA table_info(agenda_tasks)")}:
             db.execute("ALTER TABLE agenda_tasks ADD COLUMN reminder_minutes INTEGER")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_points'").fetchone():
+            ensure_column(db, "agenda_tasks", "knowledge_id", "TEXT REFERENCES knowledge_points(id) ON DELETE SET NULL")
+            db.execute("CREATE INDEX IF NOT EXISTS agenda_knowledge_review "
+                       "ON agenda_tasks(student_id, subject_id, source, status, knowledge_id)")
         if purge:
             # parent_id cascades on delete; detach learner-added subtasks so they survive the purge.
             db.execute("UPDATE agenda_tasks SET parent_id=NULL WHERE source!='review' AND parent_id IN "
@@ -110,6 +115,18 @@ def update(db, student, task_id, changes):
         if key in changes and changes[key] is None:
             changes[key] = empty
     merged = {**previous, **changes}
+    is_review = previous["source"] == KNOWLEDGE_REVIEW_SOURCE
+    if is_review:
+        if merged["source"] != KNOWLEDGE_REVIEW_SOURCE or (
+            previous["knowledge_id"] is not None and merged["subject_id"] != previous["subject_id"]
+        ):
+            raise HTTPException(422, "复习任务须保留原来源和知识点所属空间")
+        if (previous["status"] != "open" and merged["status"] == "open" and previous["knowledge_id"]
+                and db.execute("""
+                    SELECT 1 FROM agenda_tasks
+                    WHERE student_id = ? AND subject_id = ? AND source = ? AND status = 'open' AND knowledge_id = ?
+                    """, (student, previous["subject_id"], KNOWLEDGE_REVIEW_SOURCE, previous["knowledge_id"])).fetchone()):
+            raise HTTPException(409, "该知识点已有待完成的复习任务")
     try:
         TaskDraft.model_validate({k: merged[k] for k in TaskDraft.model_fields})
     except ValidationError as exc:
@@ -122,7 +139,15 @@ def update(db, student, task_id, changes):
         changes["labels"] = json.dumps(changes["labels"], ensure_ascii=False)
     db.execute(f"UPDATE agenda_tasks SET {','.join(k + '=?' for k in changes)} WHERE id=? AND student_id=?",
                [*changes.values(), task_id, student])
-    return owned(db, student, task_id)
+    updated = owned(db, student, task_id)
+    if is_review and previous["status"] != updated["status"]:
+        from app.learner.review_store import record_completion, retract_completion
+
+        if updated["status"] == "done" and updated["knowledge_id"]:
+            record_completion(db, {**updated, "student_id": student})
+        elif previous["status"] == "done":
+            retract_completion(db, task_id)
+    return updated
 
 
 def tasks(db, student, status="open", subject=None):

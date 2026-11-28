@@ -1466,6 +1466,7 @@ class ChatStore:
             # Set on the hidden user message that wakes the coordinator; the learner never sees it.
             system_event=_system_event(meta.get("system_event")),
             thread_proposals=meta.get("thread_proposals", []),
+            review_proposal=meta.get("review_proposal"),
             pending_approval=meta.get("pending_approval"),
             preference_prompt=_preference_prompt(meta.get("preference_prompt")),
             next_actions=_next_actions(meta.get("next_actions")),
@@ -1557,16 +1558,23 @@ class ChatStore:
         """Atomically drop superseded replies (retry/regenerate) and open a streaming placeholder."""
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            meta = {}
             for message_id in discard:
+                old = db.execute(
+                    "SELECT meta_json FROM conversation_messages WHERE id = ? AND reply_to = ?", (message_id, reply_to),
+                ).fetchone()
+                if old and (proposal := json.loads(old["meta_json"]).get("review_proposal")):
+                    meta["review_proposal"] = proposal
                 # 旧回复里的题标为作废，题目和作答记录保留
                 db.execute("UPDATE quiz_items SET superseded = 1 WHERE message_id IN "
                            "(SELECT id FROM conversation_messages WHERE id = ? AND reply_to = ?)", (message_id, reply_to))
                 db.execute("DELETE FROM conversation_messages WHERE id = ? AND reply_to = ?", (message_id, reply_to))
             return self._insert(db, conversation_id, role="assistant", kind="text", content="",
-                                status="streaming", reply_to=reply_to)
+                                status="streaming", reply_to=reply_to, meta=meta)
 
     def finish_reply(
         self, message_id: str, *, content: str, status: str, error: str | None = None, meta: dict | None = None,
+        review_items: list[dict] | None = None,
     ) -> None:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")  # serialize with skill-write metadata updates
@@ -1574,6 +1582,11 @@ class ChatStore:
             if current is None:
                 return
             merged = {**json.loads(current["meta_json"]), **(meta or {})}
+            if review_items and status == "complete" and not merged.get("review_proposal"):
+                from app.learner.review_store import build_proposal
+
+                if proposal := build_proposal(db, message_id, review_items):
+                    merged["review_proposal"] = proposal
             timestamp = now()
             db.execute(
                 "UPDATE conversation_messages SET content = ?, status = ?, error = ?, meta_json = ?, updated_at = ? WHERE id = ?",

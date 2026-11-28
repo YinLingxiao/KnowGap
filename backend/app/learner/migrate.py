@@ -44,6 +44,18 @@ def initialize(store) -> None:
                 knowledge_id TEXT NOT NULL REFERENCES knowledge_points(id) ON DELETE CASCADE,
                 PRIMARY KEY(knowledge_id, fog_id)
             );
+            CREATE TABLE IF NOT EXISTS knowledge_review_completions (
+                task_id TEXT PRIMARY KEY,
+                knowledge_id TEXT NOT NULL REFERENCES knowledge_points(id) ON DELETE CASCADE,
+                review_step INTEGER NOT NULL,
+                completed_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_knowledge_review_completions
+                ON knowledge_review_completions(knowledge_id, completed_at);
+            CREATE TABLE IF NOT EXISTS knowledge_review_deferrals (
+                knowledge_id TEXT PRIMARY KEY REFERENCES knowledge_points(id) ON DELETE CASCADE,
+                retry_at TEXT NOT NULL
+            );
             -- Preserve the existing memory writers. An explicit analysis can fill the
             -- link immediately. Other writers leave a space-scoped name to resolve.
             CREATE TRIGGER IF NOT EXISTS knowledge_track_memory_insert AFTER INSERT ON learner_memories

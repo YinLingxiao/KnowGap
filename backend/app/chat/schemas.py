@@ -285,6 +285,27 @@ class SkillWrite(BaseModel):
     revoked: bool = False
 
 
+class ReviewProposalItem(BaseModel):
+    knowledge_id: str
+    knowledge_name: str
+    reason: Literal["misconception", "quiz_mistake", "mastery"]
+    due_date: date
+    scheduled_date: date
+    duration_minutes: int
+    review_step: int
+    missed: bool
+
+
+class ReviewProposal(BaseModel):
+    status: Literal["pending", "confirmed", "deferred"]
+    items: list[ReviewProposalItem]
+    selected_knowledge_ids: list[str]
+
+
+class ReviewDecision(StrictModel):
+    selected_knowledge_ids: list[str] | None = Field(max_length=5)
+
+
 class ChatMessage(BaseModel):
     id: str
     conversation_id: str
@@ -316,6 +337,7 @@ class ChatMessage(BaseModel):
     # Set on the hidden user message that wakes the coordinator; the learner never sees it.
     system_event: SystemEvent | None = None
     thread_proposals: list[ThreadProposal] = Field(default_factory=list)
+    review_proposal: ReviewProposal | None = None
     pending_approval: dict | None = None
     preference_prompt: PreferencePrompt | None = None
     next_actions: list[Literal["quiz", "schedule", "save_note", "weak_points"]] = Field(default_factory=list)

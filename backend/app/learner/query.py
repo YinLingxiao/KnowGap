@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 
 from app.chat.insights import _summary_cards
-from app.learner.mastery import Evidence, calculate_mastery
+from app.learner.mastery import Evidence, _timestamp, calculate_mastery
 from app.learner.store import drain_memory_links, match_name, owned_subject, points_by_name
 
 
@@ -85,8 +85,31 @@ def _thread_evidence(db, subject, evidence, memory_points, thread_points, by_nam
     return thread_ids
 
 
+def _review_evidence(db, student_id, subject_id, evidence) -> None:
+    for row in db.execute("""
+        SELECT r.* FROM knowledge_review_completions r JOIN knowledge_points p ON p.id = r.knowledge_id
+        WHERE p.student_id = ? AND p.subject_id = ?
+        """, (student_id, subject_id)):
+        evidence[row["knowledge_id"]].append(Evidence(
+            f"review:{row['task_id']}", row["completed_at"], "mastery", status="uncertain", inferred=True,
+        ))
+
+
+def _review_reason(evidence: list[Evidence], as_of: datetime) -> str:
+    signals = []
+    for item in evidence:
+        timestamp = _timestamp(item.created_at)
+        if timestamp is None or timestamp > as_of:
+            continue
+        if item.kind == "quiz" and not item.supports:
+            signals.append((timestamp, "quiz_mistake"))
+        elif item.kind == "misconception" and item.supports:
+            signals.append((timestamp, "misconception"))
+    return max(signals)[1] if signals else "mastery"
+
+
 def subject_knowledge_mastery(store, student_id: str, subject_id: str, *,
-                              as_of: datetime | None = None) -> list[dict] | None:
+                              as_of: datetime | None = None, include_review_reason: bool = False) -> list[dict] | None:
     """Return ordered points with computed mastery, or None for a missing or foreign space."""
     evidence: dict[str, list[Evidence]] = defaultdict(list)
     memory_points: dict[str, str] = {}
@@ -114,6 +137,7 @@ def subject_knowledge_mastery(store, student_id: str, subject_id: str, *,
         _memory_evidence(db, student_id, subject_id, evidence, memory_points, thread_points)
         _quiz_evidence(db, student_id, subject_id, evidence, thread_points)
         thread_ids = _thread_evidence(db, subject, evidence, memory_points, thread_points, points)
+        _review_evidence(db, student_id, subject_id, evidence)
     timestamp = as_of if as_of is not None else datetime.now(timezone.utc)
     memories_by_point: dict[str, list[str]] = defaultdict(list)
     for memory_id, point_id in memory_points.items():
@@ -124,6 +148,7 @@ def subject_knowledge_mastery(store, student_id: str, subject_id: str, *,
             **asdict(calculate_mastery(evidence[point["id"]], as_of=timestamp)),
             "memory_ids": memories_by_point[point["id"]],
             "thread_ids": thread_ids[point["id"]],
+            **({"review_reason": _review_reason(evidence[point["id"]], timestamp)} if include_review_reason else {}),
         }
         for point in points.values()
     ]

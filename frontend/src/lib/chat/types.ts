@@ -253,6 +253,23 @@ export interface ThreadProposal {
   threadId: string | null;
 }
 
+export interface ReviewProposalItem {
+  knowledgeId: string;
+  knowledgeName: string;
+  reason: "misconception" | "quiz_mistake" | "mastery";
+  dueDate: string;
+  scheduledDate: string;
+  durationMinutes: number;
+  reviewStep: number;
+  missed: boolean;
+}
+
+export interface ReviewProposal {
+  status: "pending" | "confirmed" | "deferred";
+  items: ReviewProposalItem[];
+  selectedKnowledgeIds: string[];
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -285,6 +302,7 @@ export interface ChatMessage {
   checkpointAvailable?: boolean;
   checkpointBlockedReason?: string | null;
   threadProposals?: ThreadProposal[];
+  reviewProposal?: ReviewProposal | null;
   /** 主线用户消息下要展示的支线卡；标题与状态按 id 从支线列表实时取 */
   dispatchedThreads?: Array<{ threadId: string }>;
   /** 隐藏的系统事件消息（如支线汇报唤醒协调者），学习者看不到 */
