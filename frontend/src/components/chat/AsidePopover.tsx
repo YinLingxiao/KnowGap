@@ -37,8 +37,10 @@ const MIN_HEIGHT = 120;
 /** 展开起点和收起终点的「点」的直径 */
 const DOT = 10;
 const EXIT_MS = 300;
-/** 对话区底部留白，计入内容的自然高度 */
-const TRANSCRIPT_PAD = 10;
+/** 对话区上下留白与顶部分隔线，计入内容的自然高度 */
+const TRANSCRIPT_PAD = 17;
+/** 面板上下边框，无论有没有问答都计入高度 */
+const PANEL_BORDER = 2;
 
 export interface AsideBounds {
   opensBelow: boolean;
@@ -54,7 +56,7 @@ export interface AsideBounds {
  */
 export function asideBounds(rect: SelectionRect, viewportWidth: number, viewportHeight: number): AsideBounds {
   const opensBelow = (rect.top + rect.bottom) / 2 < viewportHeight / 2;
-  const room = opensBelow ? viewportHeight - rect.bottom - GAP - EDGE : rect.top - GAP - EDGE;
+  const room = Math.max(0, opensBelow ? viewportHeight - rect.bottom - GAP - EDGE : rect.top - GAP - EDGE);
   const areaHeight = Math.sqrt(ASIDE_MAX_AREA * viewportWidth * viewportHeight / ASIDE_RATIO);
   const maxHeight = Math.max(Math.min(MIN_HEIGHT, room), Math.min(room, areaHeight));
   const widest = Math.max(0, viewportWidth - 2 * EDGE);
@@ -110,7 +112,7 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [opensBelow] = useState(() => asideBounds(anchor, window.innerWidth, window.innerHeight).opensBelow);
+  const [opensBelow, setOpensBelow] = useState(() => asideBounds(anchor, window.innerWidth, window.innerHeight).opensBelow);
   const panel = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -123,22 +125,25 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
   const following = useRef(true);
   const width = useRef(0);
   const size = useRef({ width: 0, height: 0 });
+  const closed = useRef(false);
+  const closeAction = useRef<() => void>(() => {});
 
   // 宽高随内容变化：先按当前宽度量出自然高度，再决定是否加宽，加宽后按新宽度重新量一次。
   useLayoutEffect(() => {
     const element = panel.current;
     const content = frame.current;
     if (!element || !content) return;
-    const natural = () => (header.current?.offsetHeight ?? 0) + (footer.current?.offsetHeight ?? 0)
+    const natural = () => PANEL_BORDER + (header.current?.offsetHeight ?? 0) + (footer.current?.offsetHeight ?? 0)
       + (inner.current ? inner.current.offsetHeight + TRANSCRIPT_PAD : 0);
     const fit = () => {
       const bounds = asideBounds(anchor, window.innerWidth, window.innerHeight);
+      setOpensBelow((prev) => (prev === bounds.opensBelow ? prev : bounds.opensBelow));
       let next = Math.min(bounds.maxWidth, Math.max(bounds.minWidth, width.current));
-      content.style.width = `${next - 2}px`;
+      content.style.width = `${next - PANEL_BORDER}px`;
       const grown = growAsideWidth(bounds, next, natural());
       if (grown - next > 2) {
         next = grown;
-        content.style.width = `${next - 2}px`;
+        content.style.width = `${next - PANEL_BORDER}px`;
       }
       width.current = next;
       const place = placeAside(bounds, next, natural(), anchor, window.innerWidth, window.innerHeight);
@@ -179,9 +184,15 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
     }
   }, [pending, closing]);
 
+  const finishClose = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
+
   useEffect(() => {
     if (!closing) return;
-    const timer = window.setTimeout(onClose, EXIT_MS);
+    const timer = window.setTimeout(finishClose, EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [closing, onClose]);
 
@@ -189,11 +200,11 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
-      close();
+      closeAction.current();
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  });
+  }, []);
 
   useLayoutEffect(() => {
     const element = transcript.current;
@@ -210,7 +221,7 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
     if (closing) return;
     request.current?.abort();
     if (motionReduced()) {
-      onClose();
+      finishClose();
       return;
     }
     // 收起时按当前尺寸算回「点」的缩放比例
@@ -222,6 +233,7 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
     }
     setClosing(true);
   }
+  closeAction.current = close;
 
   async function ask() {
     const text = question.trim();
@@ -262,7 +274,7 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
       aria-label={t("aside.open")}
       tabIndex={-1}
       onAnimationEnd={(event) => {
-        if (closing && event.target === event.currentTarget && !event.pseudoElement) onClose();
+        if (closing && event.target === event.currentTarget && !event.pseudoElement) finishClose();
       }}
     >
       <div ref={frame} className={styles.frame}>

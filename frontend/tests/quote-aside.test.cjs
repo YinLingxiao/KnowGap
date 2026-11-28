@@ -342,7 +342,7 @@ test("one aside fits the viewport and honors application and system reduced moti
   assert.equal(dialog().style.width, "260px");
   assert.equal(dialog().style.top, "");
   assert.equal(dialog().style.bottom, "158px");
-  assert.equal(dialog().style.height, "68px");
+  assert.equal(dialog().style.height, "70px");
   assert.equal(dialog().style.transformOrigin, "54px calc(100% + 8px)");
   const header = find(dialog(), (node) => node.tagName === "HEADER");
   header.naturalHeight = 600;
