@@ -34,6 +34,7 @@ import { AGENDA_TOOLS } from "./AgendaToolCard";
 import { WEB_SEARCH_TOOL } from "./WebSearchCard";
 import { CHEATSHEET_TOOL, RUN_CODE_TOOL, ToolResultWidget, hasToolResultWidget, isToolResultWidgetType } from "./ToolResultCards";
 import { ReviewProposalCard } from "./ReviewProposalCard";
+import { RouteDraftCard } from "./RouteDraftCard";
 import { hasVisionMarker } from "./widgets/visionData";
 import { MessageNav } from "./MessageNav";
 import { navTurns } from "@/lib/chat/messageNav";
@@ -782,6 +783,10 @@ export function MessageList({
                     conversationId={conversationId} messageId={message.id} proposal={message.reviewProposal}
                     disabled={message.status !== "complete"}
                   />
+                )}
+                {message.routeDraft && (
+                  <RouteDraftCard key={message.routeDraft.id} conversationId={conversationId} messageId={message.id}
+                    draft={message.routeDraft} disabled={message.status !== "complete"} />
                 )}
                 {visibleTools.length > 0 && (
                   <div className={cx(styles.toolChecklist, styles.traceBox)}>

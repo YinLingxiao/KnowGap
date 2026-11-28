@@ -117,7 +117,7 @@ function ThinkingGauge({ segments }: { segments: number }) {
 interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
-  onSend: () => void;
+  onSend: (source: "manual" | "automatic") => void;
   onStop: () => void;
   onRevise?: () => Promise<boolean> | void;
   phase: StreamPhase | null;
@@ -484,7 +484,7 @@ export function Composer({
     if (pendingSend.current !== null) {
       if (value !== pendingSend.current) return;
       pendingSend.current = null;
-      if (!locked && !uploading) onSend();
+      if (!locked && !uploading) onSend("automatic");
       else restoreDraft.current = null;
       return;
     }
@@ -897,7 +897,7 @@ export function Composer({
     if (event.key !== "Enter" || event.shiftKey) return;
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    if (canSend) onSend();
+    if (canSend) onSend("manual");
   };
 
   const applyFormat = (
@@ -1197,7 +1197,7 @@ export function Composer({
                 <Square size={11} fill="currentColor" aria-hidden />
               </button>
             )}
-            <button type="button" className={styles.send} onClick={onSend} disabled={!canSend} aria-label={tx(generating ? "加入待发送" : "发送")} title={tx(generating ? "加入待发送 (Enter)" : "发送 (Enter)")}>
+            <button type="button" className={styles.send} onClick={() => onSend("manual")} disabled={!canSend} aria-label={tx(generating ? "加入待发送" : "发送")} title={tx(generating ? "加入待发送 (Enter)" : "发送 (Enter)")}>
               <ArrowUp size={15} aria-hidden />
             </button>
           </div>

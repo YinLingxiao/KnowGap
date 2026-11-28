@@ -12,7 +12,7 @@ import type {
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
   CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
   CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
-  SpaceOutline, OutlineEdit,
+  SpaceOutline, OutlineEdit, RouteDecision, RouteDraft, RouteItem,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -149,6 +149,29 @@ function mapReviewProposal(data: Wire): ReviewProposal {
   };
 }
 
+function mapRouteItem(data: Wire): RouteItem {
+  return {
+    knowledgeId: data.knowledge_id, name: data.name, activity: data.activity, minutes: data.minutes,
+    prerequisites: data.prerequisites, level: data.level, compressed: data.compressed,
+  };
+}
+
+function mapRouteDraft(data: Wire): RouteDraft {
+  return {
+    id: data.id, revision: data.revision, status: data.status, targetDate: data.target_date,
+    dailyMinutes: data.daily_minutes, totalMinutes: data.total_minutes, shortfallMinutes: data.shortfall_minutes,
+    milestones: data.milestones.map((item: Wire) => ({
+      number: item.number, date: item.date, minutes: item.minutes, items: item.items.map(mapRouteItem),
+    })),
+    unscheduled: data.unscheduled.map(mapRouteItem),
+    suggestions: data.suggestions.map((item: Wire) => ({
+      knowledgeId: item.knowledge_id, name: item.name, kind: item.kind, reason: item.reason,
+      savedMinutes: item.saved_minutes, decision: item.decision,
+    })),
+    adjustmentReasons: data.adjustment_reasons,
+  };
+}
+
 function mapSkillWrites(raw: Wire): SkillWriteItem[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   return raw.flatMap((item: Wire): SkillWriteItem[] => {
@@ -200,6 +223,7 @@ function mapMessage(data: Wire): ChatMessage {
       id: p.id, title: p.title, task: p.task, reason: p.reason, threadId: p.thread_id ?? null,
     })),
     reviewProposal: data.review_proposal ? mapReviewProposal(data.review_proposal) : null,
+    routeDraft: data.route_draft ? mapRouteDraft(data.route_draft) : null,
     dispatchedThreads: (Array.isArray(data.dispatched_threads) ? data.dispatched_threads : [])
       .map((item: Wire) => ({ threadId: String(item.thread_id) })),
     systemEvent: data.system_event && data.system_event.type ? {
@@ -394,11 +418,21 @@ export const chatApi = {
       method: "POST", body: JSON.stringify({ selected_knowledge_ids: selectedKnowledgeIds }),
     }));
   },
+  async decideRouteDraft(conversationId: string, messageId: string, decision: RouteDecision): Promise<RouteDraft> {
+    const { action, revision } = decision;
+    const details = decision.action === "tradeoff" ? { knowledge_id: decision.knowledgeId, accept: decision.accept }
+      : decision.action === "target" ? { target_date: decision.targetDate } : {};
+    return mapRouteDraft(await request(root, path(conversationId) + "/messages/" + encodeURIComponent(messageId) + "/route-draft", {
+      method: "POST", body: JSON.stringify({ action, revision, ...details }),
+    }));
+  },
   outbox(id: string): Promise<Outbox> {
     return request(root, `${path(id)}/outbox`, { cache: "no-store" });
   },
-  enqueue(id: string, content: string, clientRequestId: string): Promise<QueuedMessage> {
-    return request(root, `${path(id)}/outbox`, { method: "POST", body: JSON.stringify({ content, client_request_id: clientRequestId }) });
+  enqueue(id: string, content: string, clientRequestId: string, mode?: ChatMode): Promise<QueuedMessage> {
+    return request(root, `${path(id)}/outbox`, {
+      method: "POST", body: JSON.stringify({ content, client_request_id: clientRequestId, mode }),
+    });
   },
   editQueued(id: string, itemId: string, content: string): Promise<Outbox> {
     return request(root, `${path(id)}/outbox/${encodeURIComponent(itemId)}`, { method: "PATCH", body: JSON.stringify({ content }) });

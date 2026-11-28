@@ -40,6 +40,7 @@ export function mapTask(data: Wire): AgendaTask {
     status: data.status === "done" || data.status === "cancelled" ? data.status : "open",
     completedAt: str(data.completed_at),
     source: data.source === "ai_breakdown" || data.source === "learning_agent" || data.source === "knowledge_review"
+      || data.source === "route_milestone"
       ? data.source : "manual",
     memoryId: str(data.memory_id),
     sortOrder: typeof data.sort_order === "number" ? data.sort_order : 0,

@@ -117,6 +117,43 @@ export type OutlineEdit =
   | { action: "delete"; pointId: string }
   | { action: "rename"; pointId: string; name: string };
 
+export interface RouteItem {
+  knowledgeId: string;
+  name: string;
+  activity: "learn" | "review";
+  minutes: number;
+  prerequisites: string[];
+  level: KnowledgePoint["level"];
+  compressed: boolean;
+}
+
+export interface RouteDraft {
+  id: string;
+  revision: number;
+  status: "draft" | "confirmed";
+  targetDate: string;
+  dailyMinutes: number;
+  totalMinutes: number;
+  shortfallMinutes: number;
+  milestones: Array<{ number: number; date: string; minutes: number; items: RouteItem[] }>;
+  unscheduled: RouteItem[];
+  suggestions: Array<{
+    knowledgeId: string;
+    name: string;
+    kind: "compress" | "drop";
+    reason: "prerequisite" | "weak" | "optional_review" | "leaf";
+    savedMinutes: number;
+    decision: "pending" | "accepted" | "rejected";
+  }>;
+  adjustmentReasons: Array<"mastery_changed" | "milestone_missed">;
+}
+
+export type RouteDecision = { revision: number } & (
+  | { action: "confirm" }
+  | { action: "tradeoff"; knowledgeId: string; accept: boolean }
+  | { action: "target"; targetDate: string }
+);
+
 export interface LearnerMemory {
   id: string;
   kind: MemoryKind;
@@ -345,6 +382,7 @@ export interface ChatMessage {
   checkpointBlockedReason?: string | null;
   threadProposals?: ThreadProposal[];
   reviewProposal?: ReviewProposal | null;
+  routeDraft?: RouteDraft | null;
   /** 主线用户消息下要展示的支线卡；标题与状态按 id 从支线列表实时取 */
   dispatchedThreads?: Array<{ threadId: string }>;
   /** 隐藏的系统事件消息（如支线汇报唤醒协调者），学习者看不到 */

@@ -117,6 +117,7 @@ function OutlineActions({ saved }: { saved: SpaceOutline }) {
         {draft.confirmed ? (
           <span role="status">
             {t("outline.confirmed")}{draft.canGenerateRoute && ` · ${t("outline.routeReady")}`}
+            {draft.canGenerateRoute && <span className={base.cardAside}> · {t("route.offer")}</span>}
           </span>
         ) : (
           <>

@@ -35,6 +35,18 @@ def initialize(store) -> None:
                 payload_json TEXT NOT NULL,
                 confirmed_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS space_routes (
+                id TEXT PRIMARY KEY,
+                student_id TEXT NOT NULL,
+                subject_id TEXT NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+                target_date TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                task_ids_json TEXT NOT NULL,
+                confirmed_at TEXT NOT NULL,
+                superseded_at TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS current_space_route
+                ON space_routes(student_id, subject_id) WHERE superseded_at IS NULL;
             CREATE TABLE IF NOT EXISTS knowledge_memory_links (
                 memory_id TEXT PRIMARY KEY REFERENCES learner_memories(id) ON DELETE CASCADE,
                 knowledge_id TEXT REFERENCES knowledge_points(id) ON DELETE CASCADE
