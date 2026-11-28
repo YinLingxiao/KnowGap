@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置页信息架构线框 · 知隙</title>
+  <style>
+    /* 浅色书卷风 token 取自 frontend/src/app/globals.css:16–46。 */
+    :root {
+      color-scheme: light;
+      --bg-app-shell: #f3f1ec;
+      --bg: #fbfaf7;
+      --bg-panel: #f6f4ef;
+      --bg-subtle: #f0eee8;
+      --bg-elevated: #ffffff;
+      --border: #e3e0d8;
+      --border-strong: #cfcbc1;
+      --text: #23211c;
+      --text-secondary: #57544c;
+      --text-tertiary: #6f6b62;
+      --ink-solid: #1c1b18;
+      --on-ink: #ffffff;
+      --accent: #2b4c7e;
+      --font-ui: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      --font-title: "Songti SC", "SimSun", Georgia, serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg-app-shell); color: var(--text); font: 14px/1.6 var(--font-ui); }
+    main { max-width: 1096px; margin: 0 auto; padding: 44px 24px 60px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { margin-bottom: 8px; font: 700 clamp(29px, 4vw, 40px)/1.2 var(--font-title); }
+    h2 { font: 700 25px/1.3 var(--font-title); }
+    h3 { font-size: 15px; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:focus-visible, [tabindex]:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .lede, .page-head p, .card-note, .map-intro, .save-bar p { color: var(--text-secondary); }
+    .page-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 30px; }
+    .page-nav a { padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); }
+    .settings-page { display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 12px; margin-bottom: 22px; background: var(--bg); }
+    .page-head { padding: 20px; border-bottom: 1px solid var(--border); }
+    .page-head h2 span { display: inline-block; margin-left: 8px; font: 400 12px/1.4 var(--font-ui); color: var(--text-tertiary); }
+    .page-head p { margin-top: 6px; }
+    .settings-scroll { max-height: min(58vh, 540px); overflow: auto; padding: 16px 20px; }
+    .setting-card { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); }
+    .setting-card + .setting-card { margin-top: 12px; }
+    .setting-card h3 { padding: 8px 12px; border-radius: 7px 7px 0 0; background: var(--bg-panel); }
+    .settings-rows { padding: 0; margin: 0; list-style: none; }
+    .setting-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 64px; align-items: baseline; gap: 8px 14px; padding: 9px 12px; border-top: 1px solid var(--border); }
+    .row-name { font-weight: 600; }
+    .row-value { justify-self: start; color: var(--text-secondary); overflow-wrap: anywhere; }
+    .row-value.control { padding: 2px 7px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-panel); }
+    .row-state { color: var(--text-tertiary); font-size: 12px; text-align: right; white-space: nowrap; }
+    .card-note { padding: 8px 12px; border-top: 1px solid var(--border); font-size: 13px; }
+    .subgroup { border-top: 1px solid var(--border); }
+    .subgroup summary { padding: 8px 12px; background: var(--bg); cursor: pointer; font-weight: 600; }
+    .save-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 20px; border-top: 1px solid var(--border-strong); border-radius: 0 0 11px 11px; background: var(--bg-subtle); }
+    .save-bar p { font-size: 12px; }
+    .save-button { padding: 6px 15px; border-radius: 6px; color: var(--on-ink); background: var(--ink-solid); white-space: nowrap; }
+    .map { margin-top: 36px; }
+    .map-intro { margin: 8px 0 12px; }
+    .table-scroll { overflow-x: auto; border: 1px solid var(--border-strong); border-radius: 8px; }
+    table { width: 100%; min-width: 660px; border-collapse: collapse; text-align: left; background: var(--bg-elevated); font-size: 13px; }
+    th, td { vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    thead th { color: var(--text); background: var(--bg-subtle); }
+    tbody tr:last-child > * { border-bottom: 0; }
+    tbody th, td:last-child { white-space: nowrap; }
+    td small { display: block; margin-top: 3px; color: var(--text-tertiary); font-size: 12px; }
+    td small span { overflow-wrap: anywhere; }
+    .sources { margin-top: 16px; color: var(--text-secondary); }
+    .sources summary { cursor: pointer; color: var(--text); font-weight: 600; }
+    .sources li { overflow-wrap: anywhere; }
+    section:target, details:target { outline: 2px solid var(--accent); outline-offset: -2px; }
+    @media (max-width: 560px) {
+      main { padding: 26px 12px 40px; }
+      .page-head, .settings-scroll, .save-bar { padding-left: 12px; padding-right: 12px; }
+      .setting-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .row-value { grid-column: 1; grid-row: 2; }
+      .row-state { grid-column: 2; grid-row: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>设置页信息架构线框</h1>
+      <p class="lede">五个设置页。即时项在操作后生效，显式编辑有未保存内容时才显示该页底部的保存条。下方保留每个现有条目的迁移去向。</p>
+    </header>
+    <nav class="page-nav" aria-label="设置页目录">
+      <a href="#general">外观与通用</a>
+      <a href="#ai">AI 与模型</a>
+      <a href="#profile">学习档案</a>
+      <a href="#account">账号与数据</a>
+      <a href="#advanced">高级</a>
+      <a href="#mapping">设置项对照表</a>
+    </nav>
+    <section class="settings-page" id="general" aria-labelledby="general-title">
+      <header class="page-head">
+        <h2 id="general-title">外观与通用 <span lang="en">Appearance &amp; General</span></h2>
+        <p>调整界面、桌面行为和软件更新。</p>
+      </header>
+      <div class="settings-scroll" tabindex="0" aria-label="外观与通用设置项">
+        <section class="setting-card" id="appearance" aria-labelledby="appearance-title">
+          <h3 id="appearance-title">界面与排版</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-G01"><span class="row-name">语言 / Language</span><span class="row-value control">中文 / English</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G02"><span class="row-name">主题</span><span class="row-value control">跟随系统 / 浅色 / 深色</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G03"><span class="row-name">对话字号</span><span class="row-value control">小 / 中 / 大</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G04"><span class="row-name">对话列宽</span><span class="row-value control">窄 / 中 / 宽 / 全宽</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G05"><span class="row-name">界面动效</span><span class="row-value control">跟随系统 / 减弱动效</span><span class="row-state">即时</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="desktop" aria-labelledby="desktop-title">
+          <h3 id="desktop-title">桌面</h3>
+          <p class="card-note">桌面版可用。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-G06"><span class="row-name">关闭时最小化到托盘</span><span class="row-value control">开启</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G07"><span class="row-name">开机自启</span><span class="row-value control">关闭</span><span class="row-state">即时</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="updates" aria-labelledby="updates-title">
+          <h3 id="updates-title">软件更新</h3>
+          <p class="card-note">桌面版可用。环境变量指定来源时，更新地址为只读。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-G08"><span class="row-name">软件版本</span><span class="row-value">当前版本 · 检查更新</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-G09"><span class="row-name">下载更新</span><span class="row-value">有可用版本时显示，下载时显示进度</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-G10"><span class="row-name">安装更新</span><span class="row-value">下载完成后显示</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-G11"><span class="row-name">更新说明</span><span class="row-value">有更新说明时展开</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-G12"><span class="row-name">自动检查更新</span><span class="row-value control">开启</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G13"><span class="row-name">自动下载</span><span class="row-value control">关闭</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G14"><span class="row-name">退出时自动安装已下载的更新</span><span class="row-value control">关闭</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-G15"><span class="row-name">更新地址</span><span class="row-value control">默认源 · 可填自定义地址</span><span class="row-state">底部保存</span></li>
+          </ul>
+        </section>
+      </div>
+      <footer class="save-bar" aria-label="底部固定保存条示例">
+        <div><strong>更新地址有未保存的修改</strong><p>保存范围为更新地址。</p></div>
+        <span class="save-button">保存</span>
+      </footer>
+    </section>
+
+    <section class="settings-page" id="ai" aria-labelledby="ai-title">
+      <header class="page-head">
+        <h2 id="ai-title">AI 与模型 <span lang="en">AI &amp; Models</span></h2>
+        <p>配置默认模型、服务商、服务分工与联网搜索。</p>
+      </header>
+      <div class="settings-scroll" tabindex="0" aria-label="AI 与模型设置项">
+        <section class="setting-card" id="defaults" aria-labelledby="defaults-title">
+          <h3 id="defaults-title">默认对话模型</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N01"><span class="row-name">后端状态与检测</span><span class="row-value">在线 / 离线 · 检测</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-N02"><span class="row-name">默认模型</span><span class="row-value control">从已启用模型选择 ▾</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-N03"><span class="row-name">验证连接</span><span class="row-value">测试默认模型</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-N04"><span class="row-name">默认思考深度</span><span class="row-value control">标准 / 低 / 中 / 高</span><span class="row-state">即时</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="providers" aria-labelledby="providers-title">
+          <h3 id="providers-title">模型服务商</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N05"><span class="row-name">添加服务商 / 打开服务商</span><span class="row-value">添加服务商 · 打开现有服务商</span><span class="row-state">入口</span></li>
+            <li class="setting-row" id="item-N06"><span class="row-name">启用服务商</span><span class="row-value control">每服务商一行 · 启用 / 停用</span><span class="row-state">即时</span></li>
+          </ul>
+          <details class="subgroup" id="provider-editor">
+            <summary>服务商编辑</summary>
+          <p class="card-note">按认证方式显示 API Key、Google Cloud ADC 或 ChatGPT 授权所需行。模型检查使用已保存的服务商配置。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N07"><span class="row-name">服务商预设</span><span class="row-value control">添加服务商时选择</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N08"><span class="row-name">名称</span><span class="row-value control">输入服务商名称</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N09"><span class="row-name">认证方式</span><span class="row-value control">API Key / ADC / ChatGPT 套餐 · 依预设可用</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N10"><span class="row-name">Google Cloud 项目 ID</span><span class="row-value control">ADC 时显示</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N11"><span class="row-name">区域</span><span class="row-value control">ADC 时显示 · 输入区域</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N12"><span class="row-name">ChatGPT 账号</span><span class="row-value">连接 / 重新授权套餐 / 断开</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-N13"><span class="row-name">接口地址</span><span class="row-value control">适用的认证方式下显示</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N14"><span class="row-name">服务商 API Key</span><span class="row-value control">输入框 · 可切换显示本次输入</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N15"><span class="row-name">检查所用模型与检查连接</span><span class="row-value">挑选检查模型 ▾ · 检查连接</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-N16"><span class="row-name">删除服务商</span><span class="row-value">二次确认 · 显示默认模型与角色分工受影响项</span><span class="row-state">操作</span></li>
+          </ul>
+          </details>
+          <details class="subgroup" id="model-catalog">
+            <summary>模型列表</summary>
+          <p class="card-note">模型列表保留按名称或 ID 筛选。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N17"><span class="row-name">获取模型列表并加入所选</span><span class="row-value">获取、搜索、勾选、加入</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-N21"><span class="row-name">启用模型</span><span class="row-value control">每模型一行 · 启用 / 停用</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-N22"><span class="row-name">删除模型</span><span class="row-value">二次确认</span><span class="row-state">操作</span></li>
+          </ul>
+          </details>
+          <details class="subgroup" id="model-create">
+            <summary>手动添加模型</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N18"><span class="row-name">模型 ID</span><span class="row-value control">输入模型 ID</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N19"><span class="row-name">显示名称</span><span class="row-value control">留空沿用模型 ID</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N20"><span class="row-name">上下文窗口（tokens）</span><span class="row-value control">Tokens · 与模型 ID 一起提交</span><span class="row-state">底部保存</span></li>
+          </ul>
+          </details>
+          <details class="subgroup" id="model-editor">
+            <summary>编辑模型参数</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N23"><span class="row-name">上下文窗口（tokens）</span><span class="row-value control">输入 Tokens</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N24"><span class="row-name">推理强度</span><span class="row-value control">无 / 低 / 中 / 高</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N25"><span class="row-name">支持视觉</span><span class="row-value control">开关</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N26"><span class="row-name">支持工具</span><span class="row-value control">开关</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N27"><span class="row-name">角标</span><span class="row-value control">无 / 新</span><span class="row-state">底部保存</span></li>
+          </ul>
+          </details>
+        </section>
+        <section class="setting-card" id="service" aria-labelledby="service-title">
+          <h3 id="service-title">服务模型分工</h3>
+          <details class="subgroup" id="roles" open>
+            <summary>模型角色</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N28"><span class="row-name">主力逻辑模型</span><span class="row-value control">指定模型 ▾ · 沿用默认模型</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N29"><span class="row-name">多模态视觉模型</span><span class="row-value control">指定模型 ▾ · 视觉启用时可选，支持沿用默认模型</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N30"><span class="row-name">后台与记忆</span><span class="row-value control">指定模型 ▾ · 沿用默认模型</span><span class="row-state">底部保存</span></li>
+          </ul>
+          </details>
+          <details class="subgroup" id="vision">
+            <summary>视觉参数</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N31"><span class="row-name">启用视觉模型</span><span class="row-value control">开关</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N32"><span class="row-name">服务商坐标格式</span><span class="row-value control">坐标格式 ▾ · 视觉启用时可选</span><span class="row-state">底部保存</span></li>
+          </ul>
+          </details>
+          <details class="subgroup" id="model-options">
+            <summary>可选功能</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N33"><span class="row-name">双模型接力</span><span class="row-value control">开关</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N34"><span class="row-name">电路网表先确认</span><span class="row-value control">开关</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N35"><span class="row-name">建议回复</span><span class="row-value control">开关</span><span class="row-state">底部保存</span></li>
+          </ul>
+          </details>
+        </section>
+        <section class="setting-card" id="search" aria-labelledby="search-title">
+          <h3 id="search-title">联网搜索</h3>
+          <p class="card-note">密钥存于本机后端。界面只显示当前来源和配置状态。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-N36"><span class="row-name">AnySearch API Key</span><span class="row-value control">当前来源 · 输入框，可切换显示本次输入</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-N37"><span class="row-name">测试搜索密钥</span><span class="row-value">测试填写的密钥 / 测试当前密钥</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-N38"><span class="row-name">清除已保存的搜索密钥</span><span class="row-value">清除本机保存值</span><span class="row-state">操作</span></li>
+          </ul>
+        </section>
+      </div>
+      <footer class="save-bar" aria-label="底部固定保存条示例">
+        <div><strong>联网搜索有未保存的修改</strong><p>保存范围为服务商、模型、服务分工或搜索密钥的当前编辑表单。</p></div>
+        <span class="save-button">保存</span>
+      </footer>
+    </section>
+
+    <section class="settings-page" id="profile" aria-labelledby="profile-title">
+      <header class="page-head">
+        <h2 id="profile-title">学习档案 <span lang="en">Learning Profile</span></h2>
+        <p>按画像三类查看记忆、填写偏好，并用作答证据回顾学习。</p>
+      </header>
+      <div class="settings-scroll" tabindex="0" aria-label="学习档案设置项">
+        <section class="setting-card" id="about" aria-labelledby="about-title">
+          <h3 id="about-title">关于我</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-A03"><span class="row-name">常学与关注领域</span><span class="row-value control">编程与计算机 / 数学与统计</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-M03"><span class="row-name">关于我</span><span class="row-value">称呼、专业与先验技能摘要</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-M08"><span class="row-name">路径与约定</span><span class="row-value">通用 MEMORY 中的路径与约定摘要</span><span class="row-state">只读</span></li>
+          </ul>
+          <details class="subgroup" id="memory-tools">
+            <summary>记忆管理</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-M01"><span class="row-name">写入前确认</span><span class="row-value control">开启</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-M02"><span class="row-name">待确认的记忆修改</span><span class="row-value">逐条同意或拒绝</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-M09"><span class="row-name">分组详情</span><span class="row-value">各组行展开 · 最近更新、概要和详情</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-M10"><span class="row-name">删除分组记忆</span><span class="row-value">从对应分组发起 · 二次确认 · 称呼保留</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-M11"><span class="row-name">用一句话修改记忆</span><span class="row-value">输入要记住、修改或忘掉的内容，然后发送</span><span class="row-state">操作</span></li>
+          </ul>
+          <p class="card-note">分组详情与删除入口随各组显示，待确认和一句话指令沿用当前记忆范围。</p>
+          </details>
+        </section>
+        <section class="setting-card" id="preferences" aria-labelledby="preferences-title">
+          <h3 id="preferences-title">学习偏好</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-M04"><span class="row-name">学习偏好</span><span class="row-value">已记住的讲解与互动偏好</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-P02"><span class="row-name">讲解偏好</span><span class="row-value control">先看例子</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-P03"><span class="row-name">互动偏好</span><span class="row-value control">先给提示</span><span class="row-state">底部保存</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="goals" aria-labelledby="goals-title">
+          <h3 id="goals-title">目标与习惯</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-M05"><span class="row-name">目标与习惯</span><span class="row-value">阶段目标、可用时间和学习习惯</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-M06"><span class="row-name">空间知识点</span><span class="row-value">空间名 → 知识点与已有状态</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-M07"><span class="row-name">通用知识点</span><span class="row-value">通用 → 知识点与已有状态</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-P01"><span class="row-name">背景与目标</span><span class="row-value control">背景与目标 · 最近在学什么</span><span class="row-state">底部保存</span></li>
+          </ul>
+          <details class="subgroup" id="review" open>
+            <summary>复盘与证据</summary>
+          <p class="card-note">示例范围为通用。查看单个空间时，单列本空间证据。证据不足时保留待巩固或待观察状态，掌握度由已记录证据计算。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-R01"><span class="row-name">待巩固</span><span class="row-value">查看所选范围内待巩固的知识点数</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-R02"><span class="row-name">改善中</span><span class="row-value">查看所选范围内处于改善中的知识点</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-R03"><span class="row-name">已掌握</span><span class="row-value">查看所选范围内达到掌握条件的知识点</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-R04"><span class="row-name">前后证据</span><span class="row-value">最初与最新证据 · 原话和推断依据分别标注</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-R05"><span class="row-name">当前待巩固问题</span><span class="row-value">主题 · 摘要 · 原话或推断依据</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-R06"><span class="row-name">同步阶段复盘到用户画像</span><span class="row-value">同步复盘至画像 · 仅用通用范围证据</span><span class="row-state">操作</span></li>
+          </ul>
+          </details>
+          <p class="card-note">空间知识点按所属空间查看。通用对话使用通用记忆，空间只使用通用记忆和本空间记忆。</p>
+        </section>
+      </div>
+      <footer class="save-bar" aria-label="底部固定保存条示例">
+        <div><strong>学习档案有未保存的修改</strong><p>保存范围为学习背景、讲解偏好和互动偏好。</p></div>
+        <span class="save-button">保存</span>
+      </footer>
+    </section>
+
+    <section class="settings-page" id="account" aria-labelledby="account-title">
+      <header class="page-head">
+        <h2 id="account-title">账号与数据 <span lang="en">Account &amp; Data</span></h2>
+        <p>管理本机账号、查看用量，并清理导入的演示数据。</p>
+      </header>
+      <div class="settings-scroll" tabindex="0" aria-label="账号与数据设置项">
+        <section class="setting-card" id="identity" aria-labelledby="identity-title">
+          <h3 id="identity-title">本机账号</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-A01"><span class="row-name">头像</span><span class="row-value">上传、更换或移除</span><span class="row-state">操作</span></li>
+            <li class="setting-row" id="item-A02"><span class="row-name">称呼</span><span class="row-value control">学习者</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-A04"><span class="row-name">学习偏好</span><span class="row-value"><a href="#preferences">去填写 → 学习档案 › 学习偏好</a></span><span class="row-state">入口</span></li>
+            <li class="setting-row" id="item-A05"><span class="row-name">初识引导对话</span><span class="row-value">重新进行初识对话</span><span class="row-state">操作</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="usage" aria-labelledby="usage-title">
+          <h3 id="usage-title">用量</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-U01"><span class="row-name">当前账号总计</span><span class="row-value">请求数 · 输入 / 输出 / 缓存 Tokens</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-U02"><span class="row-name">按学习空间拆分</span><span class="row-value">每空间一行 · 请求数与各类 Tokens</span><span class="row-state">只读</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="data" aria-labelledby="data-title">
+          <h3 id="data-title">本机数据</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-P04"><span class="row-name">清除演示数据</span><span class="row-value">清除本账号导入的演示空间与日程</span><span class="row-state">操作</span></li>
+          </ul>
+        </section>
+      </div>
+      <footer class="save-bar" aria-label="底部固定保存条示例">
+        <div><strong>称呼有未保存的修改</strong><p>保存范围为称呼。</p></div>
+        <span class="save-button">保存</span>
+      </footer>
+    </section>
+
+    <section class="settings-page" id="advanced" aria-labelledby="advanced-title">
+      <header class="page-head">
+        <h2 id="advanced-title">高级 <span lang="en">Advanced</span></h2>
+        <p>管理运行权限、开发者工作区和技能。</p>
+      </header>
+      <div class="settings-scroll" tabindex="0" aria-label="高级设置项">
+        <section class="setting-card" id="permissions" aria-labelledby="permissions-title">
+          <h3 id="permissions-title">运行权限与工作区</h3>
+          <p class="card-note">开发者模式开启、有工作区路径或文件写入自动批准开启时，显示下方两个工作区设置。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-G16"><span class="row-name">运行前批准</span><span class="row-value control">开启 · AI 运行沙盒代码前请你批准</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-W01"><span class="row-name">开发者模式</span><span class="row-value control">开关 · 关闭时解除工作区绑定和自动批准</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-W02"><span class="row-name">信任的工作区文件夹</span><span class="row-value control">选择文件夹 / 粘贴路径</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-W03"><span class="row-name">文件写入自动批准</span><span class="row-value control">开关 · 针对已保存的工作区，终端命令仍需批准</span><span class="row-state">即时</span></li>
+          </ul>
+        </section>
+        <section class="setting-card" id="custom" aria-labelledby="custom-title">
+          <h3 id="custom-title">自定义技能</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-S01"><span class="row-name">上传 Skill 文件</span><span class="row-value">选择文件 → 预填草稿</span><span class="row-state">入口</span></li>
+            <li class="setting-row" id="item-S02"><span class="row-name">新建技能</span><span class="row-value">打开空白草稿</span><span class="row-state">入口</span></li>
+            <li class="setting-row" id="item-S07"><span class="row-name">启用自定义技能</span><span class="row-value control">每技能一行 · 启用 / 停用</span><span class="row-state">即时</span></li>
+            <li class="setting-row" id="item-S08"><span class="row-name">删除自定义技能</span><span class="row-value">从对应技能行删除</span><span class="row-state">操作</span></li>
+          </ul>
+          <details class="subgroup" id="skill-editor">
+            <summary>技能草稿</summary>
+          <p class="card-note">创建或导入后，统一通过当前草稿的保存条保存并启用。</p>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-S03"><span class="row-name">技能名称</span><span class="row-value control">输入名称</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-S04"><span class="row-name">挂载角色</span><span class="row-value control">支线执行 / 平行对话 / 空间主线</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-S05"><span class="row-name">触发关键词</span><span class="row-value control">逗号分隔 · 可选</span><span class="row-state">底部保存</span></li>
+            <li class="setting-row" id="item-S06"><span class="row-name">Skill 指令内容</span><span class="row-value control">输入或导入的指令</span><span class="row-state">底部保存</span></li>
+          </ul>
+          </details>
+        </section>
+        <section class="setting-card" id="system" aria-labelledby="system-title">
+          <h3 id="system-title">系统文件技能</h3>
+          <details class="subgroup" id="system-read">
+            <summary>读文件</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-S09"><span class="row-name">读 PDF</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S10"><span class="row-name">读 Word</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S11"><span class="row-name">读 PPT</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S12"><span class="row-name">读 Excel / CSV</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+          </ul>
+          </details>
+          <details class="subgroup" id="system-make">
+            <summary>做文件</summary>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-S13"><span class="row-name">做 Word</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S14"><span class="row-name">做 PPT</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S15"><span class="row-name">做 Excel</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S16"><span class="row-name">做 PDF</span><span class="row-value">查看指令</span><span class="row-state">只读</span></li>
+          </ul>
+          </details>
+        </section>
+        <section class="setting-card" id="teaching" aria-labelledby="teaching-title">
+          <h3 id="teaching-title">核心教学技能</h3>
+          <ul class="settings-rows">
+            <li class="setting-row" id="item-S17"><span class="row-name">深度原理精讲</span><span class="row-value">支线优先注入</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S18"><span class="row-name">启发式带练与诊断</span><span class="row-value">支线优先注入</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S19"><span class="row-name">结构化图解讲义构建</span><span class="row-value">支线优先注入</span><span class="row-state">只读</span></li>
+            <li class="setting-row" id="item-S20"><span class="row-name">学习路线规划</span><span class="row-value">项目主线专属</span><span class="row-state">只读</span></li>
+          </ul>
+        </section>
+      </div>
+      <footer class="save-bar" aria-label="底部固定保存条示例">
+        <div><strong>工作区文件夹有未保存的修改</strong><p>保存范围为工作区路径或新建技能的当前编辑表单。</p></div>
+        <span class="save-button">保存</span>
+      </footer>
+    </section>
+
+    <section class="map" id="mapping" aria-labelledby="map-title">
+      <h2 id="map-title">设置项对照表</h2>
+      <p class="map-intro">105 项，覆盖现有九个全局设置页及其子界面。字段、独立动作和只读区块纳入计数，动态列表按条目模板计数。选项、列表筛选、重试、反馈状态和重复入口的控件变体随所属条目说明。</p>
+      <div class="table-scroll" tabindex="0" aria-label="可横向滚动的设置项对照表">
+        <table aria-labelledby="map-title">
+          <thead><tr><th scope="col">编号</th><th scope="col">现在在哪里</th><th scope="col">以后在哪里</th><th scope="col">生效方式</th></tr></thead>
+          <tbody>
+          <tr data-setting="G01"><th scope="row">G01</th><td>通用 › 外观与排版 › 语言 / Language<small><span>SettingsDialog.tsx:415–422</span></small></td><td><a href="#appearance">外观与通用 › 界面与排版 › 语言 / Language</a></td><td>即时</td></tr>
+          <tr data-setting="G02"><th scope="row">G02</th><td>通用 › 外观与排版 › 主题<small><span>SettingsDialog.tsx:423–430</span></small></td><td><a href="#appearance">外观与通用 › 界面与排版 › 主题</a></td><td>即时</td></tr>
+          <tr data-setting="G03"><th scope="row">G03</th><td>通用 › 外观与排版 › 对话字号<small><span>SettingsDialog.tsx:431–438</span></small></td><td><a href="#appearance">外观与通用 › 界面与排版 › 对话字号</a></td><td>即时</td></tr>
+          <tr data-setting="G04"><th scope="row">G04</th><td>通用 › 外观与排版 › 对话列宽<small><span>SettingsDialog.tsx:439–446</span></small></td><td><a href="#appearance">外观与通用 › 界面与排版 › 对话列宽</a></td><td>即时</td></tr>
+          <tr data-setting="G05"><th scope="row">G05</th><td>通用 › 外观与排版 › 界面动效<small><span>SettingsDialog.tsx:447–454</span></small></td><td><a href="#appearance">外观与通用 › 界面与排版 › 界面动效</a></td><td>即时</td></tr>
+          <tr data-setting="G06"><th scope="row">G06</th><td>通用 › 桌面 › 关闭时最小化到托盘<small><span>SettingsDialog.tsx:362–395</span></small></td><td><a href="#desktop">外观与通用 › 桌面 › 关闭时最小化到托盘</a></td><td>即时</td></tr>
+          <tr data-setting="G07"><th scope="row">G07</th><td>通用 › 桌面 › 开机自启<small><span>SettingsDialog.tsx:362–395</span></small></td><td><a href="#desktop">外观与通用 › 桌面 › 开机自启</a></td><td>即时</td></tr>
+          <tr data-setting="G08"><th scope="row">G08</th><td>通用 › 软件更新 › 当前版本与检查更新<small><span>UpdateRows.tsx:67–76</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 软件版本</a></td><td>操作</td></tr>
+          <tr data-setting="G09"><th scope="row">G09</th><td>通用 › 软件更新 › 下载更新<small><span>UpdateRows.tsx:77–90</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 下载更新</a></td><td>操作</td></tr>
+          <tr data-setting="G10"><th scope="row">G10</th><td>通用 › 软件更新 › 重启并安装<small><span>UpdateRows.tsx:91–97, 105–107</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 安装更新</a></td><td>操作</td></tr>
+          <tr data-setting="G11"><th scope="row">G11</th><td>通用 › 软件更新 › 更新说明<small><span>UpdateRows.tsx:99–104</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 更新说明</a></td><td>只读</td></tr>
+          <tr data-setting="G12"><th scope="row">G12</th><td>通用 › 软件更新 › 自动检查更新<small><span>UpdateRows.tsx:108–124</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 自动检查更新</a></td><td>即时</td></tr>
+          <tr data-setting="G13"><th scope="row">G13</th><td>通用 › 软件更新 › 自动下载<small><span>UpdateRows.tsx:108–124</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 自动下载</a></td><td>即时</td></tr>
+          <tr data-setting="G14"><th scope="row">G14</th><td>通用 › 软件更新 › 退出时自动安装已下载的更新<small><span>UpdateRows.tsx:108–124</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 退出时自动安装已下载的更新</a></td><td>即时</td></tr>
+          <tr data-setting="G15"><th scope="row">G15</th><td>通用 › 软件更新 › 更新地址<small><span>UpdateRows.tsx:125–138</span></small></td><td><a href="#updates">外观与通用 › 软件更新 › 更新地址</a></td><td>底部保存</td></tr>
+          <tr data-setting="G16"><th scope="row">G16</th><td>通用 › 运行前批准<small><span>SettingsDialog.tsx:455, 462–494</span></small></td><td><a href="#permissions">高级 › 运行权限与工作区 › 运行前批准</a></td><td>即时</td></tr>
+          <tr data-setting="A01"><th scope="row">A01</th><td>个人资料 › 本机学习档案 › 头像<small><span>SettingsDialog.tsx:627–717</span></small></td><td><a href="#identity">账号与数据 › 本机账号 › 头像</a></td><td>操作</td></tr>
+          <tr data-setting="A02"><th scope="row">A02</th><td>个人资料 › 本机学习档案 › 称呼<small><span>SettingsDialog.tsx:719–740</span></small></td><td><a href="#identity">账号与数据 › 本机账号 › 称呼</a></td><td>底部保存</td></tr>
+          <tr data-setting="A03"><th scope="row">A03</th><td>个人资料 › 本机学习档案 › 常学与关注领域<small><span>SettingsDialog.tsx:597–625, 742–763</span></small></td><td><a href="#about">学习档案 › 关于我 › 常学与关注领域</a></td><td>即时</td></tr>
+          <tr data-setting="A04"><th scope="row">A04</th><td>个人资料 › 本机学习档案 › 学习偏好<small><span>SettingsDialog.tsx:765–769</span></small></td><td><a href="#identity">账号与数据 › 本机账号 › 学习偏好</a></td><td>入口</td></tr>
+          <tr data-setting="A05"><th scope="row">A05</th><td>个人资料 › 本机学习档案 › 初识引导对话<small><span>SettingsDialog.tsx:771–789</span></small></td><td><a href="#identity">账号与数据 › 本机账号 › 初识引导对话</a></td><td>操作</td></tr>
+          <tr data-setting="U01"><th scope="row">U01</th><td>用量 › 当前账号总计<small><span>SettingsDialog.tsx:797–825</span></small></td><td><a href="#usage">账号与数据 › 用量 › 当前账号总计</a></td><td>只读</td></tr>
+          <tr data-setting="U02"><th scope="row">U02</th><td>用量 › 按学习空间拆分<small><span>SettingsDialog.tsx:826–842</span></small></td><td><a href="#usage">账号与数据 › 用量 › 按学习空间拆分</a></td><td>只读</td></tr>
+          <tr data-setting="M01"><th scope="row">M01</th><td>记忆 › 记忆页头 › 写入前确认<small><span>MemorySettingsPane.tsx:132–140, 290–306</span></small></td><td><a href="#memory-tools">学习档案 › 关于我 › 记忆管理 › 写入前确认</a></td><td>即时</td></tr>
+          <tr data-setting="M02"><th scope="row">M02</th><td>记忆 › 记忆页头 › 待确认的记忆修改<small><span>MemorySettingsPane.tsx:161–170, 309–320</span></small></td><td><a href="#memory-tools">学习档案 › 关于我 › 记忆管理 › 待确认的记忆修改</a></td><td>操作</td></tr>
+          <tr data-setting="M03"><th scope="row">M03</th><td>记忆 › 关于你 › 关于我<small><span>MemorySettingsPane.tsx:102–122, 213–235, 324</span></small></td><td><a href="#about">学习档案 › 关于我 › 关于我</a></td><td>只读</td></tr>
+          <tr data-setting="M04"><th scope="row">M04</th><td>记忆 › 关于你 › 学习偏好<small><span>MemorySettingsPane.tsx:102–122, 213–235, 324</span></small></td><td><a href="#preferences">学习档案 › 学习偏好 › 学习偏好</a></td><td>只读</td></tr>
+          <tr data-setting="M05"><th scope="row">M05</th><td>记忆 › 关于你 › 目标与习惯<small><span>MemorySettingsPane.tsx:102–122, 213–235, 324</span></small></td><td><a href="#goals">学习档案 › 目标与习惯 › 目标与习惯</a></td><td>只读</td></tr>
+          <tr data-setting="M06"><th scope="row">M06</th><td>记忆 › 学习主题 › 空间知识点<small><span>MemorySettingsPane.tsx:102–129, 325</span></small></td><td><a href="#goals">学习档案 › 目标与习惯 › 空间知识点</a></td><td>只读</td></tr>
+          <tr data-setting="M07"><th scope="row">M07</th><td>记忆 › 学习主题 › 通用知识点<small><span>MemorySettingsPane.tsx:102–129, 325</span></small></td><td><a href="#goals">学习档案 › 目标与习惯 › 通用知识点</a></td><td>只读</td></tr>
+          <tr data-setting="M08"><th scope="row">M08</th><td>记忆 › 环境与资料 › 路径与约定<small><span>MemorySettingsPane.tsx:102–122, 326</span></small></td><td><a href="#about">学习档案 › 关于我 › 路径与约定</a></td><td>只读</td></tr>
+          <tr data-setting="M09"><th scope="row">M09</th><td>记忆 › 详情页 › 分组详情<small><span>MemorySettingsPane.tsx:206–235, 244–283</span></small></td><td><a href="#memory-tools">学习档案 › 关于我 › 记忆管理 › 分组详情</a></td><td>只读</td></tr>
+          <tr data-setting="M10"><th scope="row">M10</th><td>记忆 › 详情页 › 删除分组记忆<small><span>MemorySettingsPane.tsx:172–204, 255–264, 283</span></small></td><td><a href="#memory-tools">学习档案 › 关于我 › 记忆管理 › 删除分组记忆</a></td><td>操作</td></tr>
+          <tr data-setting="M11"><th scope="row">M11</th><td>记忆 › 底部输入 › 用一句话修改记忆<small><span>MemorySettingsPane.tsx:142–159, 331–347</span></small></td><td><a href="#memory-tools">学习档案 › 关于我 › 记忆管理 › 用一句话修改记忆</a></td><td>操作</td></tr>
+          <tr data-setting="P01"><th scope="row">P01</th><td>学习偏好 › 学习偏好表单 › 学习背景<small><span>SettingsDialog.tsx:497–544</span></small></td><td><a href="#goals">学习档案 › 目标与习惯 › 背景与目标</a></td><td>底部保存</td></tr>
+          <tr data-setting="P02"><th scope="row">P02</th><td>学习偏好 › 学习偏好表单 › 讲解偏好<small><span>SettingsDialog.tsx:497–544</span></small></td><td><a href="#preferences">学习档案 › 学习偏好 › 讲解偏好</a></td><td>底部保存</td></tr>
+          <tr data-setting="P03"><th scope="row">P03</th><td>学习偏好 › 学习偏好表单 › 互动偏好<small><span>SettingsDialog.tsx:497–544</span></small></td><td><a href="#preferences">学习档案 › 学习偏好 › 互动偏好</a></td><td>底部保存</td></tr>
+          <tr data-setting="P04"><th scope="row">P04</th><td>学习偏好 › 演示数据 › 清除演示数据<small><span>SettingsDialog.tsx:546–562</span></small></td><td><a href="#data">账号与数据 › 本机数据 › 清除演示数据</a></td><td>操作</td></tr>
+          <tr data-setting="R01"><th scope="row">R01</th><td>复盘 › 复盘概览 › 待巩固卡点<small><span>SettingsDialog.tsx:867–888</span></small></td><td><a href="#review">学习档案 › 目标与习惯 › 复盘与证据 › 待巩固</a></td><td>只读</td></tr>
+          <tr data-setting="R02"><th scope="row">R02</th><td>复盘 › 复盘概览 › 改善演进中<small><span>SettingsDialog.tsx:876–892</span></small></td><td><a href="#review">学习档案 › 目标与习惯 › 复盘与证据 › 改善中</a></td><td>只读</td></tr>
+          <tr data-setting="R03"><th scope="row">R03</th><td>复盘 › 复盘概览 › 已攻克掌握<small><span>SettingsDialog.tsx:876–896</span></small></td><td><a href="#review">学习档案 › 目标与习惯 › 复盘与证据 › 已掌握</a></td><td>只读</td></tr>
+          <tr data-setting="R04"><th scope="row">R04</th><td>复盘 › 原话对比 › 认知蜕变记录<small><span>SettingsDialog.tsx:847–865, 899–925</span></small></td><td><a href="#review">学习档案 › 目标与习惯 › 复盘与证据 › 前后证据</a></td><td>只读</td></tr>
+          <tr data-setting="R05"><th scope="row">R05</th><td>复盘 › 盲区清单 › 当前待巩固盲区<small><span>SettingsDialog.tsx:927–940</span></small></td><td><a href="#review">学习档案 › 目标与习惯 › 复盘与证据 › 当前待巩固问题</a></td><td>只读</td></tr>
+          <tr data-setting="R06"><th scope="row">R06</th><td>复盘 › 用户画像同步 › 同步阶段复盘到用户画像<small><span>SettingsDialog.tsx:942–970</span></small></td><td><a href="#review">学习档案 › 目标与习惯 › 复盘与证据 › 同步阶段复盘到用户画像</a></td><td>操作</td></tr>
+          <tr data-setting="N01"><th scope="row">N01</th><td>模型接入 › 后端状态与检测<small><span>ModelAccessCard.tsx:160–181, 213–224</span></small></td><td><a href="#defaults">AI 与模型 › 默认对话模型 › 后端状态与检测</a></td><td>操作</td></tr>
+          <tr data-setting="N02"><th scope="row">N02</th><td>模型接入 › 默认对话模型 › 默认模型<small><span>ModelAccessCard.tsx:95–114, 239–278</span></small></td><td><a href="#defaults">AI 与模型 › 默认对话模型 › 默认模型</a></td><td>即时</td></tr>
+          <tr data-setting="N03"><th scope="row">N03</th><td>模型接入 › 默认对话模型 › 保存并测试<small><span>ModelAccessCard.tsx:149–158, 279–307</span></small></td><td><a href="#defaults">AI 与模型 › 默认对话模型 › 验证连接</a></td><td>操作</td></tr>
+          <tr data-setting="N04"><th scope="row">N04</th><td>模型接入 › 默认对话模型 › 默认思考深度<small><span>SettingsDialog.tsx:283, 976–999</span></small></td><td><a href="#defaults">AI 与模型 › 默认对话模型 › 默认思考深度</a></td><td>即时</td></tr>
+          <tr data-setting="N05"><th scope="row">N05</th><td>模型接入 › 模型服务商 › 添加服务商 / 打开服务商<small><span>ModelAccessCard.tsx:313–368</span> · <span>ProviderList.tsx:22–62</span></small></td><td><a href="#providers">AI 与模型 › 模型服务商 › 添加服务商 / 打开服务商</a></td><td>入口</td></tr>
+          <tr data-setting="N06"><th scope="row">N06</th><td>模型接入 › 模型服务商 › 启用服务商<small><span>ProviderList.tsx:63–74</span> · <span>ModelAccessCard.tsx:336–345</span></small></td><td><a href="#providers">AI 与模型 › 模型服务商 › 启用服务商</a></td><td>即时</td></tr>
+          <tr data-setting="N07"><th scope="row">N07</th><td>模型接入 › 服务商编辑 › 服务商预设<small><span>ProviderEditor.tsx:279–289</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 服务商预设</a></td><td>底部保存</td></tr>
+          <tr data-setting="N08"><th scope="row">N08</th><td>模型接入 › 服务商编辑 › 名称<small><span>ProviderEditor.tsx:291–294</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 名称</a></td><td>底部保存</td></tr>
+          <tr data-setting="N09"><th scope="row">N09</th><td>模型接入 › 服务商编辑 › 认证方式<small><span>ProviderEditor.tsx:295–320</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 认证方式</a></td><td>底部保存</td></tr>
+          <tr data-setting="N10"><th scope="row">N10</th><td>模型接入 › 服务商编辑 › Google Cloud 项目 ID<small><span>ProviderEditor.tsx:321–325</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › Google Cloud 项目 ID</a></td><td>底部保存</td></tr>
+          <tr data-setting="N11"><th scope="row">N11</th><td>模型接入 › 服务商编辑 › 区域<small><span>ProviderEditor.tsx:326–330</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 区域</a></td><td>底部保存</td></tr>
+          <tr data-setting="N12"><th scope="row">N12</th><td>模型接入 › 服务商编辑 › ChatGPT 账号<small><span>ProviderEditor.tsx:198–252, 333–356</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › ChatGPT 账号</a></td><td>操作</td></tr>
+          <tr data-setting="N13"><th scope="row">N13</th><td>模型接入 › 服务商编辑 › 接口地址<small><span>ProviderEditor.tsx:358–377</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 接口地址</a></td><td>底部保存</td></tr>
+          <tr data-setting="N14"><th scope="row">N14</th><td>模型接入 › 服务商编辑 › 服务商 API Key<small><span>ProviderEditor.tsx:379–404</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 服务商 API Key</a></td><td>底部保存</td></tr>
+          <tr data-setting="N15"><th scope="row">N15</th><td>模型接入 › 服务商编辑 › 检查所用模型与检查连接<small><span>ProviderEditor.tsx:409–425</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 检查所用模型与检查连接</a></td><td>操作</td></tr>
+          <tr data-setting="N16"><th scope="row">N16</th><td>模型接入 › 服务商编辑 › 删除服务商<small><span>ProviderEditor.tsx:261–271, 487–499</span></small></td><td><a href="#provider-editor">AI 与模型 › 模型服务商 › 服务商编辑 › 删除服务商</a></td><td>操作</td></tr>
+          <tr data-setting="N17"><th scope="row">N17</th><td>模型接入 › 服务商编辑 › 可用模型 › 获取模型列表并加入所选<small><span>ProviderEditor.tsx:442–451, 506–551</span></small></td><td><a href="#model-catalog">AI 与模型 › 模型服务商 › 模型列表 › 获取模型列表并加入所选</a></td><td>操作</td></tr>
+          <tr data-setting="N18"><th scope="row">N18</th><td>模型接入 › 服务商编辑 › 手动添加模型 › 模型 ID<small><span>ProviderEditor.tsx:452–459, 468–480</span></small></td><td><a href="#model-create">AI 与模型 › 模型服务商 › 手动添加模型 › 模型 ID</a></td><td>底部保存</td></tr>
+          <tr data-setting="N19"><th scope="row">N19</th><td>模型接入 › 服务商编辑 › 手动添加模型 › 显示名称<small><span>ProviderEditor.tsx:460–463, 468–480</span></small></td><td><a href="#model-create">AI 与模型 › 模型服务商 › 手动添加模型 › 显示名称</a></td><td>底部保存</td></tr>
+          <tr data-setting="N20"><th scope="row">N20</th><td>模型接入 › 服务商编辑 › 手动添加模型 › 上下文窗口<small><span>ProviderEditor.tsx:464–480</span></small></td><td><a href="#model-create">AI 与模型 › 模型服务商 › 手动添加模型 › 上下文窗口（tokens）</a></td><td>底部保存</td></tr>
+          <tr data-setting="N21"><th scope="row">N21</th><td>模型接入 › 已添加模型列表 › 启用模型<small><span>ModelList.tsx:52–79</span> · <span>ProviderEditor.tsx:429–432</span></small></td><td><a href="#model-catalog">AI 与模型 › 模型服务商 › 模型列表 › 启用模型</a></td><td>即时</td></tr>
+          <tr data-setting="N22"><th scope="row">N22</th><td>模型接入 › 已添加模型列表 › 删除模型<small><span>ModelList.tsx:96–113</span> · <span>ProviderEditor.tsx:433–437</span></small></td><td><a href="#model-catalog">AI 与模型 › 模型服务商 › 模型列表 › 删除模型</a></td><td>操作</td></tr>
+          <tr data-setting="N23"><th scope="row">N23</th><td>模型接入 › 编辑模型 › 上下文窗口（tokens）<small><span>ModelList.tsx:81–83, 119–125, 165–174</span></small></td><td><a href="#model-editor">AI 与模型 › 模型服务商 › 编辑模型参数 › 上下文窗口（tokens）</a></td><td>底部保存</td></tr>
+          <tr data-setting="N24"><th scope="row">N24</th><td>模型接入 › 编辑模型 › 推理强度<small><span>ModelList.tsx:84–86, 126–136, 165–174</span></small></td><td><a href="#model-editor">AI 与模型 › 模型服务商 › 编辑模型参数 › 推理强度</a></td><td>底部保存</td></tr>
+          <tr data-setting="N25"><th scope="row">N25</th><td>模型接入 › 编辑模型 › 支持视觉<small><span>ModelList.tsx:87–89, 137–140, 165–174</span></small></td><td><a href="#model-editor">AI 与模型 › 模型服务商 › 编辑模型参数 › 支持视觉</a></td><td>底部保存</td></tr>
+          <tr data-setting="N26"><th scope="row">N26</th><td>模型接入 › 编辑模型 › 支持工具<small><span>ModelList.tsx:90–92, 141–144, 165–174</span></small></td><td><a href="#model-editor">AI 与模型 › 模型服务商 › 编辑模型参数 › 支持工具</a></td><td>底部保存</td></tr>
+          <tr data-setting="N27"><th scope="row">N27</th><td>模型接入 › 编辑模型 › 角标<small><span>ModelList.tsx:93–95, 145–174</span></small></td><td><a href="#model-editor">AI 与模型 › 模型服务商 › 编辑模型参数 › 角标</a></td><td>底部保存</td></tr>
+          <tr data-setting="N28"><th scope="row">N28</th><td>模型接入 › 服务模型分工 › 逻辑 › 主力逻辑模型<small><span>ServiceModelsSection.tsx:39–43, 268–297, 341–365</span></small></td><td><a href="#roles">AI 与模型 › 服务模型分工 › 模型角色 › 主力逻辑模型</a></td><td>底部保存</td></tr>
+          <tr data-setting="N29"><th scope="row">N29</th><td>模型接入 › 服务模型分工 › 视觉 › 多模态视觉模型<small><span>ServiceModelsSection.tsx:39–43, 325–385</span></small></td><td><a href="#roles">AI 与模型 › 服务模型分工 › 模型角色 › 多模态视觉模型</a></td><td>底部保存</td></tr>
+          <tr data-setting="N30"><th scope="row">N30</th><td>模型接入 › 服务模型分工 › 后台与记忆 › 后台与记忆<small><span>ServiceModelsSection.tsx:39–43, 268–297, 341–365</span></small></td><td><a href="#roles">AI 与模型 › 服务模型分工 › 模型角色 › 后台与记忆</a></td><td>底部保存</td></tr>
+          <tr data-setting="N31"><th scope="row">N31</th><td>模型接入 › 视觉弹窗 › 启用视觉模型<small><span>ServiceModelsSection.tsx:329–340</span></small></td><td><a href="#vision">AI 与模型 › 服务模型分工 › 视觉参数 › 启用视觉模型</a></td><td>底部保存</td></tr>
+          <tr data-setting="N32"><th scope="row">N32</th><td>模型接入 › 视觉弹窗 › 服务商坐标格式<small><span>ServiceModelsSection.tsx:30–37, 367–382</span></small></td><td><a href="#vision">AI 与模型 › 服务模型分工 › 视觉参数 › 服务商坐标格式</a></td><td>底部保存</td></tr>
+          <tr data-setting="N33"><th scope="row">N33</th><td>模型接入 › 可选功能弹窗 › 双模型接力<small><span>ServiceModelsSection.tsx:389–399</span></small></td><td><a href="#model-options">AI 与模型 › 服务模型分工 › 可选功能 › 双模型接力</a></td><td>底部保存</td></tr>
+          <tr data-setting="N34"><th scope="row">N34</th><td>模型接入 › 可选功能弹窗 › 电路网表先确认<small><span>ServiceModelsSection.tsx:400–407</span></small></td><td><a href="#model-options">AI 与模型 › 服务模型分工 › 可选功能 › 电路网表先确认</a></td><td>底部保存</td></tr>
+          <tr data-setting="N35"><th scope="row">N35</th><td>模型接入 › 可选功能弹窗 › 建议回复<small><span>ServiceModelsSection.tsx:408–413</span></small></td><td><a href="#model-options">AI 与模型 › 服务模型分工 › 可选功能 › 建议回复</a></td><td>底部保存</td></tr>
+          <tr data-setting="N36"><th scope="row">N36</th><td>模型接入 › 联网搜索 › AnySearch API Key<small><span>SearchKeyCard.tsx:53–60, 75–110</span></small></td><td><a href="#search">AI 与模型 › 联网搜索 › AnySearch API Key</a></td><td>底部保存</td></tr>
+          <tr data-setting="N37"><th scope="row">N37</th><td>模型接入 › 联网搜索 › 测试搜索密钥<small><span>SearchKeyCard.tsx:68–72, 110–113</span></small></td><td><a href="#search">AI 与模型 › 联网搜索 › 测试搜索密钥</a></td><td>操作</td></tr>
+          <tr data-setting="N38"><th scope="row">N38</th><td>模型接入 › 联网搜索 › 清除已保存的搜索密钥<small><span>SearchKeyCard.tsx:62–67, 110–116</span></small></td><td><a href="#search">AI 与模型 › 联网搜索 › 清除已保存的搜索密钥</a></td><td>操作</td></tr>
+          <tr data-setting="W01"><th scope="row">W01</th><td>开发者工具 › 开发者模式<small><span>SettingsDialog.tsx:1001–1018, 1035–1052</span></small></td><td><a href="#permissions">高级 › 运行权限与工作区 › 开发者模式</a></td><td>即时</td></tr>
+          <tr data-setting="W02"><th scope="row">W02</th><td>开发者工具 › 信任的工作区文件夹<small><span>SettingsDialog.tsx:1019–1032, 1053–1077</span></small></td><td><a href="#permissions">高级 › 运行权限与工作区 › 信任的工作区文件夹</a></td><td>底部保存</td></tr>
+          <tr data-setting="W03"><th scope="row">W03</th><td>开发者工具 › 文件写入自动批准<small><span>SettingsDialog.tsx:1078–1088</span></small></td><td><a href="#permissions">高级 › 运行权限与工作区 › 文件写入自动批准</a></td><td>即时</td></tr>
+          <tr data-setting="S01"><th scope="row">S01</th><td>技能 › 技能页头 › 上传 Skill 文件<small><span>SettingsDialog.tsx:1106–1133, 1214–1234, 1269–1283</span></small></td><td><a href="#custom">高级 › 自定义技能 › 上传 Skill 文件</a></td><td>入口</td></tr>
+          <tr data-setting="S02"><th scope="row">S02</th><td>技能 › 技能页头 › 新建技能<small><span>SettingsDialog.tsx:1284–1295</span></small></td><td><a href="#custom">高级 › 自定义技能 › 新建技能</a></td><td>入口</td></tr>
+          <tr data-setting="S03"><th scope="row">S03</th><td>技能 › 技能表单 › 技能名称<small><span>SettingsDialog.tsx:1300–1312</span></small></td><td><a href="#skill-editor">高级 › 自定义技能 › 技能草稿 › 技能名称</a></td><td>底部保存</td></tr>
+          <tr data-setting="S04"><th scope="row">S04</th><td>技能 › 技能表单 › 挂载角色<small><span>SettingsDialog.tsx:1094–1098, 1313–1316</span></small></td><td><a href="#skill-editor">高级 › 自定义技能 › 技能草稿 › 挂载角色</a></td><td>底部保存</td></tr>
+          <tr data-setting="S05"><th scope="row">S05</th><td>技能 › 技能表单 › 触发关键词<small><span>SettingsDialog.tsx:1319–1328</span></small></td><td><a href="#skill-editor">高级 › 自定义技能 › 技能草稿 › 触发关键词</a></td><td>底部保存</td></tr>
+          <tr data-setting="S06"><th scope="row">S06</th><td>技能 › 技能表单 › Skill 指令内容<small><span>SettingsDialog.tsx:1236–1246, 1330–1355</span></small></td><td><a href="#skill-editor">高级 › 自定义技能 › 技能草稿 › Skill 指令内容</a></td><td>底部保存</td></tr>
+          <tr data-setting="S07"><th scope="row">S07</th><td>技能 › 我上传 / 创建的技能 › 启用自定义技能<small><span>SettingsDialog.tsx:1360–1388</span></small></td><td><a href="#custom">高级 › 自定义技能 › 启用自定义技能</a></td><td>即时</td></tr>
+          <tr data-setting="S08"><th scope="row">S08</th><td>技能 › 我上传 / 创建的技能 › 删除自定义技能<small><span>SettingsDialog.tsx:1389–1403</span></small></td><td><a href="#custom">高级 › 自定义技能 › 删除自定义技能</a></td><td>操作</td></tr>
+          <tr data-setting="S09"><th scope="row">S09</th><td>技能 › 系统技能 › 读文件 › 读 PDF<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-read">高级 › 系统文件技能 › 读文件 › 读 PDF</a></td><td>只读</td></tr>
+          <tr data-setting="S10"><th scope="row">S10</th><td>技能 › 系统技能 › 读文件 › 读 Word<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-read">高级 › 系统文件技能 › 读文件 › 读 Word</a></td><td>只读</td></tr>
+          <tr data-setting="S11"><th scope="row">S11</th><td>技能 › 系统技能 › 读文件 › 读 PPT<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-read">高级 › 系统文件技能 › 读文件 › 读 PPT</a></td><td>只读</td></tr>
+          <tr data-setting="S12"><th scope="row">S12</th><td>技能 › 系统技能 › 读文件 › 读 Excel / CSV<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-read">高级 › 系统文件技能 › 读文件 › 读 Excel / CSV</a></td><td>只读</td></tr>
+          <tr data-setting="S13"><th scope="row">S13</th><td>技能 › 系统技能 › 做文件 › 做 Word<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-make">高级 › 系统文件技能 › 做文件 › 做 Word</a></td><td>只读</td></tr>
+          <tr data-setting="S14"><th scope="row">S14</th><td>技能 › 系统技能 › 做文件 › 做 PPT<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-make">高级 › 系统文件技能 › 做文件 › 做 PPT</a></td><td>只读</td></tr>
+          <tr data-setting="S15"><th scope="row">S15</th><td>技能 › 系统技能 › 做文件 › 做 Excel<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-make">高级 › 系统文件技能 › 做文件 › 做 Excel</a></td><td>只读</td></tr>
+          <tr data-setting="S16"><th scope="row">S16</th><td>技能 › 系统技能 › 做文件 › 做 PDF<small><span>SettingsDialog.tsx:1135–1188</span> · <span>system_skills.py:13–29</span></small></td><td><a href="#system-make">高级 › 系统文件技能 › 做文件 › 做 PDF</a></td><td>只读</td></tr>
+          <tr data-setting="S17"><th scope="row">S17</th><td>技能 › 系统内置核心教学技能 › 深度原理精讲<small><span>SettingsDialog.tsx:129–135, 1406–1411</span></small></td><td><a href="#teaching">高级 › 核心教学技能 › 深度原理精讲</a></td><td>只读</td></tr>
+          <tr data-setting="S18"><th scope="row">S18</th><td>技能 › 系统内置核心教学技能 › 启发式带练与诊断<small><span>SettingsDialog.tsx:136–141, 1406–1411</span></small></td><td><a href="#teaching">高级 › 核心教学技能 › 启发式带练与诊断</a></td><td>只读</td></tr>
+          <tr data-setting="S19"><th scope="row">S19</th><td>技能 › 系统内置核心教学技能 › 结构化图解讲义构建<small><span>SettingsDialog.tsx:142–147, 1406–1411</span></small></td><td><a href="#teaching">高级 › 核心教学技能 › 结构化图解讲义构建</a></td><td>只读</td></tr>
+          <tr data-setting="S20"><th scope="row">S20</th><td>技能 › 系统内置核心教学技能 › 学习路线规划<small><span>SettingsDialog.tsx:148–153, 1406–1411</span></small></td><td><a href="#teaching">高级 › 核心教学技能 › 学习路线规划</a></td><td>只读</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details class="sources">
+        <summary>源码索引</summary>
+        <ul>
+        <li><code>frontend/src/components/settings/SettingsDialog.tsx</code></li>
+        <li><code>frontend/src/components/settings/UpdateRows.tsx</code></li>
+        <li><code>frontend/src/components/settings/MemorySettingsPane.tsx</code></li>
+        <li><code>frontend/src/components/settings/ModelAccessCard.tsx</code></li>
+        <li><code>frontend/src/components/settings/ProviderList.tsx</code></li>
+        <li><code>frontend/src/components/settings/ProviderEditor.tsx</code></li>
+        <li><code>frontend/src/components/settings/ModelList.tsx</code></li>
+        <li><code>frontend/src/components/settings/ServiceModelsSection.tsx</code></li>
+        <li><code>frontend/src/components/settings/SearchKeyCard.tsx</code></li>
+        <li><code>backend/app/chat/skills/system_skills.py</code></li>
+          <li><code>backend/app/chat/skills/system/*.yaml</code>（八项系统文件技能）</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
