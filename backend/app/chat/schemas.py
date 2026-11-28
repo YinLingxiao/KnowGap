@@ -275,6 +275,16 @@ class PreferencePrompt(BaseModel):
     content: str
 
 
+class SkillWrite(BaseModel):
+    id: str
+    skill_id: str
+    action: Literal["create", "patch", "disable"]
+    name: str
+    description: str
+    content: str
+    revoked: bool = False
+
+
 class ChatMessage(BaseModel):
     id: str
     conversation_id: str
@@ -298,6 +308,7 @@ class ChatMessage(BaseModel):
     reasoning: str = ""
     files: list[dict] = Field(default_factory=list)
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    skill_writes: list[SkillWrite] = Field(default_factory=list)
     tool_context_summary: str = ""
     thread_summary: ThreadSummary | None = None
     # Only main-line user messages carry these: each dispatch renders one card under that message.

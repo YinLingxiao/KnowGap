@@ -11,8 +11,9 @@ from app.agent_tools import documents as document_tools
 from app.agent_tools import files
 from app.agent_tools import material_search
 from app.agent_tools import run_code
+from app.agent_tools import skill_manage
 from app.chat import history as conversation_history
-from app.chat.skills import system_skills
+from app.chat.skills import system_skills, user_skills
 from app.agent_tools import problem_search
 from app.agent_tools import web_search
 from app.agent_tools.guard import (
@@ -223,6 +224,7 @@ DEFINITIONS = [
     run_code.DEFINITION,
     cheatsheet_tool.DEFINITION,
     system_skills.definition(),
+    skill_manage.definition(),
     problem_drill_skill.VERIFY_DEFINITION,
     web_search.DEFINITION,
     problem_search.WEB_FETCH_DEFINITION,
@@ -405,7 +407,9 @@ async def run(name: str, arguments: dict, ctx) -> str:
             # 两个工具内部兜住所有异常、自己控制输出长度，永远返回 JSON 文本
             text = await problem_search.run(arguments, ctx)
         elif name == system_skills.TOOL_NAME:
-            text = await asyncio.to_thread(system_skills.run, arguments, ctx)
+            text = await asyncio.to_thread(user_skills.load, arguments, ctx)
+        elif name == skill_manage.TOOL_NAME:
+            text = await skill_manage.run(arguments, ctx)
         elif name == material_search.TOOL_NAME:
             return await asyncio.to_thread(material_search.run, arguments, ctx)
         elif name == run_code.TOOL_NAME:

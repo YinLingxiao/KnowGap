@@ -23,6 +23,7 @@ from app.agent_tools import (
     DEFINITIONS, NEEDS_APPROVAL, parse_arguments, preflight_blacklist, run as run_tool, workspace_of,
 )
 from app.agent_tools.guard import ToolError
+from app.agent_tools import skill_manage
 from app.agent_tools.cheatsheet_tool import TOOL_NAME as CHEATSHEET_TOOL
 from app.agent_tools.run_code import TOOL_NAME as RUN_CODE_TOOL
 from app.agents.llm import ChatCompletionsChat, ChatModel, ProviderError
@@ -45,6 +46,7 @@ from app.chat.schemas import DispatchThread, ProposeThreads, ReportProgress
 from app.chat.playgrounds import PlaygroundStore, seal_cards
 from app.chat.quizzes import QuizStore, guard_gaps
 from app.chat.skills import WIDGET_RETRY_NOTICE, mode_widgets, refuses_widget
+from app.chat.skills import system_skills, user_skills
 from app.chat.skills.problem_drill_skill import DRILL_TOOLS, SEARCH_TOOL, drill_plan, guard_reply, wants_problems
 from app.agent_tools.web_search import TOOL_NAME as WEB_SEARCH_TOOL
 from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
@@ -981,6 +983,8 @@ class ChatService:
                     if not supported:
                         raise ToolError("当前对话不支持这个工具。")
                     arguments = parse_arguments(raw_args)
+                    if name == skill_manage.TOOL_NAME:
+                        ctx.skill_tool_calls = ctx.skill_prior_tool_calls + skill_manage.count_calls(state["tool_log"])
                     state["in_flight"] = True
                     self._save_checkpoint(generation, state)
                     output = await run_tool(name, arguments, ctx)
@@ -1127,6 +1131,15 @@ class ChatService:
             sequences = turn_sequences(history)
             history = [row for row in history if sequences[row["id"]] <= user_row["seq"]]
             history.sort(key=lambda row: (sequences[row["id"]], row["seq"]))
+            skill_user_rows = [
+                row for row in learner_rows(history) if row["role"] == "user"
+                and not json.loads(row["meta_json"]).get("source_conversation_id")
+            ]
+            skill_user_ids = {row["id"] for row in skill_user_rows}
+            skill_prior_tool_calls = sum(
+                skill_manage.count_calls(json.loads(row["meta_json"]).get("tool_calls", []))
+                for row in history if row["role"] == "assistant" and row["reply_to"] in skill_user_ids
+            )
             history, attached_files = prepare_attachment_history(history, self.library, student_id)
             own_words = next(row["content"] for row in history if row["id"] == generation.user_message_id)
             image_question = IMAGE_MARKER.sub("", own_words).strip() if IMAGE_MARKER.search(own_words) else None
@@ -1158,7 +1171,6 @@ class ChatService:
             snapshot = self.store.frozen_notes(generation.conversation_id, student_id)
             thinking_depth = (self.settings.agent_config().get("reasoning_effort", "medium")
                               if self.settings is not None else "medium")
-            custom_skills = self.store.list_custom_skills(student_id)
             compressed_summary, compressed_seq = self.store.get_context_summary(generation.conversation_id)
             plans = PlanStore(self.store)
             plan_at_start = plans.read(generation.conversation_id, student_id)
@@ -1189,7 +1201,7 @@ class ChatService:
             def build_messages(summary: str, up_to_seq: int) -> list[dict]:
                 return chat_messages(
                     history, memories, exercise, sources, subject, role, snapshot, thinking_depth, conv_title,
-                    custom_skills=custom_skills, compressed_summary=summary, compressed_up_to_seq=up_to_seq,
+                    compressed_summary=summary, compressed_up_to_seq=up_to_seq,
                     learning_plan=learning_plan, plan_user_events=plan_user_events,
                     attached_files=attached_files, system_turn=event_turn, image_question=image_question,
                     mode=None if event_turn else generation.mode,
@@ -1237,15 +1249,28 @@ class ChatService:
                 allowed = {"propose_threads", "update_plan", "session_search", "stay_silent"}
                 definitions = [tool for tool in DEFINITIONS if tool["function"]["name"] in allowed]
             else:
+                catalog = user_skills.catalog(self.store.list_custom_skills(student_id), role["role"])
+                ctx.user_skill_ids = {skill["id"] for skill in catalog}
+                ctx.skill_role = role["role"]
+                ctx.skill_prior_tool_calls = skill_prior_tool_calls
+                ctx.skill_feedback = [{"id": row["id"], "content": row["content"]}
+                                      for row in skill_user_rows[-skill_manage.RECENT_USER_MESSAGES:]]
+                ctx.check_skill_feedback = lambda messages: self._complete_json(
+                    self._background_model(model), messages, generation.conversation_id, assistant_id, "skill_feedback",
+                )
                 definitions = [tool for tool in DEFINITIONS if (
                     tool["function"]["name"] in {"dispatch_thread", "propose_threads", "session_search", "memory", "update_plan",
                                                  "agenda_list", "agenda_add", "agenda_update", "search_materials",
                                                  "create_document", "edit_document", "read_document", "load_skill",
-                                                 RUN_CODE_TOOL, CHEATSHEET_TOOL}
+                                                  RUN_CODE_TOOL, CHEATSHEET_TOOL, skill_manage.TOOL_NAME}
                     if role["role"] == "main" else tool["function"]["name"] not in {
                         "dispatch_thread", "propose_threads", "stay_silent"}
                     and (role["role"] == "thread" or tool["function"]["name"] != "report_progress")
                 )]
+                definitions = [
+                    user_skills.definition(catalog) if tool["function"]["name"] == system_skills.TOOL_NAME else tool
+                    for tool in definitions
+                ]
             if not generation.allow_run_code:
                 definitions = [tool for tool in definitions if tool["function"]["name"] != RUN_CODE_TOOL]
             if subject_id is not None:
@@ -1380,6 +1405,8 @@ class ChatService:
                 for call in calls:
                     if not call.get("id"):
                         call["id"] = new_id("tool")
+                    if call.get("name") == skill_manage.TOOL_NAME:
+                        skill_manage.sanitize_call(call, parse_arguments)
                     assistant_calls.append({
                         "id": call["id"], "type": "function",
                         "function": {"name": call.get("name") or "", "arguments": call.get("arguments") or "{}"},

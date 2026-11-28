@@ -7,6 +7,8 @@ import sqlite3
 from collections.abc import Iterable
 from datetime import date
 
+from app.agent_tools import parse_arguments, skill_manage
+from app.agent_tools.guard import ToolError
 from app.chat.prompts import (
     CHAT_PROMPT,
     CHAT_ROLE_BARE_PROMPT,
@@ -23,6 +25,7 @@ from app.chat.skills import (
     mode_widgets,
     recommend_widget,
     select_skill_prompt,
+    system_skills,
     widget_prompt_for,
 )
 from app.chat.store import quote_in
@@ -186,6 +189,32 @@ def active_exercise(history: list[sqlite3.Row]) -> Problem | None:
     return None
 
 
+def _history_skill_tools(tool_turns: list[dict]) -> Iterable[dict]:
+    """Keep prior calls paired with their results without replaying user skill text."""
+    user_loads = set()
+    for item in tool_turns:
+        if calls := item.get("tool_calls"):
+            replay = []
+            for call in calls:
+                function = call["function"]
+                name = function["name"]
+                if name in {system_skills.TOOL_NAME, skill_manage.TOOL_NAME}:
+                    try:
+                        arguments = parse_arguments(function.get("arguments") or "{}")
+                    except (ToolError, ValueError):
+                        arguments = {}
+                    if name == system_skills.TOOL_NAME and system_skills.by_id(str(arguments.get("skill", "")).strip()) is None:
+                        user_loads.add(call["id"])
+                    elif name == skill_manage.TOOL_NAME:
+                        call = skill_manage.history_call(call, arguments)
+                replay.append(call)
+            yield {**item, "tool_calls": replay}
+        elif item.get("tool_call_id") in user_loads:
+            yield {**item, "content": "这是此前的用户技能加载记录。如有需要，请从当前目录重新加载。"}
+        else:
+            yield item
+
+
 def dialogue(
     history: list[sqlite3.Row], *, include_tools: bool = False, max_tokens: int | None = None,
 ) -> list[dict]:
@@ -219,7 +248,7 @@ def dialogue(
             continue
         if row["status"] == "cancelled":
             content += "\n\n（这条回复被用户中途停止。）"
-        group = [*tool_turns]
+        group = list(_history_skill_tools(tool_turns))
         if content.strip():
             group.append({"role": row["role"], "content": content})
         turns.append(group)
@@ -263,7 +292,7 @@ def chat_messages(
     history: list[sqlite3.Row], memories: list[tuple[LearnerMemory, str]], exercise: Problem | None,
     sources: list[SourceReference], subject: Subject | None = None, conversation_role: dict | None = None,
     snapshot: str | None = None, thinking_depth: str = "medium", conversation_title: str = "",
-    custom_skills: list[dict] | None = None, compressed_summary: str | None = None,
+    compressed_summary: str | None = None,
     compressed_up_to_seq: int = 0,
     learning_plan: dict | None = None, plan_user_events: list[str] | None = None,
     attached_files: list[dict] | None = None, *, system_turn: bool = False,
@@ -298,18 +327,6 @@ def chat_messages(
             mode=mode,
             onboarding_interview=onboarding_interview,
         )
-        if custom_skills:
-            sample_text = f"{role_info.get('delegated_task') or ''} {latest_user}".lower()
-            matched_custom = []
-            for sk in custom_skills:
-                if not sk.get("enabled") or sk.get("role") != role_name:
-                    continue
-                raw_triggers = [t.strip().lower() for t in re.split(r"[,，、\s]+", sk.get("trigger_keywords") or "") if t.strip()]
-                if not raw_triggers or any(t in sample_text for t in raw_triggers):
-                    matched_custom.append(f"【用户自定义 Skill：{sk['name']}】\n{sk['content']}")
-            if matched_custom:
-                custom_block = "\n\n".join(matched_custom[:2])
-                active_skill = f"{active_skill}\n\n{custom_block}" if active_skill else custom_block
     # USER is authoritative. Historical preference records are evidence, not a second policy.
     user_note = (snapshot or "").split("MEMORY（本轮开始时的快照）：", 1)[0]
     user_note = user_note.removeprefix("USER（本轮开始时的快照）：")
