@@ -346,6 +346,8 @@ class ChatStore:
             self._prune_thread_update_cards(db)
             self._repair_marker_titles(db)
         self.import_legacy()
+        from app.learner.migrate import initialize as initialize_learner
+        initialize_learner(self)
 
     def _repaired_marker_title(self, db: sqlite3.Connection, conversation_id: str, current_title: str) -> str:
         """Recompute an auto-generated title that still starts with an internal attachment marker."""

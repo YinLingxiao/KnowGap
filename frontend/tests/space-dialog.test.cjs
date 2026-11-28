@@ -116,6 +116,7 @@ function loadSettingsDialog(h, api = {}) {
     react: h.reactMock,
     '@/lib/chat/api': { chatApi: {
       spaceMemorySync: async () => ({ syncedAt: null, nextSyncAt: null, entry: null, intervalDays: 1 }),
+      spaceKnowledge: async () => [],
       syncSpaceMemory: async () => ({ syncedAt: null, nextSyncAt: null, entry: null, intervalDays: 1, status: 'unchanged', message: '' }),
       spaceUsage: async () => ({ total: { requests: 0, reportedRequests: 0, inputTokens: 0, outputTokens: 0, cachedTokens: null }, conversations: {} }),
       listThreads: async () => [],

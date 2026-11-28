@@ -52,6 +52,7 @@ from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.memory import space_notes
 from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
 from app.memory.store import new_id
+from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.services.materials import MaterialStore
 from app.services.prompt import get_prompt_manager, prompt_text
 from app.vision.pipeline import analyze_image_for_relay
@@ -1568,10 +1569,12 @@ class ChatService:
         # 普通对话照常记学习记忆、画像和计划进度，但没有「考考我」「看看薄弱点」这类下一步
         tutoring = role_name != "chat"
         learning_plan = brief(PlanStore(self.store).read(generation.conversation_id, student_id))
+        knowledge_points = analysis_knowledge_context(self.store, student_id, subject_id) if subject_id else None
         try:
             raw = await asyncio.wait_for(
                 self._complete_json(model, analysis_messages(learner_rows(history), user_text, reply, memories, given, exercise, is_thread,
-                                    learning_plan, quiz_attempts=quiz_attempts, code_runs=code_runs),
+                                    learning_plan, quiz_attempts=quiz_attempts, code_runs=code_runs,
+                                    knowledge_points=knowledge_points),
                                     generation.conversation_id, generation.assistant_message_id, "analysis"),
                 ANALYSIS_TIMEOUT,
             )
@@ -1598,13 +1601,21 @@ class ChatService:
         topic_key = exercise.topic_key if exercise and result["attempt"] else None
         changes = []
         for observation in result["observations"]:
+            related_id = observation["related_id"]
+            memory_scope = subject_id if observation["kind"] != "preference" else None
+            if related_id:
+                with self.store.connection() as db:
+                    related_id = scoped_memory_id(db, student_id, memory_scope, related_id)
             recorded = self.store.record_observation_changes(
                 student_id, kind=observation["kind"], topic=observation["topic"], topic_key=topic_key,
                 summary=observation["summary"], quote=observation["quote"], reason=observation["reason"],
-                signal=observation["signal"], related_id=observation["related_id"],
+                signal=observation["signal"], related_id=related_id,
                 conversation_id=generation.conversation_id, message_id=user_id,
                 subject_id=subject_id, tags=observation["tags"], source=observation["source"],
             )
+            if memory_scope:
+                link_observation(self.store, student_id, memory_scope, [change.memory.id for change in recorded],
+                                 observation["knowledge_point"])
             changes += [{"action": change.action, "memory_id": change.memory.id} for change in recorded]
         self.store.merge_meta(user_id, {"analyzed": True, "attempt": result["attempt"], "memory_changes": changes})
         user_turns = sum(1 for row in history if row["role"] == "user" and not is_system_event_row(row))

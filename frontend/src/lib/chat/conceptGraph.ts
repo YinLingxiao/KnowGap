@@ -12,6 +12,7 @@ export interface FogConcept {
   name: string;
   summary: string;
   relatedIds: string[];
+  knowledgeId: string | null;
 }
 
 export interface ConceptGraphResult {
@@ -37,6 +38,7 @@ export function mapConceptGraph(data: Wire): ConceptGraphResult {
       name: node.name,
       summary: node.summary,
       relatedIds: node.related_ids ?? [],
+      knowledgeId: node.knowledge_id ?? null,
     })),
   };
 }
