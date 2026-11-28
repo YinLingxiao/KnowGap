@@ -142,6 +142,7 @@ function harness({ narrow = false, dependencies = {} } = {}) {
       activeId: 'unrelated-ordinary-chat', memories: [], conversations: [], subjects: [], problems: [], streams: {},
       loadConversation: resolved, loadSubjects: resolved, loadMemories: resolved,
       messagesFor, streamFor: () => null, followNonceFor: () => 0, draftFor: () => '', modelKeyFor: () => null,
+      quoteFor: () => '', setQuoteFor: noop, clearQuote: noop,
     },
     narrow, sidebarOpen: true, memoriesById: {}, problemsById: {}, subjectNames: {}, userId: 'user-1',
     onOpenSidebar: noop, onEdit: noop, onDelete: resolved,
@@ -168,6 +169,7 @@ test('space Plan mode follows manual main composer sends only', () => {
     mode: 'plan',
     setMode: noop,
     draftFor: (id) => `draft for ${id}`,
+    quoteFor: (id) => `quote for ${id}`,
     messagesFor: () => ({ messages: [] }),
     sendTo: (...args) => { sends.push(args); return true; },
     reviseTo: (...args) => { revisions.push(args); return Promise.resolve(true); },
@@ -188,9 +190,9 @@ test('space Plan mode follows manual main composer sends only', () => {
   main.onRevise();
   branch.onRevise();
 
-  assert.deepEqual(sends.map(([id, , , mode]) => [id, mode]), [
-    ['main-1', undefined], ['main-1', undefined], ['main-1', null],
-    ['thread-1', undefined], ['main-1', 'plan'],
+  assert.deepEqual(sends.map(([id, , , mode, quote]) => [id, mode, quote]), [
+    ['main-1', undefined, undefined], ['main-1', undefined, undefined], ['main-1', null, ''],
+    ['thread-1', null, 'quote for thread-1'], ['main-1', 'plan', 'quote for main-1'],
   ]);
   assert.deepEqual(revisions, [
     ['main-1', 'draft for main-1', 'plan'], ['thread-1', 'draft for thread-1'],

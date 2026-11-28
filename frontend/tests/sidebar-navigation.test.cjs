@@ -51,11 +51,12 @@ async function setup(t, { lang = "zh", narrow = false, rejectPanelWrite = false,
   const i18n = { lang, t: (key, vars) => translate(lang, key, vars), tx: (text, vars) => translatePhrase(lang, text, vars) };
   const chat = {
     conversations: summaries, subjects: spaces, memories: [], problems: [], streams: {},
-    listLoading: false, draft: "", mode: null, setMode: noop,
+    listLoading: false, draft: "", mode: null, setMode: noop, newChat: noop,
     loadConversation: t.mock.fn(async () => null), loadMemories: t.mock.fn(async () => []),
     openConversation: t.mock.fn(async () => null), loadSubjects: async () => spaces,
     messagesFor: () => ({ messages: [] }), streamFor: () => null, followNonceFor: () => 0,
     draftFor: () => "", modelKeyFor: () => null,
+    quoteFor: () => "", setQuoteFor: noop, clearQuote: noop,
   };
   const dependencies = {
     "@/components/LanguageProvider": { useI18n: () => i18n },

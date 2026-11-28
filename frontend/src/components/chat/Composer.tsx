@@ -4,10 +4,10 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent,
 } from "react";
 import {
-  ArrowUp, AtSign, Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Code, Dumbbell,
+  ArrowUp, AtSign, Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Code, CornerDownRight, Dumbbell,
   FileText, FolderOpen, Italic, Layers, List, ListOrdered, ListTodo, MessageSquareQuote, Mic,
   Paperclip, Plus, ShieldCheck, Sigma, Sparkles, Square, SquareCode, Strikethrough, Target,
-  Type,
+  Type, X,
 } from "lucide-react";
 import type { StreamPhase } from "@/hooks/useChat";
 import { useI18n } from "@/components/LanguageProvider";
@@ -117,6 +117,9 @@ function ThinkingGauge({ segments }: { segments: number }) {
 interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
+  quote?: string;
+  onQuote?: (text: string) => void;
+  onClearQuote?: () => void;
   onSend: (source: "manual" | "automatic") => void;
   onStop: () => void;
   onRevise?: () => Promise<boolean> | void;
@@ -202,7 +205,7 @@ function deriveInstantSuggestion(messages?: ChatMessage[]): string {
 
 export function Composer({
   value: draft, onChange: onChangeRaw, onSend, onStop, onRevise, phase, busy, problems = [], onStartExercise, autoFocusKey,
-  placeholder, hero = false, inputId = COMPOSER_ID,
+  placeholder, hero = false, inputId = COMPOSER_ID, quote, onQuote, onClearQuote,
   conversationId, acceptUnscoped = false, messages, generalChat = false, ensureConversation, onFilesCleared,
   modelKey = null, onModelKeyChange, modelClient, mode = null, onModeChange,
 }: ComposerProps) {
@@ -417,10 +420,10 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- subscribe once
   }, []);
 
-  // 划词浮条联动（仅响应本会话）：引用插入输入框顶部；或把一段文本放进输入框后直接发送
-  const latest = useRef({ value, onChange });
+  // 划词浮条联动（仅响应本会话）：设置引用条，或临时放入文本后直接发送。
+  const latest = useRef({ value, onChange, onQuote });
   useEffect(() => {
-    latest.current = { value, onChange };
+    latest.current = { value, onChange, onQuote };
   });
   const pendingSend = useRef<string | null>(null);
   const restoreDraft = useRef<string | null>(null);
@@ -433,18 +436,11 @@ export function Composer({
       const detail = (event as CustomEvent<ComposerTextDetail>).detail;
       return detail?.conversationId === conversationId && detail.text ? detail.text : null;
     };
-    const onQuote = (event: Event) => {
+    const onQuoteText = (event: Event) => {
       const text = textFor(event);
-      if (!text) return;
-      const { value: current, onChange: change } = latest.current;
-      change(text + current.replace(/^\s+/, ""));
-      requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(text.length, text.length);
-        el.scrollTop = 0;
-      });
+      if (!text || !latest.current.onQuote) return;
+      latest.current.onQuote(text);
+      textareaRef.current?.focus();
     };
     const onSendText = (event: Event) => {
       const text = textFor(event);
@@ -467,12 +463,12 @@ export function Composer({
       setSendNonce((n) => n + 1);
       detail.handled = true;
     };
-    window.addEventListener(QUOTE_TO_COMPOSER_EVENT, onQuote);
+    window.addEventListener(QUOTE_TO_COMPOSER_EVENT, onQuoteText);
     window.addEventListener(SEND_TO_COMPOSER_EVENT, onSendText);
     window.addEventListener(WIDGET_AUTOSEND_EVENT, onWidgetAutoSend);
     return () => {
       window.removeEventListener(WIDGET_AUTOSEND_EVENT, onWidgetAutoSend);
-      window.removeEventListener(QUOTE_TO_COMPOSER_EVENT, onQuote);
+      window.removeEventListener(QUOTE_TO_COMPOSER_EVENT, onQuoteText);
       window.removeEventListener(SEND_TO_COMPOSER_EVENT, onSendText);
       pendingSend.current = null;
       restoreDraft.current = null;
@@ -639,7 +635,7 @@ export function Composer({
     }
   };
 
-  const canSend = Boolean(value.trim() || parsedDraft.files.length || draftImages.images.length)
+  const canSend = Boolean(value.trim() || (!quote && (parsedDraft.files.length || draftImages.images.length)))
     && !locked && !uploading && !revising;
   const activeEffort = EFFORT_OPTIONS.find((item) => item.id === effort) ?? EFFORT_OPTIONS[2];
 
@@ -1046,6 +1042,15 @@ export function Composer({
               {tx("知道了")}
             </button>
           </p>
+        )}
+        {quote && (
+          <div className={styles.quoteBar}>
+            <CornerDownRight size={14} aria-hidden />
+            <span title={quote}>{quote}</span>
+            <button type="button" aria-label={t("composer.removeQuote")} onClick={onClearQuote}>
+              <X size={14} aria-hidden />
+            </button>
+          </div>
         )}
         {(pendingFiles.length > 0 || parsedDraft.files.length > 0 || draftImages.images.length > 0) && (
           <div className={styles.pendingFiles} role="list" aria-label={tx("待发送文件")}>

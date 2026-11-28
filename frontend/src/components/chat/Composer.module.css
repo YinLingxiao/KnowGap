@@ -57,6 +57,55 @@
   pointer-events: none;
 }
 
+.quoteBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: calc(100% - 24px);
+  margin: 10px 12px 0;
+  padding: 2px 4px 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  animation: quote-in var(--t-ui) var(--ease-out);
+}
+
+.quoteBar > svg,
+.quoteBar > button {
+  flex: none;
+}
+
+.quoteBar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quoteBar > button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.quoteBar > button:hover { background: var(--bg-hover); }
+.quoteBar > button:focus-visible { outline: var(--focus-ring); }
+
+@keyframes quote-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quoteBar { animation: none; }
+}
+
+:global(:root[data-motion="reduced"]) .quoteBar { animation: none; }
+
 /* 待发送文件列表 */
 .pendingFiles {
   display: flex;

@@ -2,15 +2,17 @@
 
 import asyncio
 from collections import OrderedDict
+from contextlib import aclosing
 from typing import Literal
 
+import anyio
 from fastapi import APIRouter, HTTPException, Request, Response, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.agents.llm import ProviderError
 from app.chat.schemas import (
-    ConfirmProposal, Conversation, ConversationSummary, CreateConversation, LearnerMemory, Resolution, ResolveThread, SendMessage,
+    AskAside, ConfirmProposal, Conversation, ConversationSummary, CreateConversation, LearnerMemory, Resolution, ResolveThread, SendMessage,
     StartExercise, UpdateConversation, UpdateMemory, MessageText, ReviewDecision, ReviewProposal, RouteDecision,
 )
 from app.models.model_library_schemas import ConversationModelUpdate
@@ -26,6 +28,10 @@ from app.services.problems import PROBLEMS
 
 SUGGEST_MIN_CHARS, SUGGEST_MAX_CHARS, SUGGEST_CACHE_LIMIT = 12, 80, 256
 STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+ASIDE_PROMPT = (
+    "你在回答学习者对上文某句话的随手提问。根据下面的对话片段和被选中的原文，"
+    "用中文简洁直接地回答，3～6 句，不要寒暄，不要复述问题。"
+)
 
 
 class ToolApprovalBody(BaseModel):
@@ -242,6 +248,74 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         except Exception:
             pass
         return {"suggestion": "", "message_id": last_msg["id"]}
+
+    @router.post("/conversations/{conversation_id}/aside")
+    async def ask_aside(conversation_id: str, body: AskAside, request: Request):
+        if store.conversation_student(conversation_id) != current_student():
+            raise HTTPException(404, "会话不存在或已删除。")
+        history = [
+            row for row in store.history(conversation_id)
+            if row["status"] == "complete" and (row["content"] or "").strip()
+            and not is_system_event_row(row)
+        ]
+        snippet = "\n\n".join(f"[{row['role']}]: {row['content'][:800]}" for row in history[-6:])
+        turns = "\n\n".join(
+            [f"[{item.role}]: {item.content}" for item in body.history] + [f"[user]: {body.question}"]
+        )
+        messages = [
+            {"role": "system", "content": ASIDE_PROMPT},
+            {"role": "user", "content": (
+                f"对话片段\n{snippet}\n\n被选中的原文\n{body.selection}\n\n小窗问答\n{turns}"
+            )},
+        ]
+
+        async def text_chunks():
+            library = service.model_library
+            chat = service._build_chat(library.service_settings("memory")) if library is not None else service.default_model()
+            async with aclosing(chat.stream(messages)) as upstream:
+                async for kind, value in upstream:
+                    if kind == "text" and isinstance(value, str) and value:
+                        yield value
+
+        chunks = text_chunks()
+        first = None
+        provider_error = None
+        disconnected = False
+        try:
+            async with anyio.create_task_group() as waiting:
+                async def cancel_on_disconnect():
+                    nonlocal disconnected
+                    while (await request.receive())["type"] != "http.disconnect":
+                        pass
+                    disconnected = True
+                    waiting.cancel_scope.cancel()
+
+                waiting.start_soon(cancel_on_disconnect)
+                # Prime the stream before sending headers so provider failures can set the status.
+                try:
+                    first = await anext(chunks, None)
+                except ProviderError as exc:
+                    provider_error = exc
+                finally:
+                    waiting.cancel_scope.cancel()
+        except BaseException:
+            await chunks.aclose()
+            raise
+        if provider_error is not None:
+            raise HTTPException(provider_error.status_code, provider_error.detail) from provider_error
+        if disconnected:
+            await chunks.aclose()
+            return Response(status_code=499)
+        if first is None:
+            raise HTTPException(502, "模型没有返回文本，请重试。")
+
+        async def stream_text():
+            async with aclosing(chunks):
+                yield first
+                async for chunk in chunks:
+                    yield chunk
+
+        return StreamingResponse(stream_text(), media_type="text/plain; charset=utf-8", headers=STREAM_HEADERS)
 
     @router.get("/conversations/{conversation_id}/usage")
     def conversation_usage(conversation_id: str):
@@ -540,6 +614,13 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             for subject in store.subjects(student_id)
         ]
         return {"total": store.usage(student_id)["total"], "spaces": spaces}
+
+    @router.get("/learning/activity")
+    def learning_activity(
+        days: int = Query(default=182, ge=1, le=400),
+        tz_offset: int = Query(default=0, ge=-840, le=840),
+    ):
+        return store.learning_activity(current_student(), days, tz_offset)
 
     @router.get("/skills")
     def list_skills():

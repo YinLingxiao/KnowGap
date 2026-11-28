@@ -208,6 +208,20 @@ class SendMessage(StrictModel):
     mode: Literal["explain", "solve", "practice", "plan", "research", "organize", "review"] | None = None
 
 
+class AsideHistoryItem(StrictModel):
+    role: Literal["user", "assistant"]
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+AsideText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class AskAside(StrictModel):
+    selection: AsideText
+    question: AsideText
+    history: list[AsideHistoryItem] = Field(default_factory=list, max_length=6)
+
+
 class StartExercise(StrictModel):
     problem_id: ProblemId
 

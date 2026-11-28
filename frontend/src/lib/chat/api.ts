@@ -1,6 +1,6 @@
 /** 自由对话接口：REST + Server-Sent Events。接口字段（snake_case）只在这里出现。 */
 import { ApiError } from "@/lib/api/errors";
-import { authHeader, mapSource, request, type WireSource } from "@/lib/api/http-client";
+import { authHeader, mapSource, readDetail, request, statusToKind, type WireSource } from "@/lib/api/http-client";
 import { API_BASE_URL } from "@/lib/config";
 import type { Problem } from "@/lib/types";
 import { mapPlan, mapPlanChanges } from "./plan";
@@ -13,11 +13,22 @@ import type {
   CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
   CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
   SpaceOutline, OutlineEdit, RouteDecision, RouteDraft, RouteItem,
-  DailyTaskPlan,
+  DailyTaskPlan, LearningActivity,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
 type Wire = any;
+
+export interface AsideHistoryItem {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AsideBody {
+  selection: string;
+  question: string;
+  history: AsideHistoryItem[];
+}
 
 export function mapSpaceOutline(data: Wire): SpaceOutline {
   const event = data.confirmation_event;
@@ -794,6 +805,11 @@ export const chatApi = {
       spaces: (data.spaces ?? []).map((item: Wire) => ({ id: item.id, name: item.name, ...mapUsage(item) })),
     };
   },
+  learningActivity(days: number, tzOffsetMinutes: number, signal?: AbortSignal): Promise<LearningActivity> {
+    return request(root, `/api/learning/activity?days=${days}&tz_offset=${tzOffsetMinutes}`, {
+      cache: "no-store", signal,
+    });
+  },
   async listCustomSkills(): Promise<CustomSkill[]> {
     const data = await request<Wire>(root, "/api/skills", { cache: "no-store" });
     return (data.custom_skills ?? []).map(mapCustomSkill);
@@ -876,6 +892,37 @@ export const chatApi = {
       suggestion: typeof data.suggestion === "string" ? data.suggestion : "",
       messageId: (data.message_id as string | null | undefined) ?? null,
     };
+  },
+  async askAside(conversationId: string, body: AsideBody, onChunk: (text: string) => void, signal: AbortSignal): Promise<void> {
+    try {
+      const response = await fetch(`${root}${path(conversationId)}/aside`, {
+        method: "POST", body: JSON.stringify(body), signal,
+        headers: { Accept: "text/plain", ...authHeader(), "Content-Type": "application/json" },
+      });
+      if (!response.ok) {
+        const detail = await readDetail(response);
+        throw new ApiError(statusToKind(response.status), detail ?? `请求失败（HTTP ${response.status}）`, response.status);
+      }
+      if (!response.body) throw new ApiError("server", "后端返回了无法读取的数据，请稍后重试");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const text = decoder.decode(value, { stream: true });
+          if (text) onChunk(text);
+        }
+        const tail = decoder.decode();
+        if (tail) onChunk(tail);
+      } finally {
+        reader.releaseLock();
+      }
+    } catch (error) {
+      if (signal.aborted) throw new ApiError("cancelled", "已取消。");
+      if (error instanceof ApiError) throw error;
+      throw new ApiError("network", "无法连接到后端服务");
+    }
   },
   async contextSummary(conversationId: string): Promise<{ summary: string; upToSeq: number }> {
     const data = await request<Wire>(

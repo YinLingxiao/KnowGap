@@ -45,6 +45,7 @@ import { HelpCenter, type HelpAction } from "../onboarding/HelpCenter";
 import { ModelGuide, StartupStatus, Welcome } from "../onboarding/Welcome";
 import { CHEATSHEET_OPENED_EVENT, OPEN_SPACE_PANEL_EVENT, cheatsheetSeenKey } from "../onboarding/coach";
 import { SpacesPage } from "./SpacesPage";
+import { LearnHome } from "../learn/LearnHome";
 import { AgendaPage } from "../agenda/AgendaPage";
 import { ReminderScheduler } from "../agenda/ReminderScheduler";
 import { TaskComposer } from "../agenda/TaskComposer";
@@ -82,7 +83,7 @@ const STARTERS = [
 ];
 
 /** 主区域显示什么：对话、学习空间总览、某个学习空间，或通用资料 */
-type View = { type: "chat" } | { type: "subject"; id: string } | { type: "materials" } | { type: "spaces" } | { type: "agenda" };
+type View = { type: "chat" } | { type: "learn" } | { type: "subject"; id: string } | { type: "materials" } | { type: "spaces" } | { type: "agenda" };
 
 function readView(userId: string): View {
   try {
@@ -92,6 +93,7 @@ function readView(userId: string): View {
       if (parsed.type === "materials") return { type: "materials" };
       if (parsed.type === "spaces") return { type: "spaces" };
       if (parsed.type === "agenda") return { type: "agenda" };
+      if (parsed.type === "learn") return { type: "learn" };
     }
   } catch { /* unavailable storage falls back to the chat view */ }
   return { type: "chat" };
@@ -250,7 +252,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
     setCitationPreview(null);
     setViewState(next);
     // 打开空间页时切到学习模式，回到对话时切回对话模式；资料/日程是公共入口，保持当前模式
-    if (next.type === "subject" || next.type === "spaces") setSidebarMode("learn");
+    if (next.type === "learn" || next.type === "subject" || next.type === "spaces") setSidebarMode("learn");
     else if (next.type === "chat") setSidebarMode("chat");
     try {
       localStorage.setItem(viewKey(user.id), JSON.stringify(next));
@@ -262,11 +264,24 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
     setView({ type: "subject", id });
   }, [setView]);
 
+  function startNewChat() {
+    setView({ type: "chat" });
+    chat.newChat();
+    closeOverlays();
+  }
+
+  function handleSidebarModeChange(next: SidebarMode) {
+    if (next === sidebarMode) return;
+    if (next === "chat") startNewChat();
+    else setView({ type: "learn" });
+  }
+
   useEffect(() => {
     const saved = readView(user.id);
     if (saved.type !== "chat") setViewState(saved);
     const savedMode = readSidebarMode(user.id);
-    setSidebarModeState(savedMode ?? (saved.type === "subject" || saved.type === "spaces" ? "learn" : "chat"));
+    setSidebarModeState(saved.type === "learn" ? "learn"
+      : savedMode ?? (saved.type === "subject" || saved.type === "spaces" ? "learn" : "chat"));
     setViewRestored(true);
   }, [user.id]);
 
@@ -616,7 +631,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             generatingIds={generatingIds}
             modelIssue={modelConfigured === false}
             materialsActive={materialsOpen}
-            onNewChat={() => { setView({ type: "chat" }); chat.newChat(); closeOverlays(); }}
+            onNewChat={startNewChat}
             onOpen={showConversation}
             onOpenSubject={(id) => { openSpace(id); closeOverlays(); }}
             onOpenThread={(subjectId, threadId) => {
@@ -642,7 +657,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             avatarText={user.avatarText}
             avatarUrl={user.avatarUrl}
             mode={sidebarMode}
-            onModeChange={setSidebarMode}
+            onModeChange={handleSidebarModeChange}
 
           />
         </div>
@@ -699,6 +714,14 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             }}
             onOpenSpace={(subjectId) => openSpace(subjectId)}
             onNotify={push}
+          />
+        ) : view.type === "learn" ? (
+          <LearnHome
+            displayName={user.displayName}
+            subjects={chat.subjects}
+            sidebarOpen={sidebarOpen}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            onOpenSpace={openSpace}
           />
         ) : view.type === "spaces" ? (
           <SpacesPage
@@ -824,7 +847,10 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     generalChat={chat.activeConversation?.kind === "chat"}
                     value={chat.draft}
                     onChange={chat.setDraft}
-                    onSend={(source) => void chat.sendMessage(undefined, source === "manual" ? chat.mode : null)}
+                    quote={chat.quoteFor(chat.draftKey)}
+                    onQuote={(text) => chat.setQuoteFor(chat.draftKey, text)}
+                    onClearQuote={() => chat.clearQuote(chat.draftKey)}
+                    onSend={(source) => void chat.sendMessage(undefined, source === "manual" ? chat.mode : null, source === "manual")}
                     onStop={() => chat.activeId && void chat.stop(chat.activeId)}
                     onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft, chat.mode) : undefined}
                     phase={phase}
@@ -886,11 +912,14 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 acceptUnscoped
                 value={chat.draft}
                 onChange={chat.setDraft}
+                quote={chat.quoteFor(chat.draftKey)}
+                onQuote={(text) => chat.setQuoteFor(chat.draftKey, text)}
+                onClearQuote={() => chat.clearQuote(chat.draftKey)}
                 modelKey={chat.pendingModelKey}
                 onModelKeyChange={(key) => chat.setConversationModel(null, key)}
                 onSend={async (source) => {
                   const spaceId = chat.draftSubjectId;
-                  const ok = await chat.sendMessage(undefined, source === "manual" ? chat.mode : null);
+                  const ok = await chat.sendMessage(undefined, source === "manual" ? chat.mode : null, source === "manual");
                   if (ok && spaceId) setView({ type: "subject", id: spaceId });
                 }}
                 onStop={() => undefined}

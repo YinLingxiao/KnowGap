@@ -10,6 +10,7 @@ import type { StreamPhase } from "@/hooks/useChat";
 import { toApiError } from "@/lib/api/errors";
 import { chatApi } from "@/lib/chat/api";
 import { parseFileMarkers } from "@/lib/chat/attachments";
+import { splitLeadingQuote } from "@/lib/chat/quote";
 import { createMaterialClient } from "@/lib/api/material-client";
 import type { ChatMessage, ContextSummary, ExecutionStatus, LearnerMemory, MemoryWriteItem, SkillWriteItem } from "@/lib/chat/types";
 import { clearMemoryWrites, readMemoryWrites, rememberRevokedMemoryWrite, storeMemoryWrites, withoutRevokedMemoryWrites } from "@/lib/chat/memoryWrites";
@@ -618,6 +619,8 @@ export function MessageList({
             if (message.role === "user") {
               if (isHiddenSystemMessage(message, eventIds)) return null;  // 隐藏事件：学习者看不到这条消息
               const { files, body } = parseFileMarkers(message.content);
+              const quoted = body.startsWith(">") ? splitLeadingQuote(body) : null;
+              const text = quoted?.body ?? body;
               const attempt = message.attempt ? ASSESSMENT[message.attempt.assessment] : null;
               const userFold = foldState({ ...message, content: body });
               const userPinned = pinnedIds.includes(message.id);
@@ -639,7 +642,8 @@ export function MessageList({
                     })}
                   </div>}
                   {body && <div className={cx(styles.userBubble, userFold.folded && styles.folded)}>
-                    {hasVisionMarker(body) ? <VisionMarkedText text={body} /> : body}
+                    {quoted?.quote && <div className={styles.userQuote}><Markdown text={quoted.quote} renderWidgets={false} /></div>}
+                    {hasVisionMarker(text) ? <VisionMarkedText text={text} /> : text}
                   </div>}
                   {(message.dispatchedThreads ?? []).map(({ threadId }) => {
                     const state = threadStates?.[threadId];

@@ -2,14 +2,20 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Lightbulb, MessageSquareQuote, NotebookPen } from "lucide-react";
+import { Lightbulb, MessageSquareQuote, MessageSquareText, NotebookPen } from "lucide-react";
+import { useI18n } from "@/components/LanguageProvider";
+import { toQuote } from "@/lib/chat/quote";
+import { AsidePopover, positionSelectionPopover, type SelectionRect } from "./AsidePopover";
 import styles from "./SelectionToolbar.module.css";
 
-/** 把引用块插入指定会话输入框顶部并聚焦（不发送） */
+export { toQuote } from "@/lib/chat/quote";
+
+/** 把选中的原文设为指定会话的引用并聚焦（不发送） */
 export const QUOTE_TO_COMPOSER_EVENT = "knowgap:quote-to-composer";
 /** 让指定会话的输入框直接发送一段文本 */
 export const SEND_TO_COMPOSER_EVENT = "knowgap:send-to-composer";
 const SAVE_TO_PAGE_EVENT = "knowgap:save-to-page";
+const OPEN_ASIDE_EVENT = "knowgap:open-aside";
 
 export interface ComposerTextDetail {
   conversationId: string;
@@ -21,8 +27,6 @@ export const SELECTABLE_ATTR = "data-selectable-reply";
 
 const MIN_CHARS = 2;
 const MAX_CHARS = 400;
-const EDGE = 8;
-const GAP = 8;
 const BLOCK_TAGS = new Set(["P", "DIV", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "TABLE", "UL", "OL"]);
 
 function elementOf(node: Node): Element | null {
@@ -65,15 +69,12 @@ function rangeToText(source: Range): string {
   return out.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** Markdown 引用块：每行加 `> ` 前缀 */
-export function toQuote(text: string): string {
-  return text.split("\n").map((line) => (line.trim() ? `> ${line}` : ">")).join("\n");
-}
-
 interface Anchor {
   text: string;
-  rect: { top: number; bottom: number; left: number; right: number };
+  rect: SelectionRect;
 }
+
+type AsideAnchor = Anchor & { conversationId: string; id: number };
 
 interface SelectionToolbarProps {
   /** 监听划词的范围（消息列表滚动容器） */
@@ -86,8 +87,11 @@ interface SelectionToolbarProps {
 }
 
 export function SelectionToolbar({ scopeRef, conversationId, canSaveToPage, canSend }: SelectionToolbarProps) {
+  const { t } = useI18n();
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [aside, setAside] = useState<AsideAnchor | null>(null);
+  const asideId = useRef(0);
   const barRef = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => {
@@ -169,22 +173,33 @@ export function SelectionToolbar({ scopeRef, conversationId, canSaveToPage, canS
     };
   }, [anchor, close]);
 
-  // 切换会话时收起
-  useEffect(() => close, [conversationId, close]);
+  useEffect(() => {
+    const closeAside = () => setAside(null);
+    window.addEventListener(OPEN_ASIDE_EVENT, closeAside);
+    return () => window.removeEventListener(OPEN_ASIDE_EVENT, closeAside);
+  }, []);
+
+  // 切换会话时释放选区与小窗。
+  useLayoutEffect(() => {
+    close();
+    setAside(null);
+  }, [conversationId, close]);
 
   // 量出浮条尺寸后定位：优先放在选区上方，空间不足放到下方，并夹在视口内
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!anchor || !bar) return;
-    const { width, height } = bar.getBoundingClientRect();
-    const center = (anchor.rect.left + anchor.rect.right) / 2;
-    const left = Math.min(Math.max(center - width / 2, EDGE), window.innerWidth - width - EDGE);
-    const above = anchor.rect.top - height - GAP;
-    const top = above >= EDGE ? above : Math.min(anchor.rect.bottom + GAP, window.innerHeight - height - EDGE);
+    const { left, top } = positionSelectionPopover(anchor.rect, bar.offsetWidth, bar.offsetHeight, "above");
     setPos({ top, left });
-  }, [anchor]);
+  }, [anchor, t]);
 
-  if (!anchor) return null;
+  const closeAside = useCallback(() => setAside(null), []);
+  const popover = aside?.conversationId === conversationId ? (
+    <AsidePopover key={aside.id} conversationId={aside.conversationId}
+      selection={aside.text} anchor={aside.rect} onClose={closeAside} />
+  ) : null;
+
+  if (!anchor) return <>{popover}</>;
 
   const finish = () => {
     close();
@@ -195,7 +210,12 @@ export function SelectionToolbar({ scopeRef, conversationId, canSaveToPage, canS
     window.dispatchEvent(new CustomEvent<ComposerTextDetail>(type, { detail: { conversationId, text } }));
 
   const ask = () => {
-    dispatch(QUOTE_TO_COMPOSER_EVENT, `${quote}\n\n`);
+    dispatch(QUOTE_TO_COMPOSER_EVENT, anchor.text);
+    finish();
+  };
+  const openAside = () => {
+    window.dispatchEvent(new Event(OPEN_ASIDE_EVENT));
+    setAside({ ...anchor, conversationId, id: ++asideId.current });
     finish();
   };
   const example = () => {
@@ -209,7 +229,7 @@ export function SelectionToolbar({ scopeRef, conversationId, canSaveToPage, canS
     finish();
   };
 
-  return createPortal(
+  return <>{popover}{createPortal(
     <div
       ref={barRef}
       className={styles.bar}
@@ -244,7 +264,13 @@ export function SelectionToolbar({ scopeRef, conversationId, canSaveToPage, canS
         <NotebookPen size={13} aria-hidden />
         <span>摘录到空间笔记</span>
       </button>
+      {conversationId && (
+        <button type="button" className={styles.item} onClick={openAside}>
+          <MessageSquareText size={13} aria-hidden />
+          <span>{t("aside.open")}</span>
+        </button>
+      )}
     </div>,
     document.body,
-  );
+  )}</>;
 }
