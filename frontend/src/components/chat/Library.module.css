@@ -137,13 +137,79 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 76px 64px 56px;
+  grid-template-columns: 16px minmax(0, 1fr) 76px 64px 56px;
   align-items: center;
   column-gap: 8px;
   min-height: 32px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+}
+
+.checkHead {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+}
+
+.folderName,
+.folderCardName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderCardName {
+  display: -webkit-box;
+  width: 100%;
+  margin-top: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.row.dropTarget,
+.card.dropTarget {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.folderCard .actions {
+  top: 8px;
+  right: 8px;
+  transform: none;
+  padding-left: 0;
+  background: none;
+}
+
+.createRow input,
+.createCard input {
+  min-width: 0;
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.createRow input:focus-visible,
+.createCard input:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.createCard {
+  justify-content: flex-start;
 }
 
 .row:not(.head):hover {
@@ -388,10 +454,10 @@
 
 @container library (max-width: 400px) {
   .row {
-    grid-template-columns: minmax(0, 1fr) 76px 56px;
+    grid-template-columns: 16px minmax(0, 1fr) 76px 56px;
   }
 
-  .row > :nth-child(3) {
+  .row > :nth-child(4) {
     display: none;
   }
 }

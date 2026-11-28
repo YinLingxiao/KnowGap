@@ -60,6 +60,17 @@ class Node {
     notify(event.bubbles ? path : [this], false);
     return !event.defaultPrevented;
   }
+
+  // React 的 radio 状态恢复会从最外层节点调用 querySelectorAll；这里只支持测试用到的属性选择器。
+  querySelectorAll(selector) {
+    const tag = /^([a-z0-9]+)/i.exec(selector)?.[1]?.toUpperCase();
+    const name = /\[name="([^"]*)"\]/.exec(selector)?.[1];
+    const type = /\[type="([^"]*)"\]/.exec(selector)?.[1];
+    return all(this, (node) => node.nodeType === 1
+      && (!tag || node.tagName === tag)
+      && (name === undefined || node.getAttribute("name") === name)
+      && (type === undefined || node.getAttribute("type") === type));
+  }
 }
 
 class Element extends Node {

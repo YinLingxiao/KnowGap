@@ -25,7 +25,10 @@ function load(name, imports = {}, cache = new Map()) {
     if (id.endsWith('.css')) return { default: {} };
     if (id.startsWith('@/') || id.startsWith('.')) {
       const source = id.startsWith('@/') ? id.slice(2) : path.posix.join(path.posix.dirname(name), id);
-      return load(source + '.ts', imports, cache);
+      const candidate = [source + '.tsx', source + '.ts', source]
+        .find((file) => fs.existsSync(path.join(files, file)));
+      if (!candidate) throw new Error(`Cannot load ${id} from ${name}`);
+      return load(candidate, imports, cache);
     }
     return require(id);
   });
@@ -148,9 +151,9 @@ test('both library layouts and all three space deletion entry points use the sha
   const library = read('components/chat/Library.tsx');
   const general = read('components/MaterialLibrary.tsx');
   assert.equal(library.match(/\{rowActions\(item\)\}/g).length, 2);
-  assert.match(library, /<MaterialMoveDialog[\s\S]+client\.move\(movingItem\.id, targetId\)/);
+  assert.match(library, /<MaterialMoveDialog[\s\S]+client\.move\(movingItem\.id, targetId, folderId \?\? null\)/);
   assert.equal(general.match(/\{moveAction\(doc\)\}/g).length, 2);
-  assert.match(general, /onMove=\{\(targetId\) => moveDocument\(movingDoc, targetId\)\}/);
+  assert.match(general, /onMove=\{\(targetId, folderId\) => moveDocument\(movingDoc, targetId, folderId \?\? null\)\}/);
   for (const file of ['SubjectPage.tsx', 'SpaceSettingsDialog.tsx', 'SpacesPage.tsx']) {
     assert.match(read('components/chat/' + file), /<SpaceDeleteConfirmation[^>]*materialCount=\{subject\.materialCount\}/);
   }
