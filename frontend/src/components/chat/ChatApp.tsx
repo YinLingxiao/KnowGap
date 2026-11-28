@@ -617,6 +617,11 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             onNewChat={() => { setView({ type: "chat" }); chat.newChat(); closeOverlays(); }}
             onOpen={showConversation}
             onOpenSubject={(id) => { openSpace(id); closeOverlays(); }}
+            onOpenThread={(subjectId, threadId) => {
+              rememberSpacePanel(subjectId, threadId);
+              openSpace(subjectId);
+              closeOverlays();
+            }}
             onOpenSpaces={() => { setView({ type: "spaces" }); closeOverlays(); }}
             onCreateSpace={() => setSpaceDialog({})}
             spacesActive={view.type === "spaces"}
