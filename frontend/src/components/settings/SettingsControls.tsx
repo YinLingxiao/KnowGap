@@ -1,9 +1,31 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Monitor } from "lucide-react";
+import { useI18n } from "@/components/LanguageProvider";
 import { cx } from "@/lib/cx";
+import { SETTINGS_GROUP_LABELS, type SettingsGroupId } from "./settingsIA";
 import styles from "./Settings.module.css";
+
+export const SettingsSaveTarget = createContext<HTMLElement | null>(null);
+
+export function SettingsSaveAction({ dirty, children }: { dirty: boolean; children: ReactNode }) {
+  const target = useContext(SettingsSaveTarget);
+  if (!dirty) return null;
+  return target ? createPortal(children, target) : children;
+}
+
+export function SettingsGroup({ id, children }: { id: SettingsGroupId; children: ReactNode }) {
+  const { tx } = useI18n();
+  const heading = `settings-group-${id}`;
+  return (
+    <section className={styles.groupCard} data-settings-group={id} aria-labelledby={heading}>
+      <h3 id={heading} className={styles.groupCardHead}>{tx(SETTINGS_GROUP_LABELS[id])}</h3>
+      <div className={styles.groupCardBody}>{children}</div>
+    </section>
+  );
+}
 
 export function SettingRow({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (

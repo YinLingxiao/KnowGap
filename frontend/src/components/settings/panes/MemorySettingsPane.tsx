@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowUp, ChevronRight, LoaderCircle } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
 import { SpaceIcon } from "@/components/chat/SpaceIcon";
@@ -14,7 +14,9 @@ import {
 import type { AgentNotesView, LearnerMemory, MemoryPromotion, Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
 import { MemoryFileTools } from "../MemoryFileTools";
+import { SettingsGroup } from "../SettingsControls";
 import styles from "../MemorySettingsPane.module.css";
+import settingsStyles from "../Settings.module.css";
 
 type Tx = (text: string, vars?: Record<string, string | number>) => string;
 
@@ -54,8 +56,12 @@ function stateLabel(state: MemoryState, tx: Tx): string {
 const isTopic = (row: MemoryRow): row is TopicRow => row.id.startsWith("topic:");
 const promotionRowId = (id: string) => `promotion:${id}` as const;
 
-/** 设置 · 记忆：一张列表（标题 · 一行概要 · 更新时间），点进去看详情或删除；改动交给底部一句话。 */
-export function MemorySettingsPane() {
+export function MemorySettingsPane({ aboutExtra, preferencesExtra, goalsExtra, review }: {
+  aboutExtra?: ReactNode;
+  preferencesExtra?: ReactNode;
+  goalsExtra?: ReactNode;
+  review?: ReactNode;
+} = {}) {
   const { t, tx } = useI18n();
   const [openId, setOpenId] = useState<MemoryGroupId | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,6 +79,14 @@ export function MemorySettingsPane() {
   const [confirming, setConfirming] = useState<MemoryGroupId | null>(null);
   const [banner, setBanner] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const confirmTimer = useRef(0);
+  const managementRef = useRef<HTMLDetailsElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!openId || !managementRef.current) return;
+    managementRef.current.open = true;
+    detailRef.current?.focus();
+  }, [openId]);
 
   const applyNotes = (notes: AgentNotesView) => {
     setUserNotes(splitEntries(notes.user));
@@ -246,11 +260,8 @@ export function MemorySettingsPane() {
     );
   };
 
-  const section = (title: string, list: MemoryRow[]) => list.length > 0 && (
-    <section className={styles.section}>
-      <h3 className={styles.sectionTitle}>{title}</h3>
-      <ul className={styles.rows}>{list.map(renderRow)}</ul>
-    </section>
+  const renderRows = (list: MemoryRow[]) => list.length > 0 && (
+    <ul className={styles.rows}>{list.map(renderRow)}</ul>
   );
 
   const detailItems = (row: MemoryRow): string[] => isTopic(row)
@@ -258,123 +269,136 @@ export function MemorySettingsPane() {
     : row.details;
 
   return (
-    <section className={styles.pane}>
-      {open ? (
-        <div key={open.id} className={styles.stage}>
-          <button type="button" className={styles.back} onClick={() => openRow(null)}>
-            <ArrowLeft size={14} aria-hidden />
-            {tx("记忆")}
-          </button>
-          <header className={styles.detailHead}>
-            <h2 className={styles.detailTitle}>{titleOf(open)}</h2>
-            <button
-              type="button"
-              className={cx(styles.deleteBtn, confirming === open.id && styles.deleteBtnConfirm)}
-              disabled={deleting || open.details.length === 0
-                || (open.id === "profile" && userNotesWithout("profile", userNotes).length === userNotes.length)}
-              onClick={() => onDelete(open)}
-            >
-              {deleting ? <LoaderCircle size={13} className={styles.spin} aria-hidden /> : null}
-              {confirming === open.id ? tx("确认删除") : tx("删除")}
-            </button>
-          </header>
-          <dl className={styles.facts}>
-            <dt>{tx("最近更新")}</dt>
-            <dd>{fullDate(open.updatedAt, tx)}</dd>
-            <dt>{tx("概要")}</dt>
-            <dd>{summaryOf(open)}</dd>
-            {openPromotion && (
-              <>
-                <dt>{tx("来源空间")}</dt>
-                <dd>{openPromotion.sourceSpaces?.join(" · ")}</dd>
-                {openPromotion.resolved && <><dt>{t("memory.statusLabel")}</dt><dd>{tx("来源空间均已解决")}</dd></>}
-              </>
-            )}
-            {/* 只有一条时概要就是全部内容，不再重复一遍 */}
-            {(isTopic(open) ? open.points.length > 0 : open.details.length > 1) && (
-              <>
-                <dt>{tx("详情")}</dt>
-                <dd>
-                  <ul className={styles.details}>
-                    {detailItems(open).map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
-                  </ul>
-                </dd>
-              </>
-            )}
-          </dl>
-          {open.id === "profile" && <p className={styles.hint}>{tx("称呼在「个人资料」里修改，删除时会保留。")}</p>}
-        </div>
-      ) : (
-        <div key="overview" className={styles.stage}>
-          <header className={styles.head}>
-            <div>
-              <h2 className={styles.title}>{tx("记忆")}</h2>
-              <p className={styles.subtitle}>{tx("KnowGap 记住的关于你的信息。点进去查看，不需要的可以删掉。")}</p>
+    <div className={settingsStyles.pageGroups}>
+      <SettingsGroup id="about">
+        {aboutExtra}
+        {loading ? <p className={styles.empty}>{tx("正在读取记忆…")}</p> : renderRows([
+          ...rows.about.filter((row) => row.id === "profile"), ...(rows.environment ? [rows.environment] : []),
+        ])}
+        <details ref={managementRef} open className={settingsStyles.subgroup} data-settings-group="memory-tools">
+          <summary>{tx("记忆管理")}</summary>
+          {open ? (
+            <div key={open.id} ref={detailRef} tabIndex={-1} className={styles.stage}>
+              <button type="button" className={styles.back} onClick={() => openRow(null)}>
+                <ArrowLeft size={14} aria-hidden />
+                {tx("记忆")}
+              </button>
+              <header className={styles.detailHead}>
+                <h2 className={styles.detailTitle}>{titleOf(open)}</h2>
+                <button
+                  type="button"
+                  className={cx(styles.deleteBtn, confirming === open.id && styles.deleteBtnConfirm)}
+                  disabled={deleting || open.details.length === 0
+                    || (open.id === "profile" && userNotesWithout("profile", userNotes).length === userNotes.length)}
+                  onClick={() => onDelete(open)}
+                >
+                  {deleting ? <LoaderCircle size={13} className={styles.spin} aria-hidden /> : null}
+                  {confirming === open.id ? tx("确认删除") : tx("删除")}
+                </button>
+              </header>
+              <dl className={styles.facts}>
+                <dt>{tx("最近更新")}</dt>
+                <dd>{fullDate(open.updatedAt, tx)}</dd>
+                <dt>{tx("概要")}</dt>
+                <dd>{summaryOf(open)}</dd>
+                {openPromotion && (
+                  <>
+                    <dt>{tx("来源空间")}</dt>
+                    <dd>{openPromotion.sourceSpaces?.join(" · ")}</dd>
+                    {openPromotion.resolved && <><dt>{t("memory.statusLabel")}</dt><dd>{tx("来源空间均已解决")}</dd></>}
+                  </>
+                )}
+                {/* 只有一条时概要就是全部内容，不再重复一遍 */}
+                {(isTopic(open) ? open.points.length > 0 : open.details.length > 1) && (
+                  <>
+                    <dt>{tx("详情")}</dt>
+                    <dd>
+                      <ul className={styles.details}>
+                        {detailItems(open).map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
+                      </ul>
+                    </dd>
+                  </>
+                )}
+              </dl>
+              {open.id === "profile" && <p className={styles.hint}>{tx("称呼在「个人资料」里修改，删除时会保留。")}</p>}
             </div>
-            {approval !== null && (
-              <label className={styles.approval}>
-                <span>{tx("写入前确认")}</span>
-                <span className={styles.switch}>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={approval}
-                    aria-label={tx("记忆写入需确认")}
-                    onChange={(event) => void saveApproval(event.target.checked)}
-                  />
-                  <span aria-hidden />
-                </span>
-              </label>
-            )}
-          </header>
+          ) : (
+            <div key="overview" className={styles.stage}>
+              <header className={styles.head}>
+                <p className={styles.subtitle}>{tx("KnowGap 记住的关于你的信息。点进去查看，不需要的可以删掉。")}</p>
+                {approval !== null && (
+                  <label className={styles.approval}>
+                    <span>{tx("写入前确认")}</span>
+                    <span className={styles.switch}>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={approval}
+                        aria-label={tx("记忆写入需确认")}
+                        onChange={(event) => void saveApproval(event.target.checked)}
+                      />
+                      <span aria-hidden />
+                    </span>
+                  </label>
+                )}
+              </header>
 
-          {pending.length > 0 && (
-            <div className={styles.pending} role="region" aria-label={tx("待确认的记忆修改")}>
-              <p className={styles.pendingHead}>{tx("有 {count} 条待确认的记忆修改", { count: pending.length })}</p>
-              {pending.map((item) => (
-                <div key={item.id} className={styles.pendingRow}>
-                  <span className={styles.pendingText}>
-                    {item.sourceSpaces.length
-                      ? `${tx("跨科目薄弱点")} · ${item.content.replace(/^跨科目薄弱点：/, "")} · ${tx("来源空间")} · ${item.sourceSpaces.join(" · ")}`
-                      : stripLayer(item.content || item.oldText)}
-                  </span>
-                  <button type="button" className={styles.pendingAllow} onClick={() => void handlePending(item.id, true)}>{tx("同意")}</button>
-                  <button type="button" className={styles.pendingDeny} onClick={() => void handlePending(item.id, false)}>{tx("拒绝")}</button>
+              {pending.length > 0 && (
+                <div className={styles.pending} role="region" aria-label={tx("待确认的记忆修改")}>
+                  <p className={styles.pendingHead}>{tx("有 {count} 条待确认的记忆修改", { count: pending.length })}</p>
+                  {pending.map((item) => (
+                    <div key={item.id} className={styles.pendingRow}>
+                      <span className={styles.pendingText}>
+                        {item.sourceSpaces.length
+                          ? `${tx("跨科目薄弱点")} · ${item.content.replace(/^跨科目薄弱点：/, "")} · ${tx("来源空间")} · ${item.sourceSpaces.join(" · ")}`
+                          : stripLayer(item.content || item.oldText)}
+                      </span>
+                      <button type="button" className={styles.pendingAllow} onClick={() => void handlePending(item.id, true)}>{tx("同意")}</button>
+                      <button type="button" className={styles.pendingDeny} onClick={() => void handlePending(item.id, false)}>{tx("拒绝")}</button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+
+              <MemoryFileTools updatedAt={updatedAt} onChange={(notes) => {
+                applyNotes(notes);
+                notifyMemoryChanged();
+              }} />
             </div>
           )}
 
-          {loading ? <p className={styles.empty}>{tx("正在读取记忆…")}</p> : (
-            <>
-              {section(tx("关于你"), rows.about)}
-              {section(tx("学习主题"), [...rows.topics, ...rows.promotions])}
-              {section(tx("环境与资料"), rows.environment ? [rows.environment] : [])}
-            </>
-          )}
-          <MemoryFileTools updatedAt={updatedAt} onChange={(notes) => {
-            applyNotes(notes);
-            notifyMemoryChanged();
-          }} />
-        </div>
-      )}
-
-      <div className={styles.dock}>
-        {banner && <p className={cx(styles.banner, banner.tone === "error" && styles.bannerError)} role="status">{banner.text}</p>}
-        <form className={styles.command} onSubmit={(event) => void handleInstruct(event)}>
-          <input
-            value={instruction}
-            onChange={(event) => setInstruction(event.target.value)}
-            placeholder={tx("告诉 KnowGap 要记住、修改或忘掉什么…")}
-            aria-label={tx("用一句话修改记忆")}
-            maxLength={500}
-            disabled={instructing}
-          />
-          <button type="submit" className={styles.send} disabled={!instruction.trim() || instructing} aria-label={tx("发送")}>
-            {instructing ? <LoaderCircle size={15} className={styles.spin} aria-hidden /> : <ArrowUp size={15} aria-hidden />}
-          </button>
-        </form>
-      </div>
-    </section>
+          <div className={styles.dock}>
+            {banner && <p className={cx(styles.banner, banner.tone === "error" && styles.bannerError)} role="status">{banner.text}</p>}
+            <form className={styles.command} onSubmit={(event) => void handleInstruct(event)}>
+              <input
+                value={instruction}
+                onChange={(event) => setInstruction(event.target.value)}
+                placeholder={tx("告诉 KnowGap 要记住、修改或忘掉什么…")}
+                aria-label={tx("用一句话修改记忆")}
+                maxLength={500}
+                disabled={instructing}
+              />
+              <button type="submit" className={styles.send} disabled={!instruction.trim() || instructing} aria-label={tx("发送")}>
+                {instructing ? <LoaderCircle size={15} className={styles.spin} aria-hidden /> : <ArrowUp size={15} aria-hidden />}
+              </button>
+            </form>
+          </div>
+        </details>
+      </SettingsGroup>
+      <SettingsGroup id="preferences">
+        {!loading && renderRows(rows.about.filter((row) => row.id === "preferences"))}
+        {preferencesExtra}
+      </SettingsGroup>
+      <SettingsGroup id="goals">
+        {!loading && renderRows([...rows.about.filter((row) => row.id === "goals"), ...rows.topics, ...rows.promotions])}
+        {goalsExtra}
+        {review && (
+          <details open className={settingsStyles.subgroup} data-settings-group="review">
+            <summary>{tx("复盘与证据")}</summary>
+            {review}
+          </details>
+        )}
+      </SettingsGroup>
+    </div>
   );
 }

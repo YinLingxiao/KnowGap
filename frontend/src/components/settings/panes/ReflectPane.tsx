@@ -40,7 +40,6 @@ export function ReflectPane() {
 
   return (
     <section>
-      <h2 className={styles.sectionTitle}>{tx("复盘 (Reflect)")}</h2>
       <div className={styles.reflectStats}>
         <div className={styles.reflectStatCard}>
           <span className={styles.reflectStatValue}>{toReview.length}</span>

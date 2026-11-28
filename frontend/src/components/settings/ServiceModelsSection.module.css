@@ -54,6 +54,14 @@
   flex-direction: column;
 }
 
+.roleHeading {
+  margin: 0;
+  padding: 8px 16px 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 .row {
   display: flex;
   width: 100%;

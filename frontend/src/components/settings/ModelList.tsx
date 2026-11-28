@@ -34,6 +34,9 @@ export function ModelList({ models, busy, onToggle, onDelete, onEdit }: ModelLis
   const [editing, setEditing] = useState<LibraryModel | null>(null);
   const [tags, setTags] = useState<ModelTags>(EMPTY_TAGS);
   const [contextWindow, setContextWindow] = useState("");
+  const dirty = editing !== null && (contextWindow !== String(editing.contextWindow)
+    || tags.reasoning !== editing.tags.reasoning || tags.vision !== editing.tags.vision
+    || tags.tools !== editing.tags.tools || tags.label !== editing.tags.label);
   const needle = query.trim().toLowerCase();
   const visible = useMemo(
     () => models.filter((model) => !needle || model.name.toLowerCase().includes(needle) || model.id.toLowerCase().includes(needle)),
@@ -117,7 +120,8 @@ export function ModelList({ models, busy, onToggle, onDelete, onEdit }: ModelLis
         </div>
       )}
       <EditorDialog open={editing !== null} title={tx("编辑模型 {name}", { name: editing?.name ?? "" })} onClose={() => setEditing(null)}>
-        <div className={styles.fields}>
+        <div className={styles.fields} data-settings-group="model-editor">
+          <h5 className={styles.sectionHeadTitle}>{tx("编辑模型参数")}</h5>
           <label className={styles.field}>
             <span className={styles.label}>{tx("上下文窗口（tokens）")}</span>
             <input className={styles.input} type="number" min={1} step={1} value={contextWindow}
@@ -161,7 +165,7 @@ export function ModelList({ models, busy, onToggle, onDelete, onEdit }: ModelLis
           </label>
           <div className={styles.actions}>
             <Button size="sm" onClick={() => setEditing(null)}>{tx("关闭")}</Button>
-            <Button
+            {dirty && <Button
               size="sm"
               variant="primary"
               disabled={!editing || busy || !isContextWindow(Number(contextWindow))}
@@ -172,7 +176,7 @@ export function ModelList({ models, busy, onToggle, onDelete, onEdit }: ModelLis
               }}
             >
               {t("common.save")}
-            </Button>
+            </Button>}
           </div>
         </div>
       </EditorDialog>

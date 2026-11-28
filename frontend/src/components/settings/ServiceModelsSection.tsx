@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { BrainCircuit, CheckCircle2, ChevronRight, Database, Eye, RefreshCw, Sparkles } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
 import { Button } from "../ui/Button";
@@ -13,6 +13,7 @@ import {
 import { getServiceModels, saveServiceModels, type BboxFormat } from "@/lib/api/vision-client";
 import { cx } from "@/lib/cx";
 import styles from "./ServiceModelsSection.module.css";
+import settings from "./Settings.module.css";
 
 export interface VisionPrefs {
   bboxFormat: BboxFormat;
@@ -128,6 +129,7 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
   const [draftSelection, setDraftSelection] = useState<ServiceModelSelection>({ logic: null, vision: null, memory: null });
   const [draftPrefs, setDraftPrefs] = useState<VisionPrefs | null>(null);
   const [dialogError, setDialogError] = useState("");
+  const baseline = useRef<{ selection: ServiceModelSelection; prefs: VisionPrefs | null }>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -168,6 +170,7 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
   }, [load]);
 
   const openEditor = (key: EditorKey) => {
+    baseline.current = { selection, prefs };
     setDraftSelection(selection);
     setDraftPrefs(prefs ? { ...prefs } : null);
     setDialogError("");
@@ -179,6 +182,17 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
     setEditing(null);
     setDialogError("");
   };
+
+  const original = baseline.current;
+  const dirty = Boolean(editing && original && (
+    (editing !== "options" && draftSelection[editing] !== original.selection[editing])
+    || (draftPrefs && original.prefs && (
+      (editing === "vision" && (draftPrefs.visionEnabled !== original.prefs.visionEnabled || draftPrefs.bboxFormat !== original.prefs.bboxFormat))
+      || (editing === "options" && (draftPrefs.dualModelRelay !== original.prefs.dualModelRelay
+        || draftPrefs.circuitConfirmFirst !== original.prefs.circuitConfirmFirst
+        || draftPrefs.suggestReplyEnabled !== original.prefs.suggestReplyEnabled))
+    ))
+  ));
 
   const saveDialog = async () => {
     setSaving(true);
@@ -210,7 +224,7 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
 
   if (libraryError) {
     return (
-      <section className={styles.card} aria-labelledby={`${id}-title`}>
+      <section className={styles.card} aria-labelledby={`${id}-title`} data-settings-group="service">
         <div className={styles.head}>
           <div>
             <h3 id={`${id}-title`}>{tx("服务模型分工")}</h3>
@@ -229,7 +243,7 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
 
   if (loading && !loaded) {
     return (
-      <section className={styles.card} aria-busy="true">
+      <section className={styles.card} aria-busy="true" data-settings-group="service">
         <div className={styles.head}>
           <h3>{tx("服务模型分工")}</h3>
         </div>
@@ -247,7 +261,7 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
     : 0;
 
   return (
-    <section className={styles.card} aria-labelledby={`${id}-title`} aria-busy={saving || undefined}>
+    <section className={styles.card} aria-labelledby={`${id}-title`} aria-busy={saving || undefined} data-settings-group="service">
       <div className={styles.head}>
         <div>
           <h3 id={`${id}-title`}>{tx("服务模型分工")}</h3>
@@ -263,7 +277,8 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
 
       {visionError && <div className={styles.pad}><div className={styles.loadError} role="alert">{tx(visionError)}</div></div>}
 
-      <div className={styles.list} role="list">
+      <h4 className={styles.roleHeading}>{tx("模型角色")}</h4>
+      <div className={styles.list} role="list" data-settings-group="roles">
         {ROLES.map((role) => {
           const Icon = role.icon;
           const current = selection[role.key];
@@ -295,10 +310,10 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
           );
         })}
 
-        {prefs && (
+      </div>
+      {prefs && (
           <button
             type="button"
-            role="listitem"
             className={styles.row}
             onClick={() => openEditor("options")}
           >
@@ -316,8 +331,7 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
               <ChevronRight size={14} className={styles.chevron} aria-hidden />
             </span>
           </button>
-        )}
-      </div>
+      )}
 
       <EditorDialog
         open={editing !== null}
@@ -327,17 +341,6 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
       >
         {activeRole && (
           <div className={styles.dialogBody}>
-            {activeRole.key === "vision" && draftPrefs && (
-              <Toggle
-                id={`${id}-vision-enabled`}
-                checked={draftPrefs.visionEnabled}
-                disabled={saving}
-                title={tx("启用视觉模型")}
-                description={tx("关闭后识图不再单独调用所选视觉模型")}
-                onChange={(visionEnabled) => setDraftPrefs({ ...draftPrefs, visionEnabled })}
-              />
-            )}
-
             <label className={styles.field} htmlFor={`${id}-dialog-model`}>
               <span className={styles.fieldLabel}>{tx("指定模型")}</span>
               <select
@@ -364,7 +367,16 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
             </label>
 
             {activeRole.key === "vision" && draftPrefs && (
-              <>
+              <section className={styles.dialogBody} data-settings-group="vision">
+                <h5 className={settings.settingRowTitle}>{tx("视觉参数")}</h5>
+                <Toggle
+                  id={`${id}-vision-enabled`}
+                  checked={draftPrefs.visionEnabled}
+                  disabled={saving}
+                  title={tx("启用视觉模型")}
+                  description={tx("关闭后识图不再单独调用所选视觉模型")}
+                  onChange={(visionEnabled) => setDraftPrefs({ ...draftPrefs, visionEnabled })}
+                />
                 <label className={styles.field} htmlFor={`${id}-bbox`}>
                   <span className={styles.fieldLabel}>{tx("服务商坐标格式")}</span>
                   <select
@@ -379,13 +391,13 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
                   </select>
                 </label>
                 <p className={styles.help}>{tx("当前 Qwen 接力建议使用 xyxy · 0–1000；内部会统一换算为圈画坐标。")}</p>
-              </>
+              </section>
             )}
           </div>
         )}
 
         {editing === "options" && draftPrefs && (
-          <div className={styles.dialogOptions}>
+          <div className={styles.dialogOptions} data-settings-group="model-options">
             <Toggle
               id={`${id}-dual`}
               checked={draftPrefs.dualModelRelay}
@@ -417,9 +429,9 @@ export function ServiceModelsSection({ client, visionClient }: { client?: ModelL
 
         <div className={styles.dialogActions}>
           <Button size="sm" variant="secondary" disabled={saving} onClick={closeEditor}>{tx("取消")}</Button>
-          <Button size="sm" variant="primary" loading={saving} disabled={saving} onClick={() => void saveDialog()}>
+          {dirty && <Button size="sm" variant="primary" loading={saving} disabled={saving} onClick={() => void saveDialog()}>
             {tx("保存")}
-          </Button>
+          </Button>}
         </div>
       </EditorDialog>
     </section>

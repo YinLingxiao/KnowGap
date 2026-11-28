@@ -1,5 +1,4 @@
 .group {
-  margin-top: 24px;
   /* Keep small update instructions readable on the existing dark surface. */
   --text-tertiary: var(--text-secondary);
 }
