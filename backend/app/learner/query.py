@@ -93,6 +93,13 @@ def _review_evidence(db, student_id, subject_id, evidence) -> None:
         evidence[row["knowledge_id"]].append(Evidence(
             f"review:{row['task_id']}", row["completed_at"], "mastery", status="uncertain", inferred=True,
         ))
+    for row in db.execute("""
+        SELECT d.* FROM knowledge_daily_completions d JOIN knowledge_points p ON p.id = d.knowledge_id
+        WHERE p.student_id = ? AND p.subject_id = ?
+        """, (student_id, subject_id)):
+        evidence[row["knowledge_id"]].append(Evidence(
+            f"daily:{row['task_id']}", row["completed_at"], "mastery", status="uncertain", inferred=True,
+        ))
 
 
 def _review_reason(evidence: list[Evidence], as_of: datetime) -> str:

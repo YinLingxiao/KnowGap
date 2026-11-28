@@ -55,6 +55,7 @@ from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.learner.review_store import due_for_space
 from app.learner.outline import SpaceOutlines
 from app.learner.route import SpaceRoutes
+from app.learner.daily import SpaceDailyTasks
 from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.memory import promotion, space_notes
 from app.memory.compaction import run_with_compaction
@@ -216,6 +217,7 @@ class ChatService:
         self.streams = StreamStore(store)
         self.outlines = SpaceOutlines(self)
         self.routes = SpaceRoutes(self)
+        self.daily = SpaceDailyTasks(self)
 
     async def close(self) -> None:
         self.closing = True
@@ -525,6 +527,7 @@ class ChatService:
         """时机一：支线被标记已解决。重复 resolve 由 source_message_id 的唯一约束挡住。"""
         # 与协调者唤醒无关：合并回来的支线由主线整理进本空间的 Memory.md。
         self._schedule_thread_consolidation(student_id, conversation_id, title, summary, takeaways, message_id)
+        self.daily.conversation_event(student_id, conversation_id, f"thread:{message_id}")
         try:
             if not self._agent_flag("coordinator_wakeup"):
                 return

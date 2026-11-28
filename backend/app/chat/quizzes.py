@@ -194,8 +194,9 @@ class QuizStore:
             if correct and quiz["plan_step_id"]:
                 plan_step = PlanStore(self.store).complete_awaiting_step(
                     db, quiz["conversation_id"], student_id, quiz["plan_step_id"], quiz["message_id"])
-            return _result(quiz, db.execute("SELECT * FROM quiz_attempts WHERE id = ?", (attempt_id,)).fetchone(),
-                           memory_changes=memory_changes, plan_step=plan_step)
+            result = _result(quiz, db.execute("SELECT * FROM quiz_attempts WHERE id = ?", (attempt_id,)).fetchone(),
+                             memory_changes=memory_changes, plan_step=plan_step)
+            return {**result, "_created": True}
 
     def _record_evidence(self, db, quiz, student_id: str, attempt_id: str, option_index: int, correct: bool) -> list:
         """选错 → 所选选项对应的误区 supports；答对 → 题目针对的误区 contradicts。"""
@@ -289,12 +290,16 @@ def quiz_router(store, service) -> APIRouter:
             raise HTTPException(409, str(exc)) from exc
         memory_ids = [m["id"] for change in result["memory_changes"] if (m := change["memory"])["subject_id"]
                       and m["status"] != "resolved"]
-        if memory_ids:
+        created = result.pop("_created", False)
+        if created or memory_ids:
             with store.connection() as db:
                 source = db.execute("SELECT conversation_id, message_id FROM quiz_items WHERE quiz_id = ?",
                                     (quiz_id,)).fetchone()
             if source is not None:
-                service.schedule_promotion(student_id, memory_ids, source["conversation_id"], source["message_id"])
+                if memory_ids:
+                    service.schedule_promotion(student_id, memory_ids, source["conversation_id"], source["message_id"])
+                if created:
+                    service.daily.conversation_event(student_id, source["conversation_id"], f'quiz:{result["attempt_id"]}')
         return result
 
     @router.get("/conversations/{conversation_id}/quiz-attempts")

@@ -40,8 +40,11 @@ export function mapTask(data: Wire): AgendaTask {
     status: data.status === "done" || data.status === "cancelled" ? data.status : "open",
     completedAt: str(data.completed_at),
     source: data.source === "ai_breakdown" || data.source === "learning_agent" || data.source === "knowledge_review"
-      || data.source === "route_milestone"
+      || data.source === "route_milestone" || data.source === "daily_task"
       ? data.source : "manual",
+    layer: data.layer === "review" || data.layer === "learn" || data.layer === "apply" || data.layer === "challenge"
+      ? data.layer : null,
+    basis: str(data.basis),
     memoryId: str(data.memory_id),
     sortOrder: typeof data.sort_order === "number" ? data.sort_order : 0,
     createdAt: String(data.created_at ?? ""),

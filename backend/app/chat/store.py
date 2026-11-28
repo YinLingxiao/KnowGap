@@ -894,10 +894,11 @@ class ChatStore:
             space_notes.drop(db, student_id, subject_id)
             db.execute("DELETE FROM conversation_messages WHERE id = (SELECT message_id FROM space_outlines WHERE subject_id = ?)",
                        (subject_id,))
+            from app.agenda.store import delete_daily_tasks, delete_route_milestones
+
+            delete_daily_tasks(db, student_id, subject_id)
             if db.execute("SELECT 1 FROM space_routes WHERE student_id = ? AND subject_id = ?",
                           (student_id, subject_id)).fetchone():
-                from app.agenda.store import delete_route_milestones
-
                 delete_route_milestones(db, student_id, subject_id)
             db.execute("""
                 DELETE FROM conversation_messages WHERE conversation_id IN (

@@ -13,6 +13,7 @@ import type {
   CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
   CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
   SpaceOutline, OutlineEdit, RouteDecision, RouteDraft, RouteItem,
+  DailyTaskPlan,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -412,7 +413,30 @@ function toSystemSkill(item: Wire): SystemSkill {
   };
 }
 
+export function mapDailyTasks(data: Wire): DailyTaskPlan {
+  return {
+    day: data.day,
+    revision: data.revision,
+    availableMinutes: data.available_minutes,
+    items: data.items.map((item: Wire) => ({
+      id: item.id, layer: item.layer, knowledgeId: item.knowledge_id, title: item.title, basis: item.basis,
+      completionStandard: item.completion_standard, durationMinutes: item.duration_minutes,
+      status: item.status, rescheduleTaskId: item.reschedule_task_id ?? null,
+    })),
+  };
+}
+
 export const chatApi = {
+  async getDailyTasks(subjectId: string, language: "zh" | "en"): Promise<DailyTaskPlan> {
+    return mapDailyTasks(await request(root, `/api/subjects/${encodeURIComponent(subjectId)}/daily-tasks?language=${language}`, {
+      cache: "no-store",
+    }));
+  },
+  async confirmDailyTasks(subjectId: string, day: string, revision: number, selectedIds: string[]): Promise<DailyTaskPlan> {
+    return mapDailyTasks(await request(root, `/api/subjects/${encodeURIComponent(subjectId)}/daily-tasks/confirm`, {
+      method: "POST", body: JSON.stringify({ day, revision, selected_ids: selectedIds }),
+    }));
+  },
   async decideReviewProposal(conversationId: string, messageId: string, selectedKnowledgeIds: string[] | null): Promise<ReviewProposal> {
     return mapReviewProposal(await request(root, `${path(conversationId)}/messages/${encodeURIComponent(messageId)}/review-proposal`, {
       method: "POST", body: JSON.stringify({ selected_knowledge_ids: selectedKnowledgeIds }),

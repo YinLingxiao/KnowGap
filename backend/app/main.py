@@ -1,5 +1,6 @@
 """KnowGap local-demo API. Run with uvicorn app.main:app --reload."""
 
+import asyncio
 import logging
 import sqlite3
 from contextlib import asynccontextmanager
@@ -79,9 +80,12 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
         library.migrate_legacy_owner(profile_store.student_id())
         await run_in_threadpool(shared_ssl_context)
         chat_service.recover()
+        milestone_watch = asyncio.create_task(chat_service.daily.watch_milestones())
         try:
             yield
         finally:
+            milestone_watch.cancel()
+            await asyncio.gather(milestone_watch, return_exceptions=True)
             await chat_service.close()
             chatgpt_auth.close()
 

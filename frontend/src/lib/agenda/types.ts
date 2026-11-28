@@ -1,8 +1,9 @@
 /** 知隙日程的前端数据类型。接口约定见 docs/contracts/agenda.md。 */
+import type { DailyTaskLayer } from "@/lib/chat/types";
 
 export type TaskPriority = 1 | 2 | 3 | 4;
 export type TaskStatus = "open" | "done" | "cancelled";
-export type TaskSource = "manual" | "ai_breakdown" | "learning_agent" | "knowledge_review" | "route_milestone";
+export type TaskSource = "manual" | "ai_breakdown" | "learning_agent" | "knowledge_review" | "route_milestone" | "daily_task";
 
 export interface AgendaTask {
   id: string;
@@ -25,6 +26,8 @@ export interface AgendaTask {
   status: TaskStatus;
   completedAt: string | null;
   source: TaskSource;
+  layer?: DailyTaskLayer | null;
+  basis?: string | null;
   memoryId: string | null;
   sortOrder: number;
   createdAt: string;

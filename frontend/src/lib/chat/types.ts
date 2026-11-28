@@ -117,6 +117,27 @@ export type OutlineEdit =
   | { action: "delete"; pointId: string }
   | { action: "rename"; pointId: string; name: string };
 
+export type DailyTaskLayer = "review" | "learn" | "apply" | "challenge";
+
+export interface DailyTaskItem {
+  id: string;
+  layer: DailyTaskLayer;
+  knowledgeId: string;
+  title: string;
+  basis: string;
+  completionStandard: string;
+  durationMinutes: number;
+  status: "pending" | "confirmed" | "excluded";
+  rescheduleTaskId: string | null;
+}
+
+export interface DailyTaskPlan {
+  day: string;
+  revision: number;
+  availableMinutes: number;
+  items: DailyTaskItem[];
+}
+
 export interface RouteItem {
   knowledgeId: string;
   name: string;
