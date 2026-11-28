@@ -9,7 +9,7 @@ import type {
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, LearnerMemory, LearnerMemoryStatus, MemoryChange,
   MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
-  CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillWriteItem,
+  CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -294,7 +294,7 @@ function mapCustomSkillSnapshot(item: Wire): CustomSkillVersion["snapshot"] {
     description: item.description ?? "",
     content: item.content ?? "",
     enabled: Boolean(item.enabled),
-    source: item.source === "ai" ? "ai" : "manual",
+    source: item.source === "ai" || item.source === "community" ? item.source : "manual",
   };
 }
 
@@ -626,6 +626,23 @@ export const chatApi = {
   async listCustomSkills(): Promise<CustomSkill[]> {
     const data = await request<Wire>(root, "/api/skills", { cache: "no-store" });
     return (data.custom_skills ?? []).map(mapCustomSkill);
+  },
+  async previewSkillImport(kind: "markdown" | "zip", file: Blob): Promise<SkillImportPreview> {
+    const data = await request<Wire>(root, `/api/skills/import/preview?kind=${kind}`, {
+      method: "POST", body: file, headers: { "Content-Type": "application/octet-stream" }, cache: "no-store",
+    });
+    return {
+      token: data.token, fullText: data.full_text, targetName: data.target_name, nameConflict: data.name_conflict,
+      attachments: data.attachments, ignoredScripts: data.ignored_scripts, ignoredFiles: data.ignored_files,
+      toolDeclaration: data.tool_declaration, allowedTools: data.allowed_tools, ignoredTools: data.ignored_tools,
+      findings: data.findings, truncations: data.truncations,
+    };
+  },
+  async confirmSkillImport(token: string): Promise<CustomSkill> {
+    const item = await request<Wire>(root, "/api/skills/import/confirm", {
+      method: "POST", body: JSON.stringify({ token }),
+    });
+    return mapCustomSkill(item);
   },
   async createCustomSkill(input: CustomSkillDraft): Promise<CustomSkill> {
     const { triggerKeywords, ...fields } = input;

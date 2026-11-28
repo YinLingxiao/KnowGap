@@ -113,7 +113,7 @@ export interface CustomSkillDraft {
 export interface CustomSkill extends CustomSkillDraft {
   id: string;
   enabled: boolean;
-  source: "manual" | "ai";
+  source: "manual" | "ai" | "community";
 }
 
 export interface CustomSkillVersion {
@@ -121,6 +121,21 @@ export interface CustomSkillVersion {
   action: "legacy" | "create" | "edit" | "patch" | "disable" | "enable" | "restore" | "undo";
   createdAt: string;
   snapshot: Omit<CustomSkill, "id">;
+}
+
+export interface SkillImportPreview {
+  token: string | null;
+  fullText: string;
+  targetName: string;
+  nameConflict: boolean;
+  attachments: string[];
+  ignoredScripts: string[];
+  ignoredFiles: string[];
+  toolDeclaration: boolean;
+  allowedTools: string[];
+  ignoredTools: string[];
+  findings: { path: string; line: number; category: "injection" | "secret" | "permissions" }[];
+  truncations: { path: string; field: "name" | "description" | "content" | "attachment"; original: number; limit: number }[];
 }
 
 export interface SkillWriteItem {

@@ -1189,6 +1189,8 @@ class ChatService:
                 if generation.mode != "research":
                     blocked |= {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in blocked]
+            ctx.available_tool_names = {tool["function"]["name"] for tool in definitions}
+
             def with_tool_prompts(built: list[dict]) -> list[dict]:
                 for tool in definitions:
                     name = tool["function"]["name"]

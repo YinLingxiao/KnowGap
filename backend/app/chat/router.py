@@ -14,7 +14,7 @@ from app.chat.schemas import (
 )
 from app.models.model_library_schemas import ConversationModelUpdate
 from app.chat.service import ChatService
-from app.chat.skills import system_skills, user_skills
+from app.chat.skills import skill_import, system_skills, user_skills
 from app.chat.store import UNSET, ChatStore, is_system_event_row
 from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
@@ -90,9 +90,14 @@ class UndoCustomSkillBody(BaseModel):
     write_id: str
 
 
+class ConfirmSkillImportBody(BaseModel):
+    token: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
 def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *, sandbox_origins=()) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["自由对话"])
     allowed_sandbox_origins = frozenset(origin.rstrip("/") for origin in sandbox_origins)
+    skill_imports = skill_import.ImportPreviews(store)
 
     def allows_code(request: Request) -> bool:
         try:
@@ -492,6 +497,34 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
                 description=body.description,
                 content=body.content,
             )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @router.post("/skills/import/preview")
+    async def preview_skill_import(request: Request, response: Response, kind: str = Query()):
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > skill_import.MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "技能文件超过上传大小限制。")
+            data.extend(chunk)
+        try:
+            result = await asyncio.to_thread(
+                skill_imports.preview, current_student(), kind, bytes(data),
+                skill_import.preview_open_tools(documents=service.files is not None),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        response.headers["Cache-Control"] = "no-store"
+        return result
+
+    @router.post("/skills/import/confirm", status_code=201)
+    def confirm_skill_import(body: ConfirmSkillImportBody):
+        try:
+            return skill_imports.confirm(current_student(), body.token)
+        except skill_import.PreviewExpired:
+            raise HTTPException(404, "导入预览已失效，请重新选择文件。") from None
+        except user_skills.NameConflict as exc:
+            raise HTTPException(409, str(exc)) from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
