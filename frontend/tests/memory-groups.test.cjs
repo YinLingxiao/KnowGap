@@ -59,7 +59,7 @@ test('knowledge points group by space in space order, general last, newest first
 });
 
 test('the approval switch saves only its own setting', () => {
-  const pane = fs.readFileSync(path.join(__dirname, '../src/components/settings/MemorySettingsPane.tsx'), 'utf8');
+  const pane = fs.readFileSync(path.join(__dirname, '../src/components/settings/panes/MemorySettingsPane.tsx'), 'utf8');
   assert.match(pane, /saveMemoryApproval\(/);
   assert.doesNotMatch(pane, /saveAgentSettings\(/, 'saving the full settings could wipe workspace and auto-approve');
 });

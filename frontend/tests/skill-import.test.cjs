@@ -102,7 +102,7 @@ function settingsHarness(api, lang = 'zh') {
   let stateIndex = 0;
   let refIndex = 0;
   const { translatePhrase } = resolveI18n('@/lib/i18n');
-  const components = load('components/settings/SettingsDialog.tsx', (id) => {
+  const components = load('components/settings/panes/SkillsPane.tsx', function resolve(id) {
     if (id === 'react') return {
       ...React,
       useEffect() {},
@@ -117,7 +117,8 @@ function settingsHarness(api, lang = 'zh') {
     if (id === '@/components/LanguageProvider') return { useI18n: () => ({ lang, tx: (phrase, vars) => translatePhrase(lang, phrase, vars) }) };
     if (id === '@/lib/chat/api') return { chatApi: api };
     if (id === '@/lib/cx') return { cx: (...classes) => classes.filter(Boolean).join(' ') };
-    if (id === './skillImportFiles') return { packSkillFolder };
+    if (id === '../SettingsControls') return load('components/settings/SettingsControls.tsx', resolve);
+    if (id === '../skillImportFiles') return { packSkillFolder };
     if (id.endsWith('.module.css')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key });
     return {};
   }, '\nexport { SkillsPane, SkillImportReview };');

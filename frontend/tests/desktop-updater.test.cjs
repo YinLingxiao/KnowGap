@@ -63,7 +63,7 @@ function renderRows(state, prefs = settings) {
 
 test('software update group is absent in browser; general settings has just one mount below DesktopRows', () => {
   assert.equal(renderRows(null), '');
-  const dialog = read('src/components/settings/SettingsDialog.tsx');
+  const dialog = read('src/components/settings/panes/GeneralPane.tsx');
   assert.match(dialog, /<DesktopRows \/>\s*<UpdateRows \/>/);
   assert.equal((dialog.match(/<UpdateRows \/>/g) || []).length, 1);
   assert.match(read('src/lib/desktop-updater.ts'), /typeof window === "undefined"/);

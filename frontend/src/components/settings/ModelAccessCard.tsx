@@ -19,11 +19,9 @@ import { ProviderEditor } from "./ProviderEditor";
 import { ProviderList } from "./ProviderList";
 import settings from "./Settings.module.css";
 import styles from "./ModelLibrary.module.css";
+import type { ModelSignal } from "./types";
 
-export type ModelSignal =
-  | { state: "unknown" }
-  | { state: "ok"; at: number }
-  | { state: "unavailable"; at: number; detail?: string };
+export type { ModelSignal } from "./types";
 
 const HEALTH_TEXT: Record<HealthState, string> = { checking: "检测中", online: "在线", offline: "离线" };
 

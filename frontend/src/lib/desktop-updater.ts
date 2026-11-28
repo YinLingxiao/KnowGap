@@ -32,8 +32,8 @@ interface DesktopUpdateApi {
   };
 }
 
-// The legacy desktop bridge type lives in SettingsDialog. Keep this additive
-// extension local so that file and other concurrent desktop work stay untouched.
+// The desktop bridge is declared in components/settings/types.ts.
+// The updater extends it locally.
 export function desktopUpdateApi(): DesktopUpdateApi | null {
   if (typeof window === "undefined") return null;
   const api = window.knowgap as (typeof window.knowgap & Partial<DesktopUpdateApi>);

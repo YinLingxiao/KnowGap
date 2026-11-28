@@ -24,7 +24,7 @@ test('the conversation width setting offers four widths and keeps old choices va
   }
   values.set('u:knowgap.appearance.v1', JSON.stringify({ width: 'huge' }));
   assert.equal(readAppearance('u').width, 'medium');
-  const dialog = read('components/settings/SettingsDialog.tsx');
+  const dialog = read('components/settings/panes/GeneralPane.tsx');
   assert.match(dialog, /id: "full", labelKey: "settings\.width\.full"/);
 });
 
