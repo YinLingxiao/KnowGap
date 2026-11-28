@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import OrderedDict
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, Query
 from fastapi.responses import StreamingResponse
@@ -18,6 +19,7 @@ from app.chat.skills import system_skills
 from app.chat.store import UNSET, ChatStore, is_system_event_row
 from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
+from app.memory import markdown_io
 from app.services.problems import PROBLEMS
 
 SUGGEST_MIN_CHARS, SUGGEST_MAX_CHARS, SUGGEST_CACHE_LIMIT = 12, 80, 256
@@ -58,6 +60,17 @@ class PreferenceDecision(BaseModel):
 class AgentNoteBody(BaseModel):
     target: str = Field(pattern="^(user|memory)$")
     content: str = ""
+
+
+MemoryTarget = Literal["user", "memory"]
+
+
+class MemoryImportBody(BaseModel):
+    files: dict[MemoryTarget, str]
+
+
+class MemoryImportConfirmation(MemoryImportBody):
+    token: str = Field(pattern="^[0-9a-f]{64}$")
 
 
 class MemoryInstructBody(BaseModel):
@@ -400,6 +413,48 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
     def agent_memory():
         return store.agent_notes_view(current_student())
 
+    @router.get("/agent-memory/export/{target}")
+    def export_agent_memory(target: MemoryTarget):
+        text = markdown_io.export_markdown(target, store.agent_notes(current_student())[target])
+        return Response(text, media_type="text/markdown", headers={
+            "Content-Disposition": f'attachment; filename="{markdown_io.FILENAMES[target]}"',
+            "Cache-Control": "no-store",
+        })
+
+    @router.post("/agent-memory/import/preview")
+    def preview_agent_memory_import(body: MemoryImportBody):
+        try:
+            return store.preview_agent_memory_import(current_student(), body.files)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @router.post("/agent-memory/import")
+    def import_agent_memory(body: MemoryImportConfirmation):
+        try:
+            return store.import_agent_memory(current_student(), body.files, body.token)
+        except markdown_io.StalePreview as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @router.get("/agent-memory/history/{target}")
+    def list_agent_memory_versions(target: MemoryTarget):
+        return store.agent_memory_versions(current_student(), target)
+
+    @router.get("/agent-memory/history/{target}/{version_id}")
+    def get_agent_memory_version(target: MemoryTarget, version_id: int):
+        version = store.agent_memory_version(current_student(), target, version_id)
+        if version is None:
+            raise HTTPException(404, "记忆版本不存在。")
+        return version
+
+    @router.post("/agent-memory/history/{target}/{version_id}/restore")
+    def restore_agent_memory(target: MemoryTarget, version_id: int):
+        notes = store.restore_agent_memory(current_student(), target, version_id)
+        if notes is None:
+            raise HTTPException(404, "记忆版本不存在。")
+        return notes
+
     @router.get("/onboarding")
     def get_onboarding():
         return store.onboarding_status(current_student())
@@ -440,9 +495,9 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return store.learning_preferences(current_student())
 
     @router.post("/preferences/{prompt_id}")
-    def decide_preference(prompt_id: str, body: PreferenceDecision):
+    async def decide_preference(prompt_id: str, body: PreferenceDecision):
         try:
-            result = store.decide_preference(current_student(), prompt_id, body.allow)
+            result = await service.write_curated(store.decide_preference, current_student(), prompt_id, body.allow)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         if result is None:
@@ -450,9 +505,9 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return {"status": result, **store.agent_notes_view(current_student())}
 
     @router.put("/onboarding/preferences")
-    def put_learning_preferences(body: LearningPreferencesBody):
+    async def put_learning_preferences(body: LearningPreferencesBody):
         try:
-            return store.save_learning_preferences(current_student(), body.model_dump())
+            return await service.write_curated(store.save_learning_preferences, current_student(), body.model_dump())
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -554,9 +609,9 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return {"workspace": str(ws), "name": ws.name or str(ws), "entries": entries}
 
     @router.put("/agent-memory")
-    def save_agent_memory(body: AgentNoteBody):
+    async def save_agent_memory(body: AgentNoteBody):
         try:
-            return store.save_agent_note(current_student(), body.target, body.content)
+            return await service.write_curated(store.save_agent_note, current_student(), body.target, body.content)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -582,10 +637,12 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return store.pending_notes(current_student())
 
     @router.post("/agent-memory/pending/{pending_id}")
-    def decide_memory(pending_id: str, body: PendingDecision):
-        result = store.decide_pending(current_student(), pending_id, body.allow)
+    async def decide_memory(pending_id: str, body: PendingDecision):
+        result = await service.write_curated(store.decide_pending, current_student(), pending_id, body.allow)
         if result is None:
             raise HTTPException(404, "这条待确认已经处理过。")
+        if body.allow and not result.startswith(("已更新", "已存在")):
+            raise HTTPException(422, result)
         return {"result": result, **store.agent_notes_view(current_student())}
 
     @router.post("/conversations/{conversation_id}/stop")

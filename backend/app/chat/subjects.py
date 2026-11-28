@@ -4,6 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.chat.cheatsheet import build_cheatsheet
 from app.chat.concept_graph import build_concept_graph
@@ -117,10 +118,11 @@ def subject_router(store: ChatStore, service=None, *, library: MaterialStore) ->
         return state
 
     @router.post("/{subject_id}/memory-sync")
-    def sync_memory_now(subject_id: str):
+    async def sync_memory_now(subject_id: str):
         """立即把这个空间的记忆摘要写进总记忆（USER 笔记），不等间隔。"""
         # 手动点「立即同步」本身就是确认：即使开了「写入前确认」也直接写，不排队。
-        result = store.sync_space_memory(current_student(), subject_id, force=True)
+        write = service.write_curated if service is not None else run_in_threadpool
+        result = await write(store.sync_space_memory, current_student(), subject_id, force=True)
         if result is None:
             raise HTTPException(404, "学习空间不存在。")
         return result

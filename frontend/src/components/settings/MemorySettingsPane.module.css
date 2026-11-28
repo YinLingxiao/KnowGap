@@ -339,6 +339,84 @@
   font-size: var(--text-xs);
 }
 
+.fileActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fileActions button:disabled,
+.versionRow:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.filePanel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.fileError {
+  margin: 6px 0 0;
+  color: var(--red);
+  font-size: var(--text-sm);
+}
+
+.fileEntries,
+.fileVersions {
+  max-height: 14rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.fileEntries li {
+  padding: 5px 2px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fileEntries li + li,
+.fileVersions li + li {
+  border-top: 1px solid var(--border);
+}
+
+.versionRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.versionRow time {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.versionRow:hover,
+.versionRow[aria-pressed="true"],
+.fileActions button[aria-pressed="true"] {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 /* 吸底：一句话改记忆 */
 .dock {
   position: sticky;

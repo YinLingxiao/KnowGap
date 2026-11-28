@@ -9,6 +9,7 @@ import type {
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, KnowledgePoint, LearnerMemory, LearnerMemoryStatus, MemoryChange,
   MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
+  CuratedMemoryTarget, CuratedMemoryNotes, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
 } from "./types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field below */
@@ -21,6 +22,32 @@ export function mapKnowledgePoint(data: Wire): KnowledgePoint {
     score: data.score ?? null, confidence: data.confidence, lastEvidenceAt: data.last_evidence_at ?? null,
     memoryIds: data.memory_ids ?? [], threadIds: data.thread_ids ?? [],
   };
+}
+
+export const MEMORY_MARKDOWN_NAMES: Record<CuratedMemoryTarget, string> = { user: "USER.md", memory: "MEMORY.md" };
+
+function mapAgentNotes(data: Wire): CuratedMemoryNotes {
+  return {
+    user: data.user ?? "",
+    memory: data.memory ?? "",
+    limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
+    updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
+  };
+}
+
+function mapMemoryVersion(data: Wire): MemoryVersionSummary {
+  return { id: data.id, source: data.source, createdAt: data.created_at };
+}
+
+function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 interface SendMessageBody {
@@ -440,25 +467,43 @@ export const chatApi = {
   async deleteMemory(id: string): Promise<void> {
     await request(root, `/api/learner-memories/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
-  async agentNotes(): Promise<{ user: string; memory: string; limits: { user: number; memory: number }; updatedAt: { user: string | null; memory: string | null } }> {
-    const data = await request<Wire>(root, "/api/agent-memory", { cache: "no-store" });
-    return {
-      user: data.user ?? "",
-      memory: data.memory ?? "",
-      limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
-      updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
-    };
+  async agentNotes(): Promise<CuratedMemoryNotes> {
+    return mapAgentNotes(await request<Wire>(root, "/api/agent-memory", { cache: "no-store" }));
   },
-  async saveAgentNote(target: "user" | "memory", content: string): Promise<{ user: string; memory: string; limits: { user: number; memory: number }; updatedAt: { user: string | null; memory: string | null } }> {
-    const data = await request<Wire>(root, "/api/agent-memory", {
+  async saveAgentNote(target: CuratedMemoryTarget, content: string): Promise<CuratedMemoryNotes> {
+    return mapAgentNotes(await request<Wire>(root, "/api/agent-memory", {
       method: "PUT", body: JSON.stringify({ target, content }),
+    }));
+  },
+  async exportAgentMemory(target: CuratedMemoryTarget): Promise<void> {
+    const response = await fetch(`${root}/api/agent-memory/export/${target}`, {
+      headers: authHeader(), cache: "no-store",
     });
-    return {
-      user: data.user ?? "",
-      memory: data.memory ?? "",
-      limits: { user: data.limits?.user ?? 1375, memory: data.limits?.memory ?? 2200 },
-      updatedAt: { user: data.updated_at?.user ?? null, memory: data.updated_at?.memory ?? null },
-    };
+    if (!response.ok) throw new ApiError("server", "导出记忆失败。", response.status);
+    saveBlob(await response.blob(), MEMORY_MARKDOWN_NAMES[target]);
+  },
+  async previewAgentMemoryImport(files: MemoryMarkdownFiles): Promise<MemoryImportPreview> {
+    return request<MemoryImportPreview>(root, "/api/agent-memory/import/preview", {
+      method: "POST", body: JSON.stringify({ files }),
+    });
+  },
+  async importAgentMemory(files: MemoryMarkdownFiles, token: string): Promise<CuratedMemoryNotes> {
+    return mapAgentNotes(await request<Wire>(root, "/api/agent-memory/import", {
+      method: "POST", body: JSON.stringify({ files, token }),
+    }));
+  },
+  async agentMemoryVersions(target: CuratedMemoryTarget): Promise<MemoryVersionSummary[]> {
+    const versions = await request<Wire[]>(root, `/api/agent-memory/history/${target}`, { cache: "no-store" });
+    return versions.map(mapMemoryVersion);
+  },
+  async agentMemoryVersion(target: CuratedMemoryTarget, id: number): Promise<MemoryVersion> {
+    const version = await request<Wire>(root, `/api/agent-memory/history/${target}/${id}`, { cache: "no-store" });
+    return { ...mapMemoryVersion(version), content: version.content };
+  },
+  async restoreAgentMemory(target: CuratedMemoryTarget, id: number): Promise<CuratedMemoryNotes> {
+    return mapAgentNotes(await request<Wire>(root, `/api/agent-memory/history/${target}/${id}/restore`, {
+      method: "POST",
+    }));
   },
   async instructAgentMemory(instruction: string): Promise<{
     summary: string;
@@ -756,14 +801,7 @@ export const chatApi = {
     if (!response.ok) {
       throw new ApiError(response.status === 404 ? "not_found" : "server", response.status === 404 ? "文件已经不在了，请让 AI 重新生成。" : `下载失败（HTTP ${response.status}）`, response.status);
     }
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = file.name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    saveBlob(await response.blob(), file.name);
   },
   async decideTool(approvalId: string, allow: boolean): Promise<void> {
     await request(root, `/api/chat/tool-approvals/${encodeURIComponent(approvalId)}`, {

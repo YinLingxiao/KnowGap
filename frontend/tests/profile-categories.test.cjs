@@ -28,7 +28,7 @@ const notes = [
 function renderPane({ profileNotes = notes, openId = null, lang = 'zh' } = {}) {
   const state = [openId, false, null, profileNotes];
   let stateIndex = 0;
-  const { MemorySettingsPane } = load('components/settings/MemorySettingsPane.tsx', (id) => {
+  const resolve = (id) => {
     if (id === 'react') return {
       ...React,
       useEffect: () => {},
@@ -40,10 +40,13 @@ function renderPane({ profileNotes = notes, openId = null, lang = 'zh' } = {}) {
       return { useI18n: () => ({ tx: (text, vars) => translatePhrase(lang, text, vars) }) };
     }
     if (id === '@/lib/chat/memoryGroups') return groups;
+    if (id === '@/lib/chat/api') return { MEMORY_MARKDOWN_NAMES: { user: 'USER.md', memory: 'MEMORY.md' } };
+    if (id === './MemoryFileTools') return load('components/settings/MemoryFileTools.tsx', resolve);
     if (id === '@/lib/cx') return { cx: (...values) => values.filter(Boolean).join(' ') };
     if (id.endsWith('.module.css')) return { default: {} };
     return {};
-  });
+  };
+  const { MemorySettingsPane } = load('components/settings/MemorySettingsPane.tsx', resolve);
   return renderToStaticMarkup(React.createElement(MemorySettingsPane));
 }
 
