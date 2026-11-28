@@ -8,9 +8,6 @@ Unknown, quoted, hypothetical or conflicting declarations are not regraded.
 import re
 import unicodedata
 
-from app.agents.llm import ProviderError
-from app.models.schemas import TutorOutput
-
 DECLARATION = re.compile(
     r"^\s*"
     r"(?:(?:但|不过|其实|最终|更正[:：]?)\s*)?"
@@ -37,11 +34,3 @@ def declared_verdict(answer: str) -> bool | None:
         if match:
             declarations.add(match.group("verdict").lower() not in NEGATIVE)
     return next(iter(declarations)) if len(declarations) == 1 else None
-
-
-def validate_initial_conclusion(result: TutorOutput, answer: str, possible: bool) -> None:
-    verdict = declared_verdict(answer)
-    if result.assessment == "correct" and verdict is not None and verdict != possible:
-        # A solver proves the final conclusion wrong; it cannot diagnose WHY the student erred.
-        # Reject the provider judgement instead of fabricating a misconception or tutor reply.
-        raise ProviderError(502, "模型判断与题目参考校验冲突，请重试；本次作答尚未保存。")

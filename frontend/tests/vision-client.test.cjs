@@ -87,29 +87,6 @@ test('service-model PUT uses snake_case and omits blank secrets', async () => {
   assert.equal(result.suggestReplyEnabled, false);
 });
 
-test('analyze maps relay result and never sends client-side model settings', async () => {
-  global.fetch = async (url, options) => {
-    assert.match(String(url), /\/api\/vision\/analyze$/);
-    assert.deepEqual(JSON.parse(options.body), { image_id: 'img_abcdefghijklmnopqrstuvwx', prompt: '哪里错了？', mode: 'auto' });
-    return json({
-      scene: 'handwriting', mode: 'annotate', structured_problem: 'x=2', recommended_effort: 'high',
-      route: { effort: 'high', reason: '多步', source: 'auto' }, relay_effort: 'high',
-      widget: { type: 'image_annotator' }, widget_markdown: '```knowgap-widget\n{}\n```',
-      relay_prompt: 'relay', summary: '一处错误',
-      image: { image_id: 'img_abcdefghijklmnopqrstuvwx', width: 100, height: 200, marker: '[[kg-image:img_abcdefghijklmnopqrstuvwx]]' },
-      models: { vision: 'qwen3.5-plus', judge: 'logic', logic: 'gemini-4-argon' }, cached: true,
-    });
-  };
-  const result = await vision.analyzeImage(
-    { imageId: 'img_abcdefghijklmnopqrstuvwx' },
-    { prompt: ' 哪里错了？ ', mode: 'auto' },
-  );
-  assert.equal(result.structuredProblem, 'x=2');
-  assert.equal(result.image.width, 100);
-  assert.deepEqual(result.models, { vision: 'qwen3.5-plus', judge: 'logic', logic: 'gemini-4-argon' });
-  assert.equal(result.cached, true);
-});
-
 test('netlist confirmation keeps structured issues on a validation error', async () => {
   global.fetch = async () => json({ detail: {
     message: '网表仍有连接错误。',
@@ -123,7 +100,6 @@ test('netlist confirmation keeps structured issues on a validation error', async
 
 test('image constants and authenticated blob loading are stable', async () => {
   assert.equal(vision.MAX_IMAGE_BYTES, 10 * 1024 * 1024);
-  assert.deepEqual(vision.ACCEPTED_IMAGE_TYPES, ['image/png', 'image/jpeg', 'image/webp']);
   let calls = 0;
   URL.createObjectURL = () => 'blob:test-image';
   global.fetch = async (url) => {

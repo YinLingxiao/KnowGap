@@ -1,5 +1,4 @@
 import { translate, type Language } from "@/lib/i18n";
-import type { SpaceProgress } from "./types";
 
 export const SPACE_COLORS = ["#3d6fdb", "#2e8a5c", "#0f766e", "#c2650a", "#a16207", "#c93535", "#be185d", "#7c5cbf"];
 
@@ -21,16 +20,4 @@ export function studiedLabel(iso: string | null, lang: Language, now = Date.now(
   if (days <= 0) return translate(lang, "space.studied.today");
   if (days === 1) return translate(lang, "space.studied.yesterday");
   return translate(lang, "space.studied.daysAgo", { count: days });
-}
-
-export function progressLine(progress: SpaceProgress, lang: Language): string {
-  const parts: string[] = [];
-  if (progress.toReview) parts.push(translate(lang, "space.progress.toReview", { count: progress.toReview }));
-  if (progress.mastered) parts.push(translate(lang, "space.progress.mastered", { count: progress.mastered }));
-  if (progress.improving) parts.push(translate(lang, "space.progress.improving", { count: progress.improving }));
-  if (progress.openThreads) parts.push(translate(lang, "space.progress.openThreads", { count: progress.openThreads }));
-  else if (progress.resolvedThreads) parts.push(translate(lang, "space.progress.resolvedThreads", { count: progress.resolvedThreads }));
-  if (parts.length === 0) parts.push(translate(lang, "space.progress.none"));
-  parts.push(studiedLabel(progress.lastStudiedAt, lang));
-  return parts.join(" · ");
 }

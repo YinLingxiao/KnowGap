@@ -22,7 +22,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date
-from typing import Awaitable, Callable, Literal, Protocol, TypedDict
+from typing import Awaitable, Callable, Literal, TypedDict
 from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 import httpx
@@ -220,12 +220,6 @@ class RawHit:
     @property
     def host(self) -> str:
         return (urlsplit(self.url or "").hostname or "").lower()
-
-
-class SearchProvider(Protocol):
-    name: str
-
-    async def search(self, query: str, k: int) -> list[RawHit]: ...
 
 
 def _s(value) -> str:

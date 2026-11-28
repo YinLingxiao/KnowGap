@@ -70,7 +70,7 @@ async function setup(t, { lang = "zh", narrow = false, rejectPanelWrite = false,
       spaceUsage: async () => null,
     } },
     "@/lib/chat/spaceOutline": { whenOutlineReady: () => noop },
-    "@/lib/spacePages": { SPACE_PAGES_EVENT: "test:pages", spacePagesKey: (id) => `pages:${id}` },
+    "@/lib/spacePages": { spacePagesKey: (id) => `pages:${id}` },
     "../auth/useAuth": { useAuth: () => ({ status: "ready", user: { id: "learner", displayName: "Learner" } }) },
     "../onboarding/coach": {
       CHEATSHEET_OPENED_EVENT: "test:cheatsheet", GUIDES_RESET_EVENT: "test:reset", OPEN_SPACE_PANEL_EVENT: "test:panel",

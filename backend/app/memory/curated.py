@@ -456,32 +456,6 @@ def onboarding_state(db: sqlite3.Connection, student_id: str) -> dict:
     }
 
 
-def set_onboarding_state(
-    db: sqlite3.Connection,
-    student_id: str,
-    *,
-    onboarded: bool | None = None,
-    conversation_id: str | None = None,
-) -> dict:
-    current = db.execute(
-        "SELECT onboarded, onboarding_conversation_id FROM agent_state WHERE student_id = ?",
-        (student_id,),
-    ).fetchone()
-    next_onboarded = int(bool(onboarded)) if onboarded is not None else (int(current["onboarded"]) if current else 0)
-    next_conv = conversation_id if conversation_id is not None else (current["onboarding_conversation_id"] if current else None)
-    db.execute(
-        """
-        INSERT INTO agent_state(student_id, turns_since_note, onboarded, onboarding_conversation_id)
-        VALUES (?, 0, ?, ?)
-        ON CONFLICT(student_id) DO UPDATE SET
-            onboarded = excluded.onboarded,
-            onboarding_conversation_id = excluded.onboarding_conversation_id
-        """,
-        (student_id, next_onboarded, next_conv),
-    )
-    return onboarding_state(db, student_id)
-
-
 def ensure_fts(db: sqlite3.Connection) -> None:
     tokenize = "trigram"
     try:

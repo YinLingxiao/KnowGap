@@ -20,7 +20,7 @@ import { plainText } from "@/lib/chat/space";
 import type { ConversationSummary, LearnerMemory, SpaceMaterialDisposition, Subject, SpaceUsage, TokenUsage } from "@/lib/chat/types";
 import { latestPlanChangeId } from "@/lib/chat/wakeEvents";
 import { API_BASE_URL } from "@/lib/config";
-import { SPACE_PAGES_EVENT, spacePagesKey } from "@/lib/spacePages";
+import { spacePagesKey } from "@/lib/spacePages";
 import { cx } from "@/lib/cx";
 import type { Problem } from "@/lib/types";
 import { Button } from "../ui/Button";
@@ -255,16 +255,6 @@ export function SubjectPage({
       window.clearTimeout(timer);
     };
   }, [subject.id, tx]);
-
-  useEffect(() => {
-    const onRefresh = (event: Event) => {
-      const subjectId = (event as CustomEvent<{ subjectId?: string }>).detail?.subjectId;
-      if (subjectId !== subject.id) return;
-      setPages({ id: subject.id, text: readPages(subject.id) });
-    };
-    window.addEventListener(SPACE_PAGES_EVENT, onRefresh);
-    return () => window.removeEventListener(SPACE_PAGES_EVENT, onRefresh);
-  }, [subject.id]);
 
   const exportPages = () => {
     const blob = new Blob([pages.text], { type: "text/markdown;charset=utf-8" });

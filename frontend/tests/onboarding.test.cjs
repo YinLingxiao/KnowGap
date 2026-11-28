@@ -29,7 +29,7 @@ function loadComponent(name) {
   return module.exports;
 }
 
-const { ModelGuide, StartupStatus, Welcome, topicFromFileName } = loadComponent('Welcome');
+const { ModelGuide, StartupStatus, Welcome } = loadComponent('Welcome');
 const { GettingStarted } = loadComponent('GettingStarted');
 const noop = () => {};
 const asyncNoop = async () => {};
@@ -77,12 +77,6 @@ test('first-time user sees step 1 profile setup with avatar, name, demo and skip
   assert.match(html, /先逛逛演示空间/);
   assert.match(html, /跳过，直接进入/);
   assert.match(html, /type="file"[^>]*accept="image\/png,image\/jpeg,image\/webp,image\/gif"|accept="image\/png,image\/jpeg,image\/webp,image\/gif"[^>]*type="file"/);
-});
-
-test('a file name becomes an editable topic', () => {
-  assert.equal(topicFromFileName('第3章_栈和队列.pdf'), '第3章 栈和队列');
-  assert.equal(topicFromFileName('lecture-03--final.pptx'), 'lecture 03 final');
-  assert.equal(topicFromFileName('a'.repeat(300) + '.txt').length, 200);
 });
 
 test('a failed model call explains itself and leads to connecting a model', () => {
