@@ -36,6 +36,8 @@ class Material(BaseModel):
     chunk_count: int
     created_at: str
     subject_id: str | None = None
+    # NULL = 所在空间/通用资料库的根目录
+    folder_id: str | None = None
 
 
 class SourceReference(BaseModel):

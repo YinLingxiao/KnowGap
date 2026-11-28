@@ -228,7 +228,8 @@ def subject_router(store: ChatStore, service=None, *, library: MaterialStore) ->
     @router.delete("/{subject_id}", status_code=204)
     def delete_subject(subject_id: str, materials: Literal["general", "delete"] = "general"):
         cleanup = library.delete_for_subject if materials == "delete" else None
-        if not store.delete_subject(subject_id, current_student(), delete_materials=cleanup):
+        if not store.delete_subject(subject_id, current_student(), delete_materials=cleanup,
+                                    clear_folders=library.delete_folders_for_subject):
             raise HTTPException(404, "Subject 不存在或已删除。")
         return Response(status_code=204)
 

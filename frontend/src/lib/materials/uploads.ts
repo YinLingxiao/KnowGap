@@ -17,6 +17,7 @@ export interface UploadJob {
   name: string;
   size: number;
   subjectId: string | null;
+  folderId: string | null;
   state: UploadState;
   error: string | null;
 }
@@ -25,7 +26,8 @@ export type UploadEvent =
   | { type: "done"; job: UploadJob; material: CourseMaterial }
   | { type: "failed"; job: UploadJob };
 
-export type Uploader = (file: File, subjectId: string | null, signal: AbortSignal) => Promise<CourseMaterial>;
+export type Uploader = (file: File, subjectId: string | null, signal: AbortSignal,
+                        folderId: string | null) => Promise<CourseMaterial>;
 
 export interface UploadQueueOptions {
   concurrency?: number;
@@ -34,7 +36,7 @@ export interface UploadQueueOptions {
 }
 
 export interface UploadQueue {
-  enqueue(files: File[], subjectId: string | null): UploadJob[];
+  enqueue(files: File[], subjectId: string | null, folderId?: string | null): UploadJob[];
   cancel(id: string): void;
   retry(id: string): void;
   snapshot(): UploadJob[];
@@ -74,7 +76,7 @@ export function createUploadQueue(upload: Uploader, { concurrency = 2, discard }
     const controller = new AbortController();
     controllers.set(job.id, controller);
     patch(job.id, { state: "uploading", error: null });
-    upload(file, job.subjectId, controller.signal).then(
+    upload(file, job.subjectId, controller.signal, job.folderId).then(
       (material) => {
         if (controller.signal.aborted) {
           void discard?.(material).catch(() => undefined);
@@ -105,10 +107,11 @@ export function createUploadQueue(upload: Uploader, { concurrency = 2, discard }
   }
 
   return {
-    enqueue(list, subjectId) {
+    enqueue(list, subjectId, folderId = null) {
       const added = list.map((file) => {
         sequence += 1;
-        const job: UploadJob = { id: `upload-${sequence}`, name: file.name, size: file.size, subjectId, state: "queued", error: null };
+        const job: UploadJob = { id: `upload-${sequence}`, name: file.name, size: file.size, subjectId,
+          folderId, state: "queued", error: null };
         files.set(job.id, file);
         return job;
       });

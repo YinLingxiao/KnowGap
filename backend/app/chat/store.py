@@ -882,7 +882,8 @@ class ChatStore:
             return self._subject(db, subject_id)
 
     def delete_subject(self, subject_id: str, student_id: str, *,
-                       delete_materials: Callable[[sqlite3.Connection, str, str], None] | None = None) -> bool:
+                       delete_materials: Callable[[sqlite3.Connection, str, str], None] | None = None,
+                       clear_folders: Callable[[sqlite3.Connection, str, str], None] | None = None) -> bool:
         # Conversations become ordinary chats, and memories become general.
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -924,9 +925,13 @@ class ChatStore:
                 promotion.refresh_resolution(db, student_id, source["memory_id"], timestamp)
             db.execute("DELETE FROM subjects WHERE id = ?", (subject_id,))
             if delete_materials is None:
-                db.execute("UPDATE course_materials SET subject_id = NULL WHERE subject_id = ?", (subject_id,))
+                # 资料留下来成为通用资料：原空间的文件夹不再存在，资料落到通用库根目录。
+                db.execute("UPDATE course_materials SET subject_id = NULL, folder_id = NULL WHERE subject_id = ?",
+                           (subject_id,))
             else:
                 delete_materials(db, subject_id, student_id)
+            if clear_folders is not None:
+                clear_folders(db, subject_id, student_id)
             return True
 
     def threads(self, subject_id: str, student_id: str) -> list[ConversationSummary] | None:

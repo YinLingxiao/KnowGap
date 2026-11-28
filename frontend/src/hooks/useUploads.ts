@@ -8,7 +8,7 @@ const client = createMaterialClient();
 
 /** 整个应用共用一个上传队列：关掉新建空间的弹窗、切换页面，上传都继续。 */
 export const uploadQueue = createUploadQueue(
-  (file, subjectId, signal) => client.upload(file, subjectId ?? undefined, signal),
+  (file, subjectId, signal, folderId) => client.upload(file, subjectId ?? undefined, signal, folderId ?? undefined),
   { concurrency: 2, discard: (material) => client.remove(material.id) },
 );
 
