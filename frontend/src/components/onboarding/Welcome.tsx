@@ -13,12 +13,6 @@ import { ModelAccessCard, type ModelSignal } from "../settings/ModelAccessCard";
 import styles from "./Welcome.module.css";
 
 const NAME_MAX = 30;
-const TOPIC_MAX = 200;
-
-/** 「第3章_栈和队列.pdf」→「第3章 栈和队列」：保留供已有工具与测试复用 */
-export function topicFromFileName(name: string): string {
-  return name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, TOPIC_MAX);
-}
 
 interface WelcomeProps {
   user: AuthUser;

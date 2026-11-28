@@ -96,13 +96,6 @@ export function describeChange(change: PlanChange, tr: PhraseTranslator = source
   }
 }
 
-/** 同一步在一条消息里多次变化时只保留最后一次（开始 → 完成 只显示「完成」） */
-export function describeChanges(changes: PlanChange[] | undefined, tr: PhraseTranslator = sourceText): PlanMark[] {
-  const last = new Map<string, PlanChange>();
-  (changes ?? []).forEach((change, index) => last.set(change.stepId || `#${index}`, change));
-  return [...last.values()].map((change) => describeChange(change, tr)).filter((mark): mark is PlanMark => mark !== null);
-}
-
 export function summaryTitle(plan: LearningPlan, tr: PhraseTranslator = sourceText): string {
   const { total } = progressOf(plan);
   const skipped = plan.steps.filter((step) => step.status === "skipped").length;

@@ -29,8 +29,3 @@ export async function getChatGPTStatus(): Promise<ChatGPTStatus> {
 export async function logoutChatGPT(): Promise<{ revoked: boolean; warning: string }> {
   return request(API_BASE_URL, "/api/chatgpt/logout", { method: "POST", body: "{}" });
 }
-
-export async function listChatGPTModels(): Promise<Array<{ id: string; name: string }>> {
-  const data = await request<{ models: Array<{ id: string; name: string }> }>(API_BASE_URL, "/api/chatgpt/models");
-  return data.models;
-}

@@ -1,6 +1,6 @@
 """AnySearch REST adapter; provider messages may contain credentials, never forward them."""
 import hashlib
-from typing import Callable, Protocol
+from typing import Callable
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -9,10 +9,6 @@ import httpx
 from app.agents.llm import ProviderError
 from app.config import Settings
 from app.models.schemas import WebSearchResponse, WebSource
-
-
-class SearchService(Protocol):
-    async def search(self, query: str, limit: int = 5) -> WebSearchResponse: ...
 
 
 class AnySearchClient:

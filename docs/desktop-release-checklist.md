@@ -95,7 +95,7 @@ $port
 ```
 knowgap.sqlite3     学习数据（对话、空间、记忆）
 ai-settings.json    模型配置（含 API Key，勿外传）
-.env                本机 SMTP 配置（可选）
+.env                本机环境变量（可选）
 port.json           上次使用的端口（用于重启复用）
 logs/backend.log    后端日志（启动信息、请求、异常）
 ```

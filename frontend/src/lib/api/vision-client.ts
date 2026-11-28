@@ -4,8 +4,6 @@ import { authHeader, request } from "./http-client";
 import { API_BASE_URL } from "../config";
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const ACCEPTED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
-
 /* eslint-disable @typescript-eslint/no-explicit-any -- wire payloads are mapped field by field */
 type Wire = any;
 
@@ -167,64 +165,6 @@ export async function saveServiceModels(patch: ServiceModelsPatch): Promise<Serv
   return toServiceModels(await request<Wire>(API_BASE_URL, "/api/vision/service-models", {
     method: "PUT", body: JSON.stringify(body),
   }));
-}
-
-// ---------------------------------------------------------------- analyze
-
-export type AnalyzeMode = "auto" | "annotate" | "circuit" | "extract";
-export type Scene = "circuit" | "handwriting" | "general";
-export type Effort = "off" | "low" | "medium" | "high";
-
-export interface VisionRoute {
-  effort: Effort;
-  reason: string;
-  source: "auto" | "user";
-}
-
-export interface VisionAnalysis {
-  scene: Scene;
-  mode: Exclude<AnalyzeMode, "auto">;
-  structuredProblem: string;
-  recommendedEffort: Effort;
-  route: VisionRoute;
-  /** effort for the relay turn itself (low while only a confirmation card is shown) */
-  relayEffort: Effort;
-  /** raw widget data, ready for <LearningWidget>: { type: "image_annotator" | "circuit_netlist", ... } */
-  widget: Record<string, unknown> | null;
-  /** authoritative widget code to prepend to the displayed/persisted assistant reply only after inference; never send it to a model */
-  widgetMarkdown: string;
-  /** send this as the user turn to the logic model; it contains no image data, image URL, or coordinates */
-  relayPrompt: string;
-  summary: string;
-  image: { imageId: string | null; width: number | null; height: number | null; marker: string | null };
-  models: { vision: string; judge: "logic" | "vision" | null; logic: string | null };
-  cached: boolean;
-}
-
-function toRoute(raw: Wire): VisionRoute {
-  return { effort: (raw?.effort ?? "medium") as Effort, reason: String(raw?.reason ?? ""), source: raw?.source === "user" ? "user" : "auto" };
-}
-
-/** image: a stored upload id, a data:image/...;base64 URL, or a public http(s) URL. */
-export async function analyzeImage(
-  image: { imageId: string } | { imageUrl: string }, options: { prompt?: string; mode?: AnalyzeMode } = {},
-): Promise<VisionAnalysis> {
-  const data = await postJson("/api/vision/analyze", {
-    ...("imageId" in image ? { image_id: image.imageId } : { image_url: image.imageUrl }),
-    prompt: options.prompt?.trim() ?? "",
-    mode: options.mode ?? "auto",
-  }, 150_000);
-  return {
-    scene: data.scene, mode: data.mode, structuredProblem: String(data.structured_problem ?? ""),
-    recommendedEffort: data.recommended_effort, route: toRoute(data.route), relayEffort: data.relay_effort ?? data.recommended_effort,
-    widget: data.widget && typeof data.widget === "object" ? data.widget : null,
-    widgetMarkdown: String(data.widget_markdown ?? ""), relayPrompt: String(data.relay_prompt ?? ""),
-    summary: String(data.summary ?? ""),
-    image: { imageId: data.image?.image_id ?? null, width: data.image?.width ?? null, height: data.image?.height ?? null,
-             marker: data.image?.marker ?? null },
-    models: { vision: String(data.models?.vision ?? ""), judge: data.models?.judge ?? null, logic: data.models?.logic ?? null },
-    cached: data.cached === true,
-  };
 }
 
 // ---------------------------------------------------------------- images

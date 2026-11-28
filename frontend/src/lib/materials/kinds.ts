@@ -44,8 +44,3 @@ export function fileExtension(name: string): string {
 export function kindFromFilename(name: string): MaterialKind | null {
   return EXTENSION_KINDS[fileExtension(name)] ?? null;
 }
-
-/** 后端返回的 kind 是否是我们认识的资料类型（旧版本数据可能缺字段）。 */
-export function isMaterialKind(value: unknown): value is MaterialKind {
-  return typeof value === "string" && value in KIND_LABELS;
-}

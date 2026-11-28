@@ -54,15 +54,6 @@ export function folderDepth(folders: readonly MaterialFolder[], id: string): num
   return folderPath(folders, id).length;
 }
 
-/** 以 id 为根（含自己）的子树高度。 */
-export function folderSubtreeHeight(folders: readonly MaterialFolder[], id: string): number {
-  const descendants = folderDescendants(folders, id);
-  const base = folderDepth(folders, id);
-  let height = 0;
-  for (const current of descendants) height = Math.max(height, folderDepth(folders, current) - base + 1);
-  return height;
-}
-
 /** all 删除确认框里要写的资料份数（整棵子树）。 */
 export function countMaterialsInSubtree(
   folders: readonly MaterialFolder[], materials: readonly CourseMaterial[], id: string,

@@ -3,7 +3,7 @@ import { formatYmd } from "@/lib/agenda/quickAdd";
 import type { TranslatePhrase } from "@/lib/i18n";
 import {
   COMPOSE_TASK_EVENT,
-  type AgendaTask, type AgendaThread, type ComposeTaskDetail, type TaskPatch, type TaskPriority,
+  type AgendaTask, type AgendaThread, type ComposeTaskDetail, type TaskPatch,
 } from "@/lib/agenda/types";
 
 /** 没有传入翻译函数时按原文插值，保持纯函数与既有调用方的行为不变。 */
@@ -313,12 +313,6 @@ export function buildSpaceGroups(
   return groups;
 }
 
-/** 空间进度：顶层与子任务一起算，已完成 / 全部（不含取消） */
-export function spaceProgress(tasks: AgendaTask[], subjectId: string): { done: number; total: number } {
-  const mine = tasks.filter((task) => task.subjectId === subjectId && task.status !== "cancelled");
-  return { done: mine.filter((task) => task.status === "done").length, total: mine.length };
-}
-
 export function flattenRows(
   groups: AgendaGroup[], collapsedGroups: ReadonlySet<GroupKey>, collapsedParents: ReadonlySet<string>,
 ): FlatRow[] {
@@ -378,10 +372,6 @@ export function deadlineInfo(deadline: string | null, today: string, tx: Transla
   if (diff === 0) return { text: tx("今天"), urgent: true };
   if (diff === 1) return { text: tx("明天"), urgent: true };
   return { text: monthDay(deadline, tx), urgent: diff <= 2 };
-}
-
-export function priorityLabel(priority: TaskPriority): string {
-  return `P${priority}`;
 }
 
 /** 本周六；今天已是周六则就是今天 */

@@ -34,8 +34,7 @@ function load(file) {
 }
 
 const { createMaterialClient } = load('lib/api/material-client.ts');
-const { folderChildren, folderPath, folderDescendants, countMaterialsInSubtree, folderSubtreeHeight }
-  = load('lib/materials/folders.ts');
+const { folderChildren, folderPath, folderDescendants, countMaterialsInSubtree } = load('lib/materials/folders.ts');
 
 const wireMaterial = (overrides = {}) => ({
   id: 'm1', title: 'notes.txt', kind: 'txt', page_count: 0, chunk_count: 1,
@@ -146,7 +145,6 @@ test('tree helpers build breadcrumbs, descendants, depth and subtree material co
   assert.deepEqual(folderPath(folders, 'leaf').map((folder) => folder.id), ['root', 'mid', 'leaf']);
   assert.deepEqual(folderPath(folders, null), []);
   assert.deepEqual([...folderDescendants(folders, 'root')].sort(), ['leaf', 'mid', 'root']);
-  assert.equal(folderSubtreeHeight(folders, 'root'), 3);
   assert.deepEqual(folderChildren(folders, null).map((folder) => folder.id).sort(), ['other', 'root']);
   const materials = [
     { id: 'm1', folderId: 'root' }, { id: 'm2', folderId: 'leaf' }, { id: 'm3', folderId: null },

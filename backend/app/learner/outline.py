@@ -96,10 +96,6 @@ def outline_confirmed_event(store, student_id: str, subject_id: str) -> dict | N
         return json.loads(row["payload_json"])["confirmation_event"] if row else None
 
 
-def is_outline_confirmed(store, student_id: str, subject_id: str) -> bool:
-    return outline_confirmed_event(store, student_id, subject_id) is not None
-
-
 def _scoped_materials(db, student_id: str, subject_id: str):
     return db.execute("""
         SELECT id, title, outline_json FROM course_materials

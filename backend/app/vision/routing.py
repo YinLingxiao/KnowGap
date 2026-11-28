@@ -1,7 +1,7 @@
 """Dynamic thinking-effort routing for image questions. Pure functions, so every rule is unit-tested.
 
 Concept questions and simple circuits are forced to `low` to avoid overthinking; multi-step
-comprehensive derivations get `high`. The user's Composer choice of "标准（off）" is a cap.
+comprehensive derivations get `high`.
 """
 
 from dataclasses import asdict, dataclass
@@ -56,9 +56,3 @@ def route_circuit_solve(complexity: dict) -> Route:
     if nodes <= 3 and loops <= 1:
         return Route("low", "单回路简单电路，直接求解")
     return Route("medium", f"{nodes} 个节点、{loops} 个独立回路")
-
-
-def apply_user_cap(route: Route, user_effort: str | None) -> Route:
-    if user_effort == "off" and route.effort in {"medium", "high"}:
-        return Route("low", f"{route.reason}；你选择了标准档，已限制为低", source="user")
-    return route
