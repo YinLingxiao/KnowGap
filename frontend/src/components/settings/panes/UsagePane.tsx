@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useI18n } from "@/components/LanguageProvider";
 import { chatApi } from "@/lib/chat/api";
 import type { TokenUsage } from "@/lib/chat/types";
-import { SettingRow } from "../SettingsControls";
+import { SettingRow, SettingsGroup } from "../SettingsControls";
 import styles from "../Settings.module.css";
 
 export function UsagePane() {
@@ -22,8 +22,7 @@ export function UsagePane() {
       .catch(() => setNote(tx("读不到用量")));
   }, [tx]);
   return (
-    <section>
-      <h2 className={styles.sectionTitle}>{tx("用量")}</h2>
+    <SettingsGroup id="usage">
       {total && (
         <SettingRow
           title={tx("当前账号总计")}
@@ -53,6 +52,6 @@ export function UsagePane() {
       {!total && !note && <p className={styles.emptyLine}>{tx("正在读取用量…")}</p>}
       {note && <p className={styles.emptyLine}>{note}</p>}
       {total && spaces.length === 0 && <p className={styles.emptyLine}>{tx("还没有按学习空间拆分的用量。")}</p>}
-    </section>
+    </SettingsGroup>
   );
 }

@@ -25,10 +25,8 @@ const EFFORTS: Array<{ id: Effort; label: string }> = [
 export function ModelsPane({
   source, health, modelSignal, modelError, onCheckHealth, onConfigChange,
 }: ModelsPaneProps) {
-  const { tx } = useI18n();
   return (
-    <section>
-      <h2 className={styles.sectionTitle}>{tx("模型接入与服务模型分工")}</h2>
+    <div className={styles.pageGroups}>
       <ModelAccessCard
         plain
         source={source}
@@ -39,11 +37,9 @@ export function ModelsPane({
         onConfigChange={onConfigChange}
         extraRows={<EffortRow />}
       />
-      <div style={{ marginTop: 14 }}>
-        <ServiceModelsSection />
-      </div>
+      <ServiceModelsSection />
       <SearchKeyCard />
-    </section>
+    </div>
   );
 }
 

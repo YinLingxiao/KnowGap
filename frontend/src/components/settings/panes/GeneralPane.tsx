@@ -10,7 +10,7 @@ import {
   type Appearance, type ChatWidth, type MotionChoice, type TextSize,
 } from "@/lib/appearance";
 import { THEME_KEY, useThemeChoice, type ThemeChoice } from "../../ThemeToggle";
-import { Pills, SettingRow, Toggle } from "../SettingsControls";
+import { Pills, SettingRow, SettingsGroup, Toggle } from "../SettingsControls";
 import styles from "../Settings.module.css";
 import { UpdateRows } from "../UpdateRows";
 
@@ -65,15 +65,14 @@ function DesktopRows() {
     });
   };
   return (
-    <>
-      <p className={styles.sectionLabel}>{t("settings.desktop.section")}</p>
+    <SettingsGroup id="desktop">
       <SettingRow title={t("settings.desktop.closeToTray")} desc={t("settings.desktop.closeToTrayDesc")}>
         <Toggle checked={desktop.closeToTray} label={t("settings.desktop.closeToTray")} onChange={(closeToTray) => patch({ closeToTray })} />
       </SettingRow>
       <SettingRow title={t("settings.desktop.openAtLogin")} desc={t("settings.desktop.openAtLoginDesc")}>
         <Toggle checked={desktop.openAtLogin} label={t("settings.desktop.openAtLogin")} onChange={(openAtLogin) => patch({ openAtLogin })} />
       </SettingRow>
-    </>
+    </SettingsGroup>
   );
 }
 
@@ -89,57 +88,56 @@ export function GeneralPane({ userId }: { userId: string }) {
     writeAppearance(userId, next);
   }
   return (
-    <section>
-      <h2 className={styles.sectionTitle}>{t("settings.general.title")}</h2>
-      <p className={styles.sectionLabel}>{t("settings.general.section")}</p>
-      <SettingRow title={t("settings.general.language")} desc={t("settings.general.languageDesc")}>
-        <Pills
-          label={t("settings.general.languageAria")}
-          value={lang}
-          options={LANGUAGE_OPTIONS}
-          onChange={setLang}
-        />
-      </SettingRow>
-      <SettingRow title={t("settings.general.theme")} desc={t("settings.general.themeDesc")}>
-        <Pills
-          label={t("settings.general.theme")}
-          value={theme}
-          options={THEME_OPTIONS.map((item) => ({ ...item, label: t(THEME_KEY[item.id]) }))}
-          onChange={setTheme}
-        />
-      </SettingRow>
-      <SettingRow title={t("settings.general.textSize")} desc={t("settings.general.textSizeDesc")}>
-        <Pills
-          label={t("settings.general.textSize")}
-          value={look.textSize}
-          options={TEXT_SIZES.map((item) => ({ ...item, label: t(item.labelKey) }))}
-          onChange={(textSize) => patch({ ...look, textSize })}
-        />
-      </SettingRow>
-      <SettingRow title={t("settings.general.width")} desc={t("settings.general.widthDesc")}>
-        <Pills
-          label={t("settings.general.width")}
-          value={look.width}
-          options={WIDTHS.map((item) => ({ ...item, label: t(item.labelKey) }))}
-          onChange={(width) => patch({ ...look, width })}
-        />
-      </SettingRow>
-      <SettingRow title={t("settings.general.motion")} desc={t("settings.general.motionDesc")}>
-        <Pills
-          label={t("settings.general.motion")}
-          value={look.motion}
-          options={MOTIONS.map((item) => ({ ...item, label: t(item.labelKey) }))}
-          onChange={(motion) => patch({ ...look, motion })}
-        />
-      </SettingRow>
-      <RunCodeApprovalRow />
+    <div className={styles.pageGroups}>
+      <SettingsGroup id="appearance">
+        <SettingRow title={t("settings.general.language")} desc={t("settings.general.languageDesc")}>
+          <Pills
+            label={t("settings.general.languageAria")}
+            value={lang}
+            options={LANGUAGE_OPTIONS}
+            onChange={setLang}
+          />
+        </SettingRow>
+        <SettingRow title={t("settings.general.theme")} desc={t("settings.general.themeDesc")}>
+          <Pills
+            label={t("settings.general.theme")}
+            value={theme}
+            options={THEME_OPTIONS.map((item) => ({ ...item, label: t(THEME_KEY[item.id]) }))}
+            onChange={setTheme}
+          />
+        </SettingRow>
+        <SettingRow title={t("settings.general.textSize")} desc={t("settings.general.textSizeDesc")}>
+          <Pills
+            label={t("settings.general.textSize")}
+            value={look.textSize}
+            options={TEXT_SIZES.map((item) => ({ ...item, label: t(item.labelKey) }))}
+            onChange={(textSize) => patch({ ...look, textSize })}
+          />
+        </SettingRow>
+        <SettingRow title={t("settings.general.width")} desc={t("settings.general.widthDesc")}>
+          <Pills
+            label={t("settings.general.width")}
+            value={look.width}
+            options={WIDTHS.map((item) => ({ ...item, label: t(item.labelKey) }))}
+            onChange={(width) => patch({ ...look, width })}
+          />
+        </SettingRow>
+        <SettingRow title={t("settings.general.motion")} desc={t("settings.general.motionDesc")}>
+          <Pills
+            label={t("settings.general.motion")}
+            value={look.motion}
+            options={MOTIONS.map((item) => ({ ...item, label: t(item.labelKey) }))}
+            onChange={(motion) => patch({ ...look, motion })}
+          />
+        </SettingRow>
+      </SettingsGroup>
       <DesktopRows />
       <UpdateRows />
-    </section>
+    </div>
   );
 }
 
-function RunCodeApprovalRow() {
+export function RunCodeApprovalRow() {
   const { tx } = useI18n();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);

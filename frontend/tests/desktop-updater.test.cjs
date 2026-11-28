@@ -44,21 +44,27 @@ test('preload exports only fixed updater methods; subscription returns a real un
 const settings = { autoCheckUpdates: true, autoDownloadUpdates: true, autoInstallOnQuit: false, updateUrl: '' };
 const baseState = { status: 'idle', enabled: true, currentVersion: '0.5.6', version: null, progress: null, releaseNotes: '', error: null };
 function renderRows(state, prefs = settings) {
-  const source = ts.transpileModule(read('src/components/settings/UpdateRows.tsx'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText;
-  const exports = {};
+  const load = (name) => {
+    const source = ts.transpileModule(read(`src/components/settings/${name}`), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const exports = {};
+    new Function('exports', 'require', source)(exports, localRequire);
+    return exports;
+  };
   const values = [prefs, prefs?.updateUrl || '', '', false, false];
   const css = new Proxy({}, { get: (_target, key) => String(key) });
   const localRequire = id => {
     if (resolveI18n(id)) return resolveI18n(id);
     if (id === 'react') return { ...React, useEffect() {}, useState: () => [values.shift(), () => {}] };
     if (id === '@/lib/desktop-updater') return { useUpdaterState: () => state, desktopUpdateApi: () => null };
+    if (id === '@/lib/cx') return { cx: (...classes) => classes.filter(Boolean).join(' ') };
+    if (id === './SettingsControls') return load('SettingsControls.tsx');
+    if (id === './settingsIA') return load('settingsIA.ts');
     if (id.endsWith('.css')) return { default: css };
     return require(id);
   };
-  new Function('exports', 'require', source)(exports, localRequire);
-  return renderToStaticMarkup(React.createElement(exports.UpdateRows));
+  return renderToStaticMarkup(React.createElement(load('UpdateRows.tsx').UpdateRows));
 }
 
 test('software update group is absent in browser; general settings has just one mount below DesktopRows', () => {

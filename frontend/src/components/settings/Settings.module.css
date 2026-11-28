@@ -675,13 +675,6 @@
   gap: 2px;
 }
 
-.groupTitle {
-  padding: 0 10px 4px;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--text-tertiary);
-}
-
 .navItem {
   display: flex;
   align-items: center;
@@ -716,13 +709,16 @@
 
 .content {
   position: relative;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
 .contentScroll {
-  height: 100%;
-  padding: 28px 36px 40px;
+  flex: 1;
+  min-height: 0;
+  padding: 0 36px 40px;
   overflow-y: auto;
 }
 
@@ -749,6 +745,43 @@
   flex-direction: column;
   min-height: 100%;
   animation: pane-enter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pageHead {
+  margin-bottom: 18px;
+  padding: 28px 52px 0 36px;
+}
+
+.pageGroups {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.subgroup {
+  margin-block: 12px;
+}
+
+.subgroup > summary {
+  padding-block: 6px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saveBar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg);
+}
+
+.saveBar:empty {
+  display: none;
 }
 
 .sectionTitle {
@@ -1149,13 +1182,13 @@
 /* LobeHub 图 4 风格圆角分组容器与兴趣领域胶囊墙 */
 .groupCard {
   overflow: hidden;
-  margin-top: 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
 }
 
 .groupCardHead {
+  margin: 0;
   padding: 11px 18px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
@@ -1478,8 +1511,22 @@
     border-bottom: 1px solid var(--border-subtle);
   }
 
+  .navGroup {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .navItem {
+    height: auto;
+    min-height: 32px;
+  }
+
+  .pageHead {
+    padding: 16px 50px 0 16px;
+  }
+
   .contentScroll {
-    padding: 24px 16px 32px;
+    padding: 0 16px 32px;
   }
 
   .settingRow {

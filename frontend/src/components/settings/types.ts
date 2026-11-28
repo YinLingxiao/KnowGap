@@ -29,7 +29,7 @@ declare global {
   }
 }
 
-export type SettingsTab = "general" | "account" | "usage" | "memory" | "preferences" | "reflect" | "models" | "workspace" | "skills";
+export type SettingsTab = "general" | "models" | "profile" | "account" | "advanced";
 
 export type ModelSignal =
   | { state: "unknown" }
@@ -47,6 +47,7 @@ export interface SettingsDialogProps {
   onClose: () => void;
   user?: AuthUser;
   initialTab?: SettingsTab;
+  initialGroup?: "about" | "preferences";
   onRename?: (name: string) => Promise<void>;
   onUploadAvatar?: (file: File) => Promise<void>;
   onRemoveAvatar?: () => Promise<void>;

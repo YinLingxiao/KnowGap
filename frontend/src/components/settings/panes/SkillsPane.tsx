@@ -6,7 +6,7 @@ import { useI18n } from "@/components/LanguageProvider";
 import { chatApi, type SystemSkill } from "@/lib/chat/api";
 import type { CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
-import { Pills, SettingRow, Toggle } from "../SettingsControls";
+import { Pills, SettingRow, SettingsGroup, SettingsSaveAction, Toggle } from "../SettingsControls";
 import styles from "../Settings.module.css";
 import { packSkillFolder } from "../skillImportFiles";
 
@@ -107,15 +107,14 @@ function SystemSkillsSection() {
     { category: "make", label: tx("做文件") },
   ];
   return (
-    <div className={styles.systemSkills}>
-      <p className={styles.sectionLabel}>{tx("系统技能 · 读写常用文件")}</p>
+    <SettingsGroup id="system">
       <p className={styles.settingRowDesc}>
         {tx("内置且始终可用：AI 读、总结、修改或生成这些文件时会自动调用对应的技能。")}
       </p>
       {error && <p className={styles.skillNotice}>{error}</p>}
       {skills && groups.map((group) => (
-        <div key={group.category} className={styles.systemSkillGroup}>
-          <p className={styles.systemSkillGroupTitle}>{group.label}</p>
+        <details key={group.category} className={styles.subgroup} data-settings-group={`system-${group.category}`}>
+          <summary>{group.label}</summary>
           {skills.filter((skill) => skill.category === group.category).map((skill) => {
             const name = lang === "en" ? skill.nameEn : skill.name;
             const open = openId === skill.id;
@@ -144,9 +143,9 @@ function SystemSkillsSection() {
               </div>
             );
           })}
-        </div>
+        </details>
       ))}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -237,6 +236,10 @@ export default function SkillsPane() {
   const importFileRef = useRef<HTMLInputElement>(null);
   const importFolderRef = useRef<HTMLInputElement>(null);
   const openSkill = customSkills.find((skill) => skill.id === openId);
+  const draftDirty = composerOpen && Object.keys(EMPTY_SKILL).some((key) => {
+    const field = key as keyof CustomSkillDraft;
+    return draft[field] !== (editing ?? EMPTY_SKILL)[field];
+  });
 
   useEffect(() => {
     void chatApi
@@ -372,246 +375,250 @@ export default function SkillsPane() {
   };
 
   return (
-    <section>
-      <div className={styles.skillHeadRow}>
-        <div>
-          <h2 className={styles.sectionTitle}>{tx("技能 (Skills)")}</h2>
-          <p className={styles.settingRowDesc}>
-            {tx("可导入 SKILL.md、技能文件夹或 ZIP。AI 会按对话角色查看目录，并在需要时加载技能。")}
-          </p>
-        </div>
-        <div className={styles.skillHeadActions}>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".md,.txt,.markdown"
-            hidden
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (!file) return;
-              if (file.name.toLowerCase() === "skill.md") void handleImportFiles([file], false);
-              else void handleFileUpload(file);
-            }}
-          />
-          <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => fileRef.current?.click()}>
-            <Upload size={13} aria-hidden />
-            <span>{tx("上传 Skill 文件")}</span>
-          </button>
-          <button type="button" className={styles.rowBtn} disabled={saving || importBusy} aria-expanded={importOpen}
-            onClick={() => {
-              if (importOpen) closeImport();
-              else { setImportOpen(true); setNote(""); }
-            }}>
-            <span>{tx("导入技能")}</span>
-          </button>
-          <button
-            type="button"
-            className={styles.rowBtnPrimary}
-            disabled={saving}
-            onClick={() => {
-              if (composerOpen && !editing) setComposerOpen(false);
-              else openEditor(null);
-            }}
-          >
-            <Plus size={13} aria-hidden />
-            <span>{composerOpen && !editing ? tx("收起表单") : tx("新建技能")}</span>
-          </button>
-        </div>
-      </div>
-
-      {note && <p className={styles.skillNotice}>{note}</p>}
-
-      {importOpen && (importPreview ? (
-        <SkillImportReview preview={importPreview} saving={saving}
-          onCancel={closeImport} onConfirm={() => void handleConfirmImport()} />
-      ) : (
-        <div className={styles.skillEditorCard}>
-          <input ref={importFileRef} type="file" accept=".md,.zip" hidden onChange={(event) => {
-            const files = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = "";
-            void handleImportFiles(files, false);
-          }} />
-          <input ref={importFolderRef} type="file" {...{ webkitdirectory: "" }} multiple hidden onChange={(event) => {
-            const files = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = "";
-            void handleImportFiles(files, true);
-          }} />
-          <div className={styles.skillEditorActions}>
-            <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => importFileRef.current?.click()}>
-              {tx("选择 SKILL.md 或 ZIP")}
-            </button>
-            <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => importFolderRef.current?.click()}>
-              {tx("选择技能文件夹")}
-            </button>
+    <div className={styles.pageGroups}>
+      <SettingsGroup id="custom">
+        <div className={styles.skillHeadRow}>
+          <div>
+            <p className={styles.settingRowDesc}>
+              {tx("可导入 SKILL.md、技能文件夹或 ZIP。AI 会按对话角色查看目录，并在需要时加载技能。")}
+            </p>
           </div>
-          {importBusy && <p className={styles.settingRowDesc} role="status">{tx("正在读取技能预览…")}</p>}
-        </div>
-      ))}
-
-      {composerOpen && (
-        <div className={styles.skillEditorCard} ref={editorRef}>
-          <div className={styles.skillEditorGrid}>
-            <label className={styles.skillField}>
-              <span>{tx("技能名称")}</span>
-              <input
-                className={styles.noteInput}
-                value={draft.name}
-                maxLength={60}
-                placeholder={tx("例如：费曼反转追问法、考研真题拆解器")}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </label>
-            <div className={styles.skillField}>
-              <span>{tx("挂载角色")}</span>
-              <Pills label={tx("挂载角色")} value={draft.role} options={SKILL_ROLES.map((item) => ({ ...item, label: tx(item.label) }))} onChange={(role) => setDraft({ ...draft, role })} />
-            </div>
-          </div>
-
-          <label className={styles.skillField}>
-            <span>{tx("技能说明（可选，留空时从正文生成）")}</span>
+          <div className={styles.skillHeadActions}>
             <input
-              className={styles.noteInput}
-              value={draft.description}
-              maxLength={160}
-              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              ref={fileRef}
+              type="file"
+              accept=".md,.txt,.markdown"
+              hidden
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (!file) return;
+                if (file.name.toLowerCase() === "skill.md") void handleImportFiles([file], false);
+                else void handleFileUpload(file);
+              }}
             />
-          </label>
-
-          <label className={styles.skillField}>
-            <span>{tx("目录关键词（可选，多个词用逗号分隔）")}</span>
-            <input
-              className={styles.noteInput}
-              value={draft.triggerKeywords}
-              maxLength={200}
-              placeholder={tx("例如：费曼, 考考我, 挑刺")}
-              onChange={(e) => setDraft({ ...draft, triggerKeywords: e.target.value })}
-            />
-          </label>
-
-          <label className={styles.skillField}>
-            <span>{tx("Skill 指令内容（可粘贴或上传 .md / .txt 文件）")}</span>
-            <textarea
-              className={styles.skillTextarea}
-              rows={5}
-              maxLength={4000}
-              value={draft.content}
-              placeholder={tx("编写该 Skill 的具体步骤规范、输出格式与教学策略…")}
-              onChange={(e) => setDraft({ ...draft, content: e.target.value })}
-            />
-          </label>
-
-          <div className={styles.skillEditorActions}>
-            <button type="button" className={styles.rowBtn} onClick={() => setComposerOpen(false)}>
-              {tx("取消")}
+            <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => fileRef.current?.click()}>
+              <Upload size={13} aria-hidden />
+              <span>{tx("上传 Skill 文件")}</span>
+            </button>
+            <button type="button" className={styles.rowBtn} disabled={saving || importBusy} aria-expanded={importOpen}
+              onClick={() => {
+                if (importOpen) closeImport();
+                else { setImportOpen(true); setNote(""); }
+              }}>
+              <span>{tx("导入技能")}</span>
             </button>
             <button
               type="button"
               className={styles.rowBtnPrimary}
-              disabled={!draft.name.trim() || !draft.content.trim() || saving}
-              onClick={() => void handleSaveSkill()}
+              disabled={saving}
+              onClick={() => {
+                if (composerOpen && !editing) setComposerOpen(false);
+                else openEditor(null);
+              }}
             >
-              {saving ? tx("保存中…") : tx(editing ? "保存技能修改" : "保存并启用技能")}
+              <Plus size={13} aria-hidden />
+              <span>{composerOpen && !editing ? tx("收起表单") : tx("新建技能")}</span>
             </button>
           </div>
         </div>
-      )}
 
-      <SystemSkillsSection />
+        {note && <p className={styles.skillNotice}>{note}</p>}
 
-      <p className={styles.sectionLabel}>{tx("用户技能 ({count})", { count: customSkills.length })}</p>
-      {customSkills.length === 0 ? (
-        <p className={styles.emptyLine}>
-          {tx("还没有自定义技能。可导入社区技能或新建技能。")}
-        </p>
-      ) : (
-        customSkills.map((sk) => (
-          <div key={sk.id}>
-            <div className={styles.settingRow}>
-              <div className={styles.settingRowInfo}>
-                <p className={styles.settingRowTitle}>
-                  {sk.name}
-                  <span className={styles.skillBadgeInline}>{tx(ROLE_LABEL[sk.role])}</span>
-                  <span className={styles.skillTriggerTag} title={tx("技能来源")}>{tx(SKILL_SOURCE_LABEL[sk.source])}</span>
-                  <span className={styles.skillTriggerTag}>{tx(sk.enabled ? "已启用" : "已停用")}</span>
-                </p>
-                <p className={styles.skillContentPreview}>{sk.description || sk.content}</p>
-              </div>
-              <div className={styles.skillRowControls}>
-                <button
-                  type="button"
-                  className={styles.textBtn}
-                  aria-expanded={openId === sk.id}
-                  onClick={() => {
-                    setVersions(null);
-                    setHistoryError(false);
-                    setOpenId(openId === sk.id ? null : sk.id);
-                  }}
-                >
-                  {tx("技能详情")}
-                </button>
-                <Toggle
-                  checked={sk.enabled}
-                  disabled={saving}
-                  label={tx("启用 {name}", { name: sk.name })}
-                  onChange={(next) => void changeSkill(sk.id, () => chatApi.updateCustomSkill(sk.id, { enabled: next }))}
+        {importOpen && (importPreview ? (
+          <SkillImportReview preview={importPreview} saving={saving}
+            onCancel={closeImport} onConfirm={() => void handleConfirmImport()} />
+        ) : (
+          <div className={styles.skillEditorCard}>
+            <input ref={importFileRef} type="file" accept=".md,.zip" hidden onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              void handleImportFiles(files, false);
+            }} />
+            <input ref={importFolderRef} type="file" {...{ webkitdirectory: "" }} multiple hidden onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              void handleImportFiles(files, true);
+            }} />
+            <div className={styles.skillEditorActions}>
+              <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => importFileRef.current?.click()}>
+                {tx("选择 SKILL.md 或 ZIP")}
+              </button>
+              <button type="button" className={styles.rowBtn} disabled={saving || importBusy} onClick={() => importFolderRef.current?.click()}>
+                {tx("选择技能文件夹")}
+              </button>
+            </div>
+            {importBusy && <p className={styles.settingRowDesc} role="status">{tx("正在读取技能预览…")}</p>}
+          </div>
+        ))}
+
+        {composerOpen && (
+          <div className={styles.skillEditorCard} ref={editorRef} data-settings-group="skill-editor">
+            <h4 className={styles.systemSkillGroupTitle}>{tx("技能草稿")}</h4>
+            <div className={styles.skillEditorGrid}>
+              <label className={styles.skillField}>
+                <span>{tx("技能名称")}</span>
+                <input
+                  className={styles.noteInput}
+                  value={draft.name}
+                  maxLength={60}
+                  placeholder={tx("例如：费曼反转追问法、考研真题拆解器")}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                 />
-                <button
-                  type="button"
-                  className={cx(styles.textBtn, styles.textBtnDanger)}
-                  disabled={saving}
-                  aria-label={tx("删除 {name}", { name: sk.name })}
-                  onClick={() => void changeSkill(sk.id, () => chatApi.deleteCustomSkill(sk.id))}
-                >
-                  <Trash2 size={13} aria-hidden />
-                </button>
+              </label>
+              <div className={styles.skillField}>
+                <span>{tx("挂载角色")}</span>
+                <Pills label={tx("挂载角色")} value={draft.role} options={SKILL_ROLES.map((item) => ({ ...item, label: tx(item.label) }))} onChange={(role) => setDraft({ ...draft, role })} />
               </div>
             </div>
-            {openId === sk.id && (
-              <div className={styles.skillEditorCard}>
-                <div className={styles.skillHeadRow}>
-                  {sk.triggerKeywords && <span className={styles.skillTriggerTag}>{tx("目录关键词：{words}", { words: sk.triggerKeywords })}</span>}
-                  <button type="button" className={styles.rowBtn} disabled={saving} onClick={() => openEditor(sk, sk)}>
-                    {tx("编辑技能")}
+
+            <label className={styles.skillField}>
+              <span>{tx("技能说明（可选，留空时从正文生成）")}</span>
+              <input
+                className={styles.noteInput}
+                value={draft.description}
+                maxLength={160}
+                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              />
+            </label>
+
+            <label className={styles.skillField}>
+              <span>{tx("目录关键词（可选，多个词用逗号分隔）")}</span>
+              <input
+                className={styles.noteInput}
+                value={draft.triggerKeywords}
+                maxLength={200}
+                placeholder={tx("例如：费曼, 考考我, 挑刺")}
+                onChange={(e) => setDraft({ ...draft, triggerKeywords: e.target.value })}
+              />
+            </label>
+
+            <label className={styles.skillField}>
+              <span>{tx("Skill 指令内容（可粘贴或上传 .md / .txt 文件）")}</span>
+              <textarea
+                className={styles.skillTextarea}
+                rows={5}
+                maxLength={4000}
+                value={draft.content}
+                placeholder={tx("编写该 Skill 的具体步骤规范、输出格式与教学策略…")}
+                onChange={(e) => setDraft({ ...draft, content: e.target.value })}
+              />
+            </label>
+
+            <div className={styles.skillEditorActions}>
+              <button type="button" className={styles.rowBtn} onClick={() => setComposerOpen(false)}>
+                {tx("取消")}
+              </button>
+              <SettingsSaveAction dirty={draftDirty}>
+                <button
+                  type="button"
+                  className={styles.rowBtnPrimary}
+                  disabled={!draft.name.trim() || !draft.content.trim() || saving}
+                  onClick={() => void handleSaveSkill()}
+                >
+                  {saving ? tx("保存中…") : tx(editing ? "保存技能修改" : "保存并启用技能")}
+                </button>
+              </SettingsSaveAction>
+            </div>
+          </div>
+        )}
+
+        <p className={styles.sectionLabel}>{tx("用户技能 ({count})", { count: customSkills.length })}</p>
+        {customSkills.length === 0 ? (
+          <p className={styles.emptyLine}>
+            {tx("还没有自定义技能。可导入社区技能或新建技能。")}
+          </p>
+        ) : (
+          customSkills.map((sk) => (
+            <div key={sk.id}>
+              <div className={styles.settingRow}>
+                <div className={styles.settingRowInfo}>
+                  <p className={styles.settingRowTitle}>
+                    {sk.name}
+                    <span className={styles.skillBadgeInline}>{tx(ROLE_LABEL[sk.role])}</span>
+                    <span className={styles.skillTriggerTag} title={tx("技能来源")}>{tx(SKILL_SOURCE_LABEL[sk.source])}</span>
+                    <span className={styles.skillTriggerTag}>{tx(sk.enabled ? "已启用" : "已停用")}</span>
+                  </p>
+                  <p className={styles.skillContentPreview}>{sk.description || sk.content}</p>
+                </div>
+                <div className={styles.skillRowControls}>
+                  <button
+                    type="button"
+                    className={styles.textBtn}
+                    aria-expanded={openId === sk.id}
+                    onClick={() => {
+                      setVersions(null);
+                      setHistoryError(false);
+                      setOpenId(openId === sk.id ? null : sk.id);
+                    }}
+                  >
+                    {tx("技能详情")}
+                  </button>
+                  <Toggle
+                    checked={sk.enabled}
+                    disabled={saving}
+                    label={tx("启用 {name}", { name: sk.name })}
+                    onChange={(next) => void changeSkill(sk.id, () => chatApi.updateCustomSkill(sk.id, { enabled: next }))}
+                  />
+                  <button
+                    type="button"
+                    className={cx(styles.textBtn, styles.textBtnDanger)}
+                    disabled={saving}
+                    aria-label={tx("删除 {name}", { name: sk.name })}
+                    onClick={() => void changeSkill(sk.id, () => chatApi.deleteCustomSkill(sk.id))}
+                  >
+                    <Trash2 size={13} aria-hidden />
                   </button>
                 </div>
-                <pre className={styles.skillContentFull}>{sk.content}</pre>
-                <h3 className={styles.systemSkillGroupTitle}>{tx("历史版本")}</h3>
-                {historyError ? <p role="status" className={styles.emptyLine}>{tx("读不到技能历史")}</p>
-                  : !versions ? <p className={styles.emptyLine}>{tx("正在读取技能历史…")}</p>
-                  : versions.map((version, index) => (
-                    <details key={version.id} className={styles.systemSkillItem}>
-                      <summary className={styles.settingRowDesc}>
-                        {tx(SKILL_VERSION_LABEL[version.action])} · {new Date(version.createdAt).toLocaleString(lang)}
-                      </summary>
-                      <p className={styles.settingRowDesc}>
-                        {version.snapshot.name} · {tx(ROLE_LABEL[version.snapshot.role])} · {tx(version.snapshot.enabled ? "已启用" : "已停用")}
-                      </p>
-                      {version.snapshot.description && <p className={styles.settingRowDesc}>{version.snapshot.description}</p>}
-                      {version.snapshot.triggerKeywords && (
-                        <p className={styles.settingRowDesc}>{tx("目录关键词：{words}", { words: version.snapshot.triggerKeywords })}</p>
-                      )}
-                      <pre className={styles.skillContentFull}>{version.snapshot.content}</pre>
-                      {index > 0 && (
-                        <button type="button" className={styles.rowBtn} disabled={saving}
-                          onClick={() => void changeSkill(sk.id, () => chatApi.restoreCustomSkillVersion(sk.id, version.id))}>
-                          {tx("恢复此版本")}
-                        </button>
-                      )}
-                    </details>
-                  ))}
               </div>
-            )}
-          </div>
-        ))
-      )}
+              {openId === sk.id && (
+                <div className={styles.skillEditorCard}>
+                  <div className={styles.skillHeadRow}>
+                    {sk.triggerKeywords && <span className={styles.skillTriggerTag}>{tx("目录关键词：{words}", { words: sk.triggerKeywords })}</span>}
+                    <button type="button" className={styles.rowBtn} disabled={saving} onClick={() => openEditor(sk, sk)}>
+                      {tx("编辑技能")}
+                    </button>
+                  </div>
+                  <pre className={styles.skillContentFull}>{sk.content}</pre>
+                  <h3 className={styles.systemSkillGroupTitle}>{tx("历史版本")}</h3>
+                  {historyError ? <p role="status" className={styles.emptyLine}>{tx("读不到技能历史")}</p>
+                    : !versions ? <p className={styles.emptyLine}>{tx("正在读取技能历史…")}</p>
+                    : versions.map((version, index) => (
+                      <details key={version.id} className={styles.systemSkillItem}>
+                        <summary className={styles.settingRowDesc}>
+                          {tx(SKILL_VERSION_LABEL[version.action])} · {new Date(version.createdAt).toLocaleString(lang)}
+                        </summary>
+                        <p className={styles.settingRowDesc}>
+                          {version.snapshot.name} · {tx(ROLE_LABEL[version.snapshot.role])} · {tx(version.snapshot.enabled ? "已启用" : "已停用")}
+                        </p>
+                        {version.snapshot.description && <p className={styles.settingRowDesc}>{version.snapshot.description}</p>}
+                        {version.snapshot.triggerKeywords && (
+                          <p className={styles.settingRowDesc}>{tx("目录关键词：{words}", { words: version.snapshot.triggerKeywords })}</p>
+                        )}
+                        <pre className={styles.skillContentFull}>{version.snapshot.content}</pre>
+                        {index > 0 && (
+                          <button type="button" className={styles.rowBtn} disabled={saving}
+                            onClick={() => void changeSkill(sk.id, () => chatApi.restoreCustomSkillVersion(sk.id, version.id))}>
+                            {tx("恢复此版本")}
+                          </button>
+                        )}
+                      </details>
+                    ))}
+                </div>
+              )}
+            </div>
+          ))
+        )}
 
-      <p className={styles.sectionLabel}>{tx("系统内置核心教学技能")}</p>
-      {SKILLS.map((skill) => (
-        <SettingRow key={skill.key} title={tx(skill.name)} desc={tx(skill.desc)}>
-          <span className={styles.skillBadge}>{tx(skill.role)}</span>
-        </SettingRow>
-      ))}
-    </section>
+      </SettingsGroup>
+      <SystemSkillsSection />
+      <SettingsGroup id="teaching">
+        {SKILLS.map((skill) => (
+          <SettingRow key={skill.key} title={tx(skill.name)} desc={tx(skill.desc)}>
+            <span className={styles.skillBadge}>{tx(skill.role)}</span>
+          </SettingRow>
+        ))}
+      </SettingsGroup>
+    </div>
   );
 }

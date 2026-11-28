@@ -123,6 +123,7 @@ function componentHarness(file, component, api, { lang = 'zh', state = [] } = {}
     if (id === '@/lib/chat/api') return { chatApi: api };
     if (id === '@/lib/cx') return { cx: (...classes) => classes.filter(Boolean).join(' ') };
     if (id === '../SettingsControls') return load('components/settings/SettingsControls.tsx', resolve);
+    if (id === './settingsIA') return load('components/settings/settingsIA.ts', resolve);
     if (id.endsWith('.module.css')) return { default: new Proxy({}, { get: (_, key) => key }) };
     return {};
   }, `\nexport { ${component} };`);

@@ -34,7 +34,7 @@ function renderPane({ profileNotes = notes, openId = null, lang = 'zh' } = {}) {
       useEffect: () => {},
       useState: (initial) => [stateIndex < state.length ? state[stateIndex++] : initial, () => {}],
     };
-    if (id === 'react/jsx-runtime' || id === 'lucide-react') return require(id);
+    if (id === 'react/jsx-runtime' || id === 'react-dom' || id === 'lucide-react') return require(id);
     if (id === '@/components/LanguageProvider') {
       const { translatePhrase } = resolveI18n('@/lib/i18n');
       return { useI18n: () => ({ tx: (text, vars) => translatePhrase(lang, text, vars) }) };
@@ -42,6 +42,8 @@ function renderPane({ profileNotes = notes, openId = null, lang = 'zh' } = {}) {
     if (id === '@/lib/chat/memoryGroups') return groups;
     if (id === '@/lib/chat/api') return { MEMORY_MARKDOWN_NAMES: { user: 'USER.md', memory: 'MEMORY.md' } };
     if (id === '../MemoryFileTools') return load('components/settings/MemoryFileTools.tsx', resolve);
+    if (id === '../SettingsControls') return load('components/settings/SettingsControls.tsx', resolve);
+    if (id === './settingsIA') return load('components/settings/settingsIA.ts', resolve);
     if (id === '@/lib/cx') return { cx: (...values) => values.filter(Boolean).join(' ') };
     if (id.endsWith('.module.css')) return { default: {} };
     return {};

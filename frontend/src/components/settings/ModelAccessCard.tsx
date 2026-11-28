@@ -190,9 +190,9 @@ export function ModelAccessCard({
       )}
 
       {!active ? (
-        <section className={styles.sectionCard}>
+        <section className={styles.sectionCard} data-settings-group="defaults">
           <div className={styles.sectionHead}>
-            <span className={styles.sectionHeadTitle}>{tx("默认对话模型")}</span>
+            <h3 className={styles.sectionHeadTitle}>{tx("默认对话模型")}</h3>
             {healthBadge}
           </div>
           <div className={styles.sectionPad}>
@@ -206,9 +206,9 @@ export function ModelAccessCard({
           </div>
         </section>
       ) : loadError ? (
-        <section className={styles.sectionCard}>
+        <section className={styles.sectionCard} data-settings-group="defaults">
           <div className={styles.sectionHead}>
-            <span className={styles.sectionHeadTitle}>{tx("默认对话模型")}</span>
+            <h3 className={styles.sectionHeadTitle}>{tx("默认对话模型")}</h3>
             {healthBadge}
           </div>
           <div className={styles.sectionPad}>
@@ -221,9 +221,9 @@ export function ModelAccessCard({
           </div>
         </section>
       ) : loading && providers.length === 0 ? (
-        <section className={styles.sectionCard}>
+        <section className={styles.sectionCard} data-settings-group="defaults">
           <div className={styles.sectionHead}>
-            <span className={styles.sectionHeadTitle}>{tx("默认对话模型")}</span>
+            <h3 className={styles.sectionHeadTitle}>{tx("默认对话模型")}</h3>
             {healthBadge}
           </div>
           <div className={styles.sectionPad}>
@@ -232,9 +232,9 @@ export function ModelAccessCard({
         </section>
       ) : (
         <>
-          <section className={styles.sectionCard}>
+          <section className={styles.sectionCard} data-settings-group="defaults">
             <div className={styles.sectionHead}>
-              <span className={styles.sectionHeadTitle}>{tx("默认对话模型")}</span>
+              <h3 className={styles.sectionHeadTitle}>{tx("默认对话模型")}</h3>
               {healthBadge}
             </div>
             <div className={styles.sectionBody}>
@@ -308,10 +308,10 @@ export function ModelAccessCard({
             </div>
           </section>
 
-          <section className={styles.sectionCard}>
+          <section className={styles.sectionCard} data-settings-group="providers">
             <div className={styles.sectionHead}>
               <div className={styles.sectionHeadGroup}>
-                <span className={styles.sectionHeadTitle}>{tx("模型服务商")}</span>
+                <h3 className={styles.sectionHeadTitle}>{tx("模型服务商")}</h3>
                 {providers.length > 0 && (
                   <span className={styles.countBadge}>
                     {tx("已启用 {enabled}/{total}", { enabled: enabledProviders, total: providers.length })}
@@ -343,31 +343,31 @@ export function ModelAccessCard({
                 />
               )}
             </div>
+            <EditorDialog
+              open={editor !== undefined}
+              title={editing ? tx("{name} 接入", { name: editing.name }) : tx("添加服务商")}
+              description={editing ? tx("地址、认证和密钥保存在这个服务商下，模型是它的子项。") : tx("先保存服务商，再添加模型。密钥只留在本机后端。")}
+              onClose={() => setEditor(undefined)}
+            >
+              {editor !== undefined && (
+                <ProviderEditor
+                  key={editor ?? "create"}
+                  provider={editing}
+                  client={library}
+                  onClose={() => setEditor(undefined)}
+                  onChange={async () => { await reload(); }}
+                  onCreated={(id) => setEditor(id)}
+                  onDeleted={(text) => {
+                    setEditor(undefined);
+                    setNotice({ tone: "ok", text });
+                  }}
+                />
+              )}
+            </EditorDialog>
           </section>
         </>
       )}
 
-      <EditorDialog
-        open={editor !== undefined}
-        title={editing ? tx("{name} 接入", { name: editing.name }) : tx("添加服务商")}
-        description={editing ? tx("地址、认证和密钥保存在这个服务商下，模型是它的子项。") : tx("先保存服务商，再添加模型。密钥只留在本机后端。")}
-        onClose={() => setEditor(undefined)}
-      >
-        {editor !== undefined && (
-          <ProviderEditor
-            key={editor ?? "create"}
-            provider={editing}
-            client={library}
-            onClose={() => setEditor(undefined)}
-            onChange={async () => { await reload(); }}
-            onCreated={(id) => setEditor(id)}
-            onDeleted={(text) => {
-              setEditor(undefined);
-              setNotice({ tone: "ok", text });
-            }}
-          />
-        )}
-      </EditorDialog>
     </div>
   );
 }

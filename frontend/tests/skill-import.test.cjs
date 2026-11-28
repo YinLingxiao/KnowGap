@@ -118,6 +118,7 @@ function settingsHarness(api, lang = 'zh') {
     if (id === '@/lib/chat/api') return { chatApi: api };
     if (id === '@/lib/cx') return { cx: (...classes) => classes.filter(Boolean).join(' ') };
     if (id === '../SettingsControls') return load('components/settings/SettingsControls.tsx', resolve);
+    if (id === './settingsIA') return load('components/settings/settingsIA.ts', resolve);
     if (id === '../skillImportFiles') return { packSkillFolder };
     if (id.endsWith('.module.css')) return new Proxy({}, { get: (_, key) => key === '__esModule' ? false : key });
     return {};

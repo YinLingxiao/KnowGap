@@ -139,8 +139,10 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const [memoryFocus, setMemoryFocus] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  const openSettings = useCallback((tab: SettingsTab = "general") => {
+  const [settingsGroup, setSettingsGroup] = useState<"about" | "preferences">();
+  const openSettings = useCallback((tab: SettingsTab = "general", group?: "about" | "preferences") => {
     setSettingsTab(tab);
+    setSettingsGroup(group);
     setSettingsOpen(true);
   }, []);
   useEffect(() => {
@@ -1025,11 +1027,11 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               onOpenConversation={(id) => { showConversation(id); if (narrow) setMemoryOpen(false); }}
               onStartOnboarding={() => {
                 setMemoryOpen(false);
-                openSettings("preferences");
+                openSettings("profile", "preferences");
               }}
               onOpenNotes={() => {
                 setMemoryOpen(false);
-                openSettings("memory");
+                openSettings("profile", "about");
               }}
               onPractice={() => {
                 setMemoryOpen(false);
@@ -1092,6 +1094,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
           studentId={user.id}
           user={user}
           initialTab={settingsTab}
+          initialGroup={settingsGroup}
           modelSignal={modelSignal}
           modelError={modelError}
           onCheckHealth={() => void checkHealth()}

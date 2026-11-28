@@ -69,5 +69,5 @@ test('the chat memory drawer links to settings instead of listing raw notes', ()
   const app = fs.readFileSync(path.join(__dirname, '../src/components/chat/ChatApp.tsx'), 'utf8');
   assert.doesNotMatch(drawer, /saveAgentNote\(/);
   assert.doesNotMatch(drawer, /memory\.intro/);
-  assert.match(app, /onOpenNotes=\{\(\) => \{[\s\S]*?openSettings\("memory"\)/);
+  assert.match(app, /onOpenNotes=\{\(\) => \{[\s\S]*?openSettings\("profile", "about"\)/);
 });
