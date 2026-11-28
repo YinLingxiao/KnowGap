@@ -36,6 +36,15 @@ from app.services.reference_guard import declared_verdict
 logger = logging.getLogger(__name__)
 
 PLAN_TOOLS = {"update_plan", "plan_steps"}
+PROPOSE_REVIEW_TOOL = "propose_review"
+PROPOSE_REVIEW_DEFINITION = {
+    "type": "function",
+    "function": {
+        "name": PROPOSE_REVIEW_TOOL,
+        "description": "在合适时展示本轮到期清单的复习安排卡，供用户确认。",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+}
 
 
 def estimate_context_tokens(items: Iterable[dict]) -> int:
@@ -272,6 +281,7 @@ def chat_messages(
     image_question: str | None = None, mode: str | None = None,
     quiz_attempts: list[dict] | None = None, code_runs: list[dict] | None = None, onboarding_interview: bool = False,
     recent_conversations: list[dict] | None = None,
+    review_items: list[dict] | None = None,
 ) -> list[dict]:
     # Ordered from stable to volatile so provider prefix caches cover the prompt and the whole history;
     # only the trailing turn context (and the new message) is fresh input each turn.
@@ -372,6 +382,12 @@ def chat_messages(
         turn["code_runs"] = code_runs
     if recent_conversations and not system_turn:
         turn["recent_conversations"] = recent_conversations
+    if review_items and role_name == "main" and not system_turn:
+        turn["due_reviews"] = review_items
+        turn["review_hint"] = (
+            "先回应学生的当前需求。时机合适时调用 propose_review 展示整批复习安排，日期和时长由清单固定。"
+            "这些复习项只能由学生在卡片中确认加入日程。"
+        )
     if reported_prior_knowledge:
         turn["reported_prior_knowledge"] = reported_prior_knowledge
     user_turns = sum(row["role"] == "user" and row["status"] != "failed" and bool(row["content"].strip())

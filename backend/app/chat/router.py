@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.agents.llm import ProviderError
 from app.chat.schemas import (
     ConfirmProposal, Conversation, ConversationSummary, CreateConversation, LearnerMemory, Resolution, ResolveThread, SendMessage,
-    StartExercise, UpdateConversation, UpdateMemory, MessageText,
+    StartExercise, UpdateConversation, UpdateMemory, MessageText, ReviewDecision, ReviewProposal,
 )
 from app.models.model_library_schemas import ConversationModelUpdate
 from app.chat.service import ChatService
@@ -18,6 +18,7 @@ from app.chat.skills import system_skills
 from app.chat.store import UNSET, ChatStore, is_system_event_row
 from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
+from app.learner.review_store import decide_proposal
 from app.services.problems import PROBLEMS
 
 SUGGEST_MIN_CHARS, SUGGEST_MAX_CHARS, SUGGEST_CACHE_LIMIT = 12, 80, 256
@@ -382,6 +383,10 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         if not service.resolve_approval(approval_id, body.allow, allow_run_code=allows_code(request)):
             raise HTTPException(404, "这次审批已经结束。")
         return {"ok": True}
+
+    @router.post("/conversations/{conversation_id}/messages/{message_id}/review-proposal", response_model=ReviewProposal)
+    async def decide_review_proposal(conversation_id: str, message_id: str, body: ReviewDecision):
+        return decide_proposal(store, current_student(), conversation_id, message_id, body.selected_knowledge_ids)
 
     @router.post("/conversations/{conversation_id}/confirm-proposal")
     async def confirm_thread_proposal(conversation_id: str, body: ConfirmProposal, request: Request):

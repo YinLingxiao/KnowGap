@@ -7,7 +7,7 @@ import { mapPlan, mapPlanChanges } from "./plan";
 import type { ChatMode } from "./modes";
 import type {
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, KnowledgePoint, LearnerMemory, LearnerMemoryStatus, MemoryChange,
-  MemoryWriteItem, SpaceInput, QuizAttemptResult, StreamEvent, Subject, TokenUsage, SpaceUsage,
+  MemoryWriteItem, SpaceInput, QuizAttemptResult, ReviewProposal, StreamEvent, Subject, TokenUsage, SpaceUsage,
   SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
 } from "./types";
 
@@ -85,6 +85,18 @@ export function mapMemoryWrites(raw: Wire): MemoryWriteItem[] {
     }));
 }
 
+function mapReviewProposal(data: Wire): ReviewProposal {
+  return {
+    status: data.status,
+    selectedKnowledgeIds: data.selected_knowledge_ids,
+    items: data.items.map((item: Wire) => ({
+      knowledgeId: item.knowledge_id, knowledgeName: item.knowledge_name, reason: item.reason,
+      dueDate: item.due_date, scheduledDate: item.scheduled_date, durationMinutes: item.duration_minutes,
+      reviewStep: item.review_step, missed: item.missed,
+    })),
+  };
+}
+
 function mapMessage(data: Wire): ChatMessage {
   return {
     id: data.id, conversationId: data.conversation_id, seq: data.seq, role: data.role, kind: data.kind,
@@ -122,6 +134,7 @@ function mapMessage(data: Wire): ChatMessage {
     threadProposals: (data.thread_proposals ?? []).map((p: Wire) => ({
       id: p.id, title: p.title, task: p.task, reason: p.reason, threadId: p.thread_id ?? null,
     })),
+    reviewProposal: data.review_proposal ? mapReviewProposal(data.review_proposal) : null,
     dispatchedThreads: (Array.isArray(data.dispatched_threads) ? data.dispatched_threads : [])
       .map((item: Wire) => ({ threadId: String(item.thread_id) })),
     systemEvent: data.system_event && data.system_event.type ? {
@@ -294,6 +307,11 @@ function toSystemSkill(item: Wire): SystemSkill {
 }
 
 export const chatApi = {
+  async decideReviewProposal(conversationId: string, messageId: string, selectedKnowledgeIds: string[] | null): Promise<ReviewProposal> {
+    return mapReviewProposal(await request(root, `${path(conversationId)}/messages/${encodeURIComponent(messageId)}/review-proposal`, {
+      method: "POST", body: JSON.stringify({ selected_knowledge_ids: selectedKnowledgeIds }),
+    }));
+  },
   outbox(id: string): Promise<Outbox> {
     return request(root, `${path(id)}/outbox`, { cache: "no-store" });
   },

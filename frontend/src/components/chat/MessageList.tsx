@@ -31,6 +31,7 @@ import { ThreadProposals } from "./ThreadProposals";
 import { VisionMarkedText } from "./widgets/ImageMarker";
 import type { PlanChange } from "@/lib/chat/plan";
 import { AGENDA_TOOLS, AgendaToolCard } from "./AgendaToolCard";
+import { ReviewProposalCard } from "./ReviewProposalCard";
 import { WEB_SEARCH_TOOL, WebSearchCard, parseWebSearch } from "./WebSearchCard";
 import { CHEATSHEET_TOOL, RUN_CODE_TOOL, CheatSheetToolCard, CodeRunToolCard, parseCheatSheetResult, parseCodeRun } from "./ToolResultCards";
 import { hasVisionMarker } from "./widgets/visionData";
@@ -679,6 +680,7 @@ export function MessageList({
             }
                const visibleTools = message.toolCalls.filter((call) => ![
               "dispatch_thread", "propose_threads", "report_progress", "exercise_reference", "plan_steps", "update_plan",
+              "propose_review",
             ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !webCalls.includes(call) && !resultCards.has(call.id));
             const runningTool = streaming ? visibleTools.find((call) => !call.output) : undefined;
             const agendaCalls = message.toolCalls.filter((call) => AGENDA_TOOLS.has(call.name) && call.name !== "agenda_list");
@@ -711,6 +713,12 @@ export function MessageList({
                 )}
                 {message.toolContextSummary && <ContextCompressedMarker summary={message.toolContextSummary} />}
                 {agendaCalls.map((call) => <AgendaToolCard key={call.id} call={call} />)}
+                {message.reviewProposal && (
+                  <ReviewProposalCard
+                    conversationId={conversationId} messageId={message.id} proposal={message.reviewProposal}
+                    disabled={message.status !== "complete"}
+                  />
+                )}
                {webCalls.map((call) => <WebSearchCard key={call.id} call={call} />)}
                 {Array.from(resultCards.values())}
                 {visibleTools.length > 0 && (

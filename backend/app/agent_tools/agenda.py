@@ -113,7 +113,8 @@ def run(name: str, arguments: dict, ctx) -> str:
                 days = days if isinstance(days, int) and 1 <= days <= 60 else 7
                 horizon = (date.today() + timedelta(days=days)).isoformat()
                 items = [_brief(task) for task in agenda.tasks(db, student, "open")
-                         if not task["scheduled_date"] or task["scheduled_date"] <= horizon]
+                         if (task["source"] != agenda.KNOWLEDGE_REVIEW_SOURCE or task["subject_id"] == subject_id)
+                         and (not task["scheduled_date"] or task["scheduled_date"] <= horizon)]
                 return json.dumps({"today": date.today().isoformat(), "tasks": items[:60]}, ensure_ascii=False)
 
             if name == ADD_TOOL:
@@ -138,6 +139,9 @@ def run(name: str, arguments: dict, ctx) -> str:
 
             if name == UPDATE_TOOL:
                 task_id = str(arguments.get("task_id") or "")
+                task = agenda.owned(db, student, task_id)
+                if task["source"] == agenda.KNOWLEDGE_REVIEW_SOURCE and task["subject_id"] != subject_id:
+                    raise ToolError("任务不存在")
                 changes = {key: value for key, value in arguments.items() if key != "task_id"}
                 start = changes.get("scheduled_start_at")
                 if isinstance(start, str) and len(start) >= 10 and "scheduled_date" not in changes:

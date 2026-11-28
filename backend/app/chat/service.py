@@ -27,7 +27,8 @@ from app.agent_tools.cheatsheet_tool import TOOL_NAME as CHEATSHEET_TOOL
 from app.agent_tools.run_code import TOOL_NAME as RUN_CODE_TOOL
 from app.agents.llm import ChatCompletionsChat, ChatModel, ProviderError
 from app.chat.agent import (
-    SUMMARY_SECTIONS, active_exercise, analysis_messages, chat_messages, compact_tool_results,
+    PROPOSE_REVIEW_DEFINITION, PROPOSE_REVIEW_TOOL, SUMMARY_SECTIONS,
+    active_exercise, analysis_messages, chat_messages, compact_tool_results,
     compress_history_messages, compression_transcript, context_budget, context_window, deterministic_compress_fallback,
     dialogue, estimate_context_tokens, format_context_summary, instruct_memory_messages,
     resolution_messages, review_messages, space_merge_messages, space_review_messages, summary_covers,
@@ -52,6 +53,7 @@ from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.memory import space_notes
 from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
 from app.memory.store import new_id
+from app.learner.review_store import due_for_space
 from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.services.materials import MaterialStore
 from app.services.prompt import get_prompt_manager, prompt_text
@@ -888,7 +890,13 @@ class ChatService:
                     arguments = parse_arguments(raw_args)
                     state["in_flight"] = True
                     self._save_checkpoint(generation, state)
-                    output = await run_tool(name, arguments, ctx)
+                    if name == PROPOSE_REVIEW_TOOL:
+                        if arguments:
+                            raise ToolError("复习安排工具不接受参数。")
+                        state["review_requested"] = True
+                        output = "复习安排将在本轮定稿后展示，等待学生确认。"
+                    else:
+                        output = await run_tool(name, arguments, ctx)
                     ok = (output.startswith(("已更新", "已存在")) if name == "memory" else True)
                     if name == RUN_CODE_TOOL:
                         ok = json.loads(output)["ok"]
@@ -1091,6 +1099,12 @@ class ChatService:
             recent_conversations = [] if event_turn or onboarding_interview or role["role"] == "thread" else (
                 self.store.recent_conversations(student_id, generation.conversation_id)
             )
+            review_items = []
+            if subject_id and role["role"] == "main" and not event_turn:
+                review_items = (
+                    generation.checkpoint.get("review_items", []) if generation.checkpoint
+                    else due_for_space(self.store, student_id, subject_id, generation.conversation_id)
+                )
             def build_messages(summary: str, up_to_seq: int) -> list[dict]:
                 return chat_messages(
                     history, memories, exercise, sources, subject, role, snapshot, thinking_depth, conv_title,
@@ -1102,6 +1116,7 @@ class ChatService:
                     code_runs=code_runs,
                     onboarding_interview=onboarding_interview,
                     recent_conversations=recent_conversations,
+                    review_items=review_items,
                 )
 
             ctx = ToolContext(
@@ -1165,6 +1180,8 @@ class ChatService:
                 if generation.mode != "research":
                     blocked |= {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in blocked]
+            if review_items:
+                definitions.append(PROPOSE_REVIEW_DEFINITION)
             def with_tool_prompts(built: list[dict]) -> list[dict]:
                 for tool in definitions:
                     name = tool["function"]["name"]
@@ -1191,6 +1208,7 @@ class ChatService:
                 "version": 1, "role": role["role"], "phase": "model", "rounds": 0, "messages": messages,
                 "parts": parts, "tool_log": tool_log, "tool_messages": tool_messages,
                 "pending": [], "next_call": 0, "in_flight": False,
+                **({"review_items": review_items} if review_items else {}),
                 "workspace": str(ctx.workspace) if ctx.workspace else None,
             }
             drill_active, forced = drill_plan(
@@ -1343,7 +1361,7 @@ class ChatService:
                 "context_memory_ids": [m.id for m, _ in memories], "sources": cited, "truncated": finish == "length",
                 "tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts),
                 "last_checkpoint": {"version": 1, "phase": "done"},
-            })
+            }, review_items=review_items if state.get("review_requested") else None)
             if onboarding_interview and not event_turn:
                 wrote_memory = any(item["name"] == "memory" and item["ok"] for item in tool_log)
                 learner_turns = sum(1 for row in history if row["role"] == "user" and not is_system_event_row(row))
