@@ -469,7 +469,7 @@ test("aside blooms from a dot into a box and shrinks back into a dot", () => {
   assert.match(source, /--dot-sx", String\(DOT \/ Math\.max\(w, DOT\)\)/);
 });
 
-test("aside shows both sides as bubbles, sends with the button and explains errors in Chinese", async (t) => {
+test("aside shows question bubbles and plain answers, sends with the button and explains errors in Chinese", async (t) => {
   const h = await mountChat(t);
   await h.select();
   await h.click(button(document.body, "小窗提问"));
@@ -512,4 +512,15 @@ test("aside error text keeps readable backend messages and replaces bare English
   assert.equal(asideErrorText(new ApiError("server", "请求失败（HTTP 500）", 500), t), "aside.error.generic");
   assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t, "en"), "aside.error.generic");
   assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t, "en"), "aside.error.notFound");
+});
+
+test("aside answers read like the main chat: no bubble, serif reading text", () => {
+  const css = fs.readFileSync(path.join(src, "components/chat/AsidePopover.module.css"), "utf8");
+  const rule = (selector) => css.match(new RegExp(`\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{[^}]*\\}`))[0];
+  const reply = rule(".reply");
+  assert.doesNotMatch(reply, /background|border-radius|font-family|font-size/);
+  assert.doesNotMatch(css, /\.reply > div > div \{[^}]*font-(family|size)/);
+  assert.match(rule(".ask"), /font-size: var\(--text-read\)/);
+  const markdown = fs.readFileSync(path.join(src, "components/chat/Markdown.module.css"), "utf8");
+  assert.match(markdown, /\.markdown \{[^}]*font-family: var\(--font-read\);[^}]*font-size: var\(--text-read\)/);
 });
