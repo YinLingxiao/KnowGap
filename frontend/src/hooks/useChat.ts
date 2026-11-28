@@ -14,6 +14,7 @@ import { MEMORY_CHANGED_EVENT } from "@/components/chat/widgets/memoryContext";
 import { MODELS_CHANGED_EVENT } from "@/lib/api/model-library";
 import { API_BASE_URL } from "@/lib/config";
 import { errorText } from "@/lib/i18n/errors";
+import type { UploadEvent } from "@/lib/materials/uploads";
 import type { Problem } from "@/lib/types";
 
 export interface Notify {
@@ -222,7 +223,13 @@ export function useChat(notify: Notify, userId: string) {
     }
   }, [setConversationModel]);
 
-  const loadSubjects = useCallback(async () => {
+  const refreshedUploads = useRef(new WeakSet<UploadEvent>());
+  const loadSubjects = useCallback(async (event?: Extract<UploadEvent, { type: "done" }>) => {
+    // The global watcher and the open library receive the same completion event.
+    if (event) {
+      if (refreshedUploads.current.has(event)) return;
+      refreshedUploads.current.add(event);
+    }
     try {
       setSubjects(await chatApi.listSubjects());
     } catch {

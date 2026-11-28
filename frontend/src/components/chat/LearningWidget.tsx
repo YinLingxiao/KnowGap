@@ -14,6 +14,7 @@ import { parsePartialWidgetJson, parseWidgetJson } from "@/lib/chat/widgetJson";
 import type { TranslatePhrase } from "@/lib/i18n";
 import { useI18n } from "@/components/LanguageProvider";
 import styles from "./LearningWidget.module.css";
+import { SpaceOutlineCard } from "./widgets/SpaceOutlineCard";
 import { MathText } from "./math";
 import { CircuitNetlistWidget } from "./widgets/CircuitNetlistWidget";
 import { GapCard } from "./widgets/GapCard";
@@ -68,6 +69,7 @@ const PREVIEWABLE: Record<string, (data: Record<string, unknown>) => boolean> = 
 };
 
 function renderWidget(type: string, data: Record<string, unknown>, previewing = false) {
+  if (type === "space_outline") return <SpaceOutlineCard key={String(data.subject_id)} data={data} />;
   if (type === "step_simulator") return <StepSimulatorWidget data={data} previewing={previewing} />;
   if (type === "comparison_matrix") return <ComparisonMatrixWidget data={data} />;
   if (type === "micro_quiz") return <MicroQuizWidget data={data} />;
@@ -81,7 +83,7 @@ function renderWidget(type: string, data: Record<string, unknown>, previewing = 
 }
 
 const KNOWN_TYPES = new Set([
-  "step_simulator", "comparison_matrix", "micro_quiz", "code_playground", "image_annotator", "circuit_netlist", "gap",
+  "step_simulator", "comparison_matrix", "micro_quiz", "code_playground", "image_annotator", "circuit_netlist", "gap", "space_outline",
 ]);
 
 /** 完成播报里的标题：优先用卡片自带的 title，再按类型回退到卡片名。 */

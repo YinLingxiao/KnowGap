@@ -113,3 +113,32 @@ test('a finished reply keeps regenerate and next actions while a wake placeholde
   assert.equal(find(tree, (node) => node.props['data-msg-id'] === 'event-1'), undefined);
   assert.equal(find(tree, (node) => node.props['data-msg-id'] === 'reply-wake'), undefined);
 });
+
+for (const [status, label] of [['complete', '重新生成'], ['failed', '重试']]) {
+  test(`a ${status} reply keeps its action when an outline card follows it`, () => {
+    const messages = [
+      base({ id: 'user', seq: 1, role: 'user', content: '讲解队列', status: 'complete', replyTo: null }),
+      base({ id: 'reply', seq: 2, role: 'assistant', content: '队列是先进先出的。', status, replyTo: 'user' }),
+      base({ id: 'outline', seq: 3, role: 'assistant', content: '大纲卡', status: 'complete', replyTo: null, spaceOutlineCard: true }),
+    ];
+    let regenerations = 0;
+    const props = {
+      conversationId: 'main', messages, problems: {}, memoriesById: {}, conversationSubjectId: 'subject-one',
+      subjectNames: {}, phase: null, followNonce: 0, onRegenerate: () => regenerations++,
+    };
+    const getAction = (tree) => buttons(find(tree, (node) => node.props['data-msg-id'] === 'reply'))
+      .find((button) => textOf(button).trim() === label);
+    const tree = MessageList(props);
+    assert.ok(find(tree, (node) => node.props['data-msg-id'] === 'outline'));
+    const action = getAction(tree);
+    assert.ok(action);
+    assert.equal(action.props.disabled, false);
+    action.props.onClick();
+    assert.equal(regenerations, 1);
+
+    const withUpdate = MessageList({ ...props, messages: [...messages,
+      base({ id: 'update', seq: 4, role: 'assistant', content: '其它更新', status: 'complete', replyTo: null }),
+    ] });
+    assert.equal(getAction(withUpdate), undefined);
+  });
+}

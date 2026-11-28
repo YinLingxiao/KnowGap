@@ -201,6 +201,7 @@ def extract(filename: str, data: bytes) -> tuple[str, list[tuple[int | None, str
 class MaterialStore:
     def __init__(self, store: Store):
         self.store = store
+        self.parsing: dict[tuple[str, str], int] = {}
         # FileStore：保存上传原件，让 AI 能在原件上修改（edit_document）。由 main.py 挂上
         self.originals = None
         # async (pdf 字节) -> Reading：扫描版 PDF 转写，由 main.py 挂上；没有时扫描件直接报错

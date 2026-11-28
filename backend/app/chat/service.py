@@ -52,6 +52,7 @@ from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.memory import space_notes
 from app.memory.curated import LEARNING_PREFERENCES, profile_category, split_entries, strip_profile_prefix
 from app.memory.store import new_id
+from app.learner.outline import SpaceOutlines
 from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.services.materials import MaterialStore
 from app.services.prompt import get_prompt_manager, prompt_text
@@ -203,6 +204,7 @@ class ChatService:
         self.review_handles: dict[str, tuple[str, str, asyncio.TimerHandle]] = {}
         self.closing = False
         self.streams = StreamStore(store)
+        self.outlines = SpaceOutlines(self)
 
     async def close(self) -> None:
         self.closing = True

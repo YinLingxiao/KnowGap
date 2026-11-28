@@ -303,6 +303,7 @@ class ChatMessage(BaseModel):
     dispatched_threads: list[DispatchedThread] = Field(default_factory=list)
     # Set on the hidden user message that wakes the coordinator; the learner never sees it.
     system_event: SystemEvent | None = None
+    space_outline_card: bool = False
     thread_proposals: list[ThreadProposal] = Field(default_factory=list)
     pending_approval: dict | None = None
     preference_prompt: PreferencePrompt | None = None

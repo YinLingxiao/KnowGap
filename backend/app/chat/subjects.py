@@ -1,6 +1,6 @@
 """Subjects: Project-like folders that own conversations, instructions, course files and memories."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -11,6 +11,7 @@ from app.chat.insights import subject_insights
 
 from app.chat.schemas import Conversation, ConversationSummary, CreateSubject, CreateThread, Subject, UpdateSubject
 from app.chat.store import ChatStore
+from app.learner.outline import MAX_NAME_LENGTH, edit_outline, get_outline
 from app.learner.query import subject_knowledge_mastery
 from app.memory import space_notes
 from app.auth.deps import current_student
@@ -29,6 +30,32 @@ class ConceptGraphRequest(BaseModel):
 
 class MemoryNotesBody(BaseModel):
     content: str = Field(default="", max_length=8000)
+
+
+class OutlineRequest(BaseModel):
+    language: Literal["zh", "en"]
+    revision: int | None = Field(default=None, ge=1)
+    conversation_id: str | None = None
+
+
+class _OutlineEdit(BaseModel):
+    conversation_id: str
+    revision: int = Field(ge=1)
+
+
+class OutlineRename(_OutlineEdit):
+    action: Literal["rename"]
+    point_id: str
+    name: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
+
+
+class OutlineDelete(_OutlineEdit):
+    action: Literal["delete"]
+    point_id: str
+
+
+class OutlineConfirm(_OutlineEdit):
+    action: Literal["confirm"]
 
 
 def subject_router(store: ChatStore, service=None, *, library: MaterialStore) -> APIRouter:
@@ -138,6 +165,23 @@ def subject_router(store: ChatStore, service=None, *, library: MaterialStore) ->
         if points is None:
             raise HTTPException(404, "学习空间不存在或已删除。")
         return {"subject_id": subject_id, "knowledge": points}
+
+    @router.get("/{subject_id}/outline")
+    def space_outline(subject_id: str):
+        return get_outline(store, current_student(), subject_id)
+
+    @router.post("/{subject_id}/outline")
+    async def generate_space_outline(subject_id: str, body: OutlineRequest):
+        if service is None:
+            raise HTTPException(503, "模型服务不可用。")
+        return await service.outlines.generate(current_student(), subject_id, body.language,
+                                               revision=body.revision, conversation_id=body.conversation_id)
+
+    @router.patch("/{subject_id}/outline")
+    def edit_space_outline(subject_id: str, body: Annotated[
+        OutlineRename | OutlineDelete | OutlineConfirm, Field(discriminator="action")
+    ]):
+        return edit_outline(store, current_student(), subject_id, **body.model_dump())
 
     @router.post("/{subject_id}/cheatsheet")
     async def cheatsheet(subject_id: str, body: CheatSheetRequest | None = None):

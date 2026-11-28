@@ -55,10 +55,14 @@ def material_router(library: MaterialStore, subject_exists: Callable[[str, str],
     @router.post('', response_model=Material, status_code=201)
     async def upload_material(request: Request, file: Annotated[UploadFile, File()], student_id: str | None = None,
                               subject_id: str | None = None):
+        scope = None
         try:
             student = owner(request, student_id)
             if subject_id is not None and not subject_exists(subject_id, student):
                 raise HTTPException(404, 'Subject 不存在或已删除。')
+            if subject_id is not None:
+                scope = (student, subject_id)
+                library.parsing[scope] = library.parsing.get(scope, 0) + 1
             data = await file.read(MAX_UPLOAD_BYTES + 1)
             if len(data) > MAX_UPLOAD_BYTES:
                 raise HTTPException(413, '单份资料不能超过 100 MB。')
@@ -67,6 +71,12 @@ def material_router(library: MaterialStore, subject_exists: Callable[[str, str],
                 library, guard, library.add_with_ocr(student, file.filename or '', data, subject_id, guard),
                 request.is_disconnected)
         finally:
+            if scope is not None:
+                remaining = library.parsing[scope] - 1
+                if remaining:
+                    library.parsing[scope] = remaining
+                else:
+                    del library.parsing[scope]
             await file.close()
 
     @router.get('/{document_id}/outline')

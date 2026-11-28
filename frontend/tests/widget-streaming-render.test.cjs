@@ -34,6 +34,7 @@ function loadWidgets(extra = {}) {
     './LearningWidget.module.css': { default: classNames },
     './math': math,
     './widgets/CircuitNetlistWidget': {}, './widgets/GapCard': {}, './widgets/ImageAnnotatorWidget': {},
+    './widgets/SpaceOutlineCard': {},
     './widgets/memoryContext': {},
     './widgets/widgetEvents': { useWidgetScope: () => ({}) },
     './widgets/ProblemSourceBadge': {},

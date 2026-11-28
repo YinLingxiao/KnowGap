@@ -90,6 +90,33 @@ export interface SpaceInput {
   threadModelKey?: string | null;
 }
 
+export interface OutlineConfirmation {
+  type: "outline_confirmed";
+  subjectId: string;
+  conversationId: string;
+  confirmedAt: string;
+  knowledgeIds: string[];
+}
+
+export interface SpaceOutline {
+  subjectId: string;
+  conversationId: string;
+  revision: number;
+  basedOnMaterials: boolean;
+  chapters: Array<{
+    title: string;
+    points: Array<{ id: string; name: string; description: string; source: { id: string; title: string } | null }>;
+  }>;
+  confirmed: boolean;
+  canGenerateRoute: boolean;
+  confirmationEvent: OutlineConfirmation | null;
+}
+
+export type OutlineEdit =
+  | { action: "confirm" }
+  | { action: "delete"; pointId: string }
+  | { action: "rename"; pointId: string; name: string };
+
 export interface LearnerMemory {
   id: string;
   kind: MemoryKind;
@@ -220,6 +247,7 @@ export interface ChatMessage {
   dispatchedThreads?: Array<{ threadId: string }>;
   /** 隐藏的系统事件消息（如支线汇报唤醒协调者），学习者看不到 */
   systemEvent?: SystemEvent | null;
+  spaceOutlineCard?: boolean;
   planChanges?: PlanChange[];
   createdAt: string;
 }

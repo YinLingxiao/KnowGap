@@ -498,7 +498,7 @@ export function MessageList({
 
   const eventIds = new Set(messages.filter((message) => message.role === "user" && message.systemEvent)
     .map((message) => message.id));
-  const last = [...messages].reverse().find((message) => !isHiddenSystemMessage(message, eventIds));
+  const last = [...messages].reverse().find((message) => !message.spaceOutlineCard && !isHiddenSystemMessage(message, eventIds));
   // 隐藏的系统事件不是学习者发言，不参与「最后一条用户消息」相关逻辑
   const lastUser = [...messages].reverse().find((message) => message.role === "user" && !message.systemEvent);
   const firstLatestTurnIdx = lastUser
