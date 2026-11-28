@@ -83,7 +83,7 @@
   border-radius: 999px;
   background: var(--bg-user-bubble);
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   line-height: 1.35;
 }
 
@@ -123,15 +123,15 @@
 .turns {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
 }
 
-/* 一问一答：提问在右、回答在左，两边都是气泡 */
+/* 一问一答：提问是右侧气泡；回答不加气泡，和主对话一样用阅读字体（思源宋体） */
 .turn {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
   animation: aside-turn-in 200ms var(--ease-out) both;
 }
@@ -140,56 +140,49 @@
   align-self: flex-end;
   max-width: 85%;
   margin: 0;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: 18px;
   background: var(--accent-solid);
   color: var(--on-accent);
-  font-size: var(--text-sm);
-  line-height: 1.45;
+  font-size: var(--text-read);
+  line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.reply,
-.replyError {
-  align-self: flex-start;
-  box-sizing: border-box;
-  max-width: 92%;
+.reply {
+  align-self: stretch;
   min-width: 0;
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 16px;
-  font-size: var(--text-sm);
-  line-height: 1.6;
+  padding: 0 2px;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
-.reply {
-  background: var(--bg-active);
-  color: var(--text);
-}
-
-/* 回答气泡里的 Markdown 用和提问同一档的轻量字号，首尾不留外边距（代码块、表格、公式也一样） */
-.reply > div > div {
-  font-family: inherit;
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
+/* 回答的字体、字号、行高沿用 Markdown 的阅读样式；只去掉首尾外边距（代码块、表格、公式也一样） */
+.reply > div > div { max-width: none; }
 .reply > div > div > :first-child { margin-top: 0; }
 .reply > div > div > :last-child { margin-bottom: 0; }
 
 .replyError {
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-width: 92%;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 14px;
   background: var(--red-soft);
   color: var(--red);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .waiting {
   display: flex;
   gap: 4px;
   align-items: center;
-  height: 36px;
-  padding-block: 0;
+  align-self: flex-start;
+  height: 26px;
   color: var(--text-secondary);
 }
 
@@ -241,7 +234,7 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: 28px;
-  max-height: 88px;
+  max-height: 96px;
   margin: 0;
   padding: 5px 0;
   resize: none;
@@ -249,8 +242,8 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--text-sm);
-  line-height: 1.4;
+  font-size: var(--text-md);
+  line-height: 1.45;
 }
 
 .input::placeholder { color: var(--text-tertiary); }
