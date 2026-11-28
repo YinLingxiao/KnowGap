@@ -13,8 +13,8 @@ import {
 } from "@/lib/chat/memoryGroups";
 import type { AgentNotesView, LearnerMemory, MemoryPromotion, Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
-import { MemoryFileTools } from "./MemoryFileTools";
-import styles from "./MemorySettingsPane.module.css";
+import { MemoryFileTools } from "../MemoryFileTools";
+import styles from "../MemorySettingsPane.module.css";
 
 type Tx = (text: string, vars?: Record<string, string | number>) => string;
 

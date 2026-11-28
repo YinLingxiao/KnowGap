@@ -105,7 +105,7 @@ test('skill settings API maps source and version snapshots and restores the requ
 function componentHarness(file, component, api, { lang = 'zh', state = [] } = {}) {
   let cursor = 0;
   const { translate, translatePhrase } = resolveI18n('@/lib/i18n');
-  const exports = load(file, (id) => {
+  const exports = load(file, function resolve(id) {
     if (id === 'react') return {
       ...React,
       useEffect() {},
@@ -122,6 +122,7 @@ function componentHarness(file, component, api, { lang = 'zh', state = [] } = {}
     }) };
     if (id === '@/lib/chat/api') return { chatApi: api };
     if (id === '@/lib/cx') return { cx: (...classes) => classes.filter(Boolean).join(' ') };
+    if (id === '../SettingsControls') return load('components/settings/SettingsControls.tsx', resolve);
     if (id.endsWith('.module.css')) return { default: new Proxy({}, { get: (_, key) => key }) };
     return {};
   }, `\nexport { ${component} };`);
@@ -173,7 +174,7 @@ test('settings show source, enabled state and version history with a working res
   const calls = [];
   const api = { restoreCustomSkillVersion: async (...args) => { calls.push(args); return previousSkill; } };
   const seed = () => [[skill], false, null, null, skill.id, versions];
-  const render = componentHarness('components/settings/SettingsDialog.tsx', 'SkillsPane', api, { state: seed() });
+  const render = componentHarness('components/settings/panes/SkillsPane.tsx', 'SkillsPane', api, { state: seed() });
   const pane = render();
   const html = renderToStaticMarkup(pane);
   assert.match(html, /AI 创建.*已启用/);
@@ -183,6 +184,6 @@ test('settings show source, enabled state and version history with a working res
   await Promise.resolve();
   assert.deepEqual(calls, [[skill.id, 'v1']]);
   assert.match(renderToStaticMarkup(render()), /AI 创建.*已停用/);
-  const renderEnglish = componentHarness('components/settings/SettingsDialog.tsx', 'SkillsPane', api, { lang: 'en', state: seed() });
+  const renderEnglish = componentHarness('components/settings/panes/SkillsPane.tsx', 'SkillsPane', api, { lang: 'en', state: seed() });
   assert.match(renderToStaticMarkup(renderEnglish()), /Created by AI.*Enabled.*Version history.*Restore this version/);
 });

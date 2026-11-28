@@ -41,12 +41,12 @@ function renderPane({ profileNotes = notes, openId = null, lang = 'zh' } = {}) {
     }
     if (id === '@/lib/chat/memoryGroups') return groups;
     if (id === '@/lib/chat/api') return { MEMORY_MARKDOWN_NAMES: { user: 'USER.md', memory: 'MEMORY.md' } };
-    if (id === './MemoryFileTools') return load('components/settings/MemoryFileTools.tsx', resolve);
+    if (id === '../MemoryFileTools') return load('components/settings/MemoryFileTools.tsx', resolve);
     if (id === '@/lib/cx') return { cx: (...values) => values.filter(Boolean).join(' ') };
     if (id.endsWith('.module.css')) return { default: {} };
     return {};
   };
-  const { MemorySettingsPane } = load('components/settings/MemorySettingsPane.tsx', resolve);
+  const { MemorySettingsPane } = load('components/settings/panes/MemorySettingsPane.tsx', resolve);
   return renderToStaticMarkup(React.createElement(MemorySettingsPane));
 }
 
