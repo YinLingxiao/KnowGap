@@ -18,7 +18,8 @@ import { errorText } from "@/lib/i18n/errors";
 import type { Translate } from "@/lib/i18n";
 import type { Problem } from "@/lib/types";
 import { chatApi } from "@/lib/chat/api";
-import type { SpaceInput } from "@/lib/chat/types";
+import { whenOutlineReady } from "@/lib/chat/spaceOutline";
+import type { SpaceInput, SpaceMaterialDisposition, Subject } from "@/lib/chat/types";
 import type { AuthUser } from "@/lib/api/auth";
 import { applyAppearance, readAppearance } from "@/lib/appearance";
 import { useAuth } from "../auth/useAuth";
@@ -35,7 +36,9 @@ import { ConversationSidebar, type SidebarMode } from "./ConversationSidebar";
 import { MemoryDrawer } from "./MemoryDrawer";
 import { UpdateIndicator } from "../desktop/UpdateIndicator";
 import { MessageList } from "./MessageList";
+import { SpaceOutlineMaterialCount } from "./widgets/SpaceOutlineCard";
 import { CreateSpaceDialog } from "./CreateSpaceDialog";
+import { SpaceSettingsDialog, type SpaceSettingsTab } from "./SpaceSettingsDialog";
 import { CoachmarkHost } from "../onboarding/Coachmark";
 import { GettingStarted } from "../onboarding/GettingStarted";
 import { HelpCenter, type HelpAction } from "../onboarding/HelpCenter";
@@ -46,7 +49,7 @@ import { AgendaPage } from "../agenda/AgendaPage";
 import { ReminderScheduler } from "../agenda/ReminderScheduler";
 import { TaskComposer } from "../agenda/TaskComposer";
 import { OPEN_AGENDA_EVENT } from "./AgendaToolCard";
-import { SubjectPage } from "./SubjectPage";
+import { SubjectPage, rememberSpacePanel } from "./SubjectPage";
 import { SubjectPicker } from "./SubjectPicker";
 import { TodayPanel } from "../home/TodayPanel";
 import todayStyles from "../home/TodayPanel.module.css";
@@ -127,7 +130,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const loadSubjectsRef = useRef(chat.loadSubjects);
   loadSubjectsRef.current = chat.loadSubjects;
   useEffect(() => uploadQueue.watch((event) => {
-    if (event.type === "done") void loadSubjectsRef.current();
+    if (event.type === "done") void loadSubjectsRef.current(event);
     else push({ tone: "error", title: t("chat.uploadFailed", { name: event.job.name }), description: event.job.error ?? undefined });
   }), [push, t]);
   const [narrow, setNarrow] = useState(false);
@@ -136,8 +139,10 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const [memoryFocus, setMemoryFocus] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  const openSettings = useCallback((tab: SettingsTab = "general") => {
+  const [settingsGroup, setSettingsGroup] = useState<"about" | "preferences">();
+  const openSettings = useCallback((tab: SettingsTab = "general", group?: "about" | "preferences") => {
     setSettingsTab(tab);
+    setSettingsGroup(group);
     setSettingsOpen(true);
   }, []);
   useEffect(() => {
@@ -151,7 +156,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const [view, setViewState] = useState<View>({ type: "chat" });
   const [citationPreview, setCitationPreview] = useState<{ conversationId: string; request: CitationOpenRequest } | null>(null);
   const [sidebarMode, setSidebarModeState] = useState<SidebarMode>("chat");
-  const [spaceDialog, setSpaceDialog] = useState<null | { editId?: string; select: boolean }>(null);
+  const [spaceDialog, setSpaceDialog] = useState<null | { editId?: string; tab?: SpaceSettingsTab }>(null);
   const [viewRestored, setViewRestored] = useState(false);
   const [health, setHealth] = useState<HealthState>("checking");
   const [modelConfigured, setModelConfigured] = useState<boolean | null>(null);
@@ -236,18 +241,21 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   }, [user.id]);
 
   const resetChatMode = chat.setMode;
+  const subjectViewId = view.type === "subject" ? view.id : null;
+  useEffect(() => {
+    resetChatMode(null);
+  }, [resetChatMode, view.type, subjectViewId]);
+
   const setView = useCallback((next: View) => {
     setCitationPreview(null);
     setViewState(next);
-    // 模式选择只属于对话输入框；离开对话视图后清空，避免带到学习空间输入框
-    if (next.type !== "chat") resetChatMode(null);
     // 打开空间页时切到学习模式，回到对话时切回对话模式；资料/日程是公共入口，保持当前模式
     if (next.type === "subject" || next.type === "spaces") setSidebarMode("learn");
     else if (next.type === "chat") setSidebarMode("chat");
     try {
       localStorage.setItem(viewKey(user.id), JSON.stringify(next));
     } catch { /* per-viewer convenience only */ }
-  }, [resetChatMode, setSidebarMode, user.id]);
+  }, [setSidebarMode, user.id]);
 
   const { openConversation } = chat;
   const openSpace = useCallback((id: string) => {
@@ -376,6 +384,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
     () => Object.fromEntries(chat.subjects.map((subject) => [subject.id, subject.name])) as Record<string, string>,
     [chat.subjects],
   );
+  const settingsSubject = spaceDialog?.editId ? chat.subjects.find((item) => item.id === spaceDialog.editId) ?? null : null;
   const conversationTitles = useMemo(
     () => Object.fromEntries(chat.conversations.map((item) => [item.id, item.title])),
     [chat.conversations],
@@ -452,6 +461,41 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   showConversationRef.current = showConversation;
   useEffect(() => window.knowgap?.onOpenConversation?.((id) => showConversationRef.current(id)), []);
 
+  const outlineRequests = useRef(new Map<string, () => void>());
+  const liveStreams = useRef(chat.streams);
+  liveStreams.current = chat.streams;
+  const { loadConversation } = chat;
+  const requestOutline = useCallback((subject: Subject) => {
+    const mainId = subject.mainConversationId;
+    const requests = outlineRequests.current;
+    if (!mainId || modelConfigured !== true || requests.has(subject.id)) return;
+    const cancel = whenOutlineReady(uploadQueue, subject.id, () => {
+      void chatApi.generateSpaceOutline(subject.id, lang).then(() => {
+        if (requests.has(subject.id) && !liveStreams.current[mainId]) void loadConversation(mainId);
+      }).catch(() => requests.delete(subject.id));
+    });
+    requests.set(subject.id, cancel);
+  }, [lang, loadConversation, modelConfigured]);
+
+  const pageSubject = view.type === "subject" ? chat.subjects.find((subject) => subject.id === view.id) ?? null : null;
+  const mainSubjectId = view.type === "chat" && chat.activeConversation?.kind === "main" ? chat.activeConversation.subjectId : null;
+  const outlineSubject = pageSubject ?? chat.subjects.find((subject) => subject.id === mainSubjectId);
+  useEffect(() => {
+    if (DATA_SOURCE !== "api" || gate !== "app" || !outlineSubject) return;
+    requestOutline(outlineSubject);
+  }, [gate, outlineSubject, requestOutline]);
+  useEffect(() => uploadQueue.watch(({ job }) => {
+    const subject = chat.subjects.find((item) => item.id === job.subjectId);
+    if (subject) requestOutline(subject);
+  }), [chat.subjects, requestOutline]);
+  useEffect(() => {
+    const requests = outlineRequests.current;
+    return () => {
+      requests.forEach((cancel) => cancel());
+      requests.clear();
+    };
+  }, []);
+
   if (DATA_SOURCE !== "api") {
     return (
       <div className={styles.mockNotice}>
@@ -465,7 +509,14 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
 
   const phase = chat.activeStream?.phase ?? null;
   const materialsOpen = view.type === "materials";
-  const pageSubject = view.type === "subject" ? chat.subjects.find((subject) => subject.id === view.id) ?? null : null;
+  const deleteSpace = async (id: string, materials?: SpaceMaterialDisposition) => {
+    const ok = await chat.deleteSubject(id, materials);
+    if (ok) {
+      setSpaceDialog(null);
+      if (view.type === "subject" && view.id === id) setView({ type: "spaces" });
+    }
+    return ok;
+  };
   const contextSubjectId = view.type === "subject"
     ? view.id
     : chat.activeId ? chat.activeConversation?.subjectId ?? null : chat.draftSubjectId;
@@ -489,7 +540,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const needsModel = shownFailure ? modelSetupIssue(shownFailure.error.message) : Boolean(replyGap);
   const retryFailed = () => {
     if (replyGap) void chat.regenerate(replyGap.conversationId);
-    else if (shownFailure) void chat.sendMessage();
+    else if (shownFailure) void chat.sendMessage(undefined, view.type === "chat" ? chat.mode : null);
   };
   retryFailedRef.current = retryFailed;
   const dismissFailure = () => {
@@ -540,6 +591,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
   const appBlocked = gate !== "app";
 
   return (
+    <SpaceOutlineMaterialCount.Provider value={outlineSubject?.materialCount ?? 0}>
     <div className={cx(styles.app, (appBlocked || !sidebarOpen) && styles.sidebarClosed, narrow && styles.narrow)} data-coachmark="spotlight">
       <CoachmarkHost userId={user.id} enabled={!appBlocked} />
       <ReminderScheduler userId={user.id} subjects={chat.subjects} />
@@ -567,8 +619,13 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             onNewChat={() => { setView({ type: "chat" }); chat.newChat(); closeOverlays(); }}
             onOpen={showConversation}
             onOpenSubject={(id) => { openSpace(id); closeOverlays(); }}
+            onOpenThread={(subjectId, threadId) => {
+              rememberSpacePanel(subjectId, threadId);
+              openSpace(subjectId);
+              closeOverlays();
+            }}
             onOpenSpaces={() => { setView({ type: "spaces" }); closeOverlays(); }}
-            onCreateSpace={() => setSpaceDialog({ select: false })}
+            onCreateSpace={() => setSpaceDialog({})}
             spacesActive={view.type === "spaces"}
             onOpenAgenda={() => { setView({ type: "agenda" }); closeOverlays(); }}
             agendaActive={view.type === "agenda"}
@@ -649,8 +706,8 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             sidebarOpen={sidebarOpen}
             onOpenSidebar={() => setSidebarOpen(true)}
             onOpen={(id) => setView({ type: "subject", id })}
-            onCreate={() => setSpaceDialog({ select: false })}
-            onEdit={(id) => setSpaceDialog({ editId: id, select: false })}
+            onCreate={() => setSpaceDialog({})}
+            onEdit={(id) => setSpaceDialog({ editId: id })}
             onDelete={chat.deleteSubject}
           />
         ) : view.type === "subject" ? (
@@ -667,12 +724,8 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               subjectNames={subjectNames}
               userId={user.id}
               onOpenSidebar={() => setSidebarOpen(true)}
-              onEdit={() => setSpaceDialog({ editId: pageSubject.id, select: false })}
-              onDelete={async (materials) => {
-                const ok = await chat.deleteSubject(pageSubject.id, materials);
-                if (ok) setView({ type: "spaces" });
-                return ok;
-              }}
+              onEdit={(tab) => setSpaceDialog({ editId: pageSubject.id, tab })}
+              onDelete={(materials) => deleteSpace(pageSubject.id, materials)}
             />
             </>
           ) : (
@@ -771,9 +824,9 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     generalChat={chat.activeConversation?.kind === "chat"}
                     value={chat.draft}
                     onChange={chat.setDraft}
-                    onSend={() => void chat.sendMessage()}
+                    onSend={(source) => void chat.sendMessage(undefined, source === "manual" ? chat.mode : null)}
                     onStop={() => chat.activeId && void chat.stop(chat.activeId)}
-                    onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft) : undefined}
+                    onRevise={() => chat.activeId ? chat.reviseTo(chat.activeId, chat.draft, chat.mode) : undefined}
                     phase={phase}
                     busy={chat.creating}
                     problems={chat.problems}
@@ -784,7 +837,6 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     mode={chat.mode}
                     onModeChange={chat.setMode}
                   />
-                  <p className={styles.disclaimer}>{t("chat.disclaimer")}</p>
             </div>
             </div>
             {citationPreview?.conversationId === chat.activeId && (
@@ -836,9 +888,9 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 onChange={chat.setDraft}
                 modelKey={chat.pendingModelKey}
                 onModelKeyChange={(key) => chat.setConversationModel(null, key)}
-                onSend={async () => {
+                onSend={async (source) => {
                   const spaceId = chat.draftSubjectId;
-                  const ok = await chat.sendMessage();
+                  const ok = await chat.sendMessage(undefined, source === "manual" ? chat.mode : null);
                   if (ok && spaceId) setView({ type: "subject", id: spaceId });
                 }}
                 onStop={() => undefined}
@@ -888,7 +940,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                     subjects={chat.subjects}
                     value={chat.draftSubjectId}
                     onChange={(subjectId) => chat.newChat(subjectId)}
-                    onCreate={() => setSpaceDialog({ select: true })}
+                    onCreate={() => setSpaceDialog({})}
                   />
                 </div>
               </div>
@@ -896,7 +948,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               <GettingStarted
                 userId={user.id}
                 hasSpace={chat.subjects.length > 0}
-                onCreateSpace={() => setSpaceDialog({ select: false })}
+                onCreateSpace={() => setSpaceDialog({})}
                 onExplain={() => {
                   const space = recentSpaces[0];
                   if (space?.mainConversationId) {
@@ -922,7 +974,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 onSheet={() => {
                   const space = recentSpaces[0];
                   if (!space) {
-                    setSpaceDialog({ select: false });
+                    setSpaceDialog({});
                     return;
                   }
                   setView({ type: "subject", id: space.id });
@@ -980,11 +1032,11 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
               onOpenConversation={(id) => { showConversation(id); if (narrow) setMemoryOpen(false); }}
               onStartOnboarding={() => {
                 setMemoryOpen(false);
-                openSettings("preferences");
+                openSettings("profile", "preferences");
               }}
               onOpenNotes={() => {
                 setMemoryOpen(false);
-                openSettings("memory");
+                openSettings("profile", "about");
               }}
               onPractice={() => {
                 setMemoryOpen(false);
@@ -1047,6 +1099,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
           studentId={user.id}
           user={user}
           initialTab={settingsTab}
+          initialGroup={settingsGroup}
           modelSignal={modelSignal}
           modelError={modelError}
           onCheckHealth={() => void checkHealth()}
@@ -1058,9 +1111,43 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      {spaceDialog && (
+      {settingsSubject && (
+        <SpaceSettingsDialog
+          key={settingsSubject.id}
+          subject={settingsSubject}
+          initialTab={spaceDialog?.tab}
+          memories={chat.memories}
+          subjects={chat.subjects}
+          conversationTitles={conversationTitles}
+          onClose={() => setSpaceDialog(null)}
+          onUpdate={(id, input) => chat.updateSubject(id, input)}
+          mainModelKey={settingsSubject.mainConversationId
+            ? chat.modelKeyFor(settingsSubject.mainConversationId, settingsSubject.mainModelKey)
+            : null}
+          onMainModelChange={async (key) => (settingsSubject.mainConversationId
+            ? chat.setConversationModel(settingsSubject.mainConversationId, key)
+            : false)}
+          onDelete={(materials) => deleteSpace(settingsSubject.id, materials)}
+          onUpdateMemory={chat.updateMemory}
+          onDeleteMemory={chat.deleteMemory}
+          onOpenConversation={(id) => {
+            setSpaceDialog(null);
+            // 本空间的主线或支线：留在学习空间页里打开；别处的对话（比如记忆证据来自普通对话）照常打开
+            const found = chat.conversations.find((item) => item.id === id);
+            if (found && found.subjectId !== settingsSubject.id) return showConversation(id);
+            rememberSpacePanel(settingsSubject.id, id === settingsSubject.mainConversationId ? null : id);
+            setView({ type: "subject", id: settingsSubject.id });
+          }}
+          onPractice={settingsSubject.mainConversationId ? (memory) => {
+            const mainId = settingsSubject.mainConversationId!;
+            setSpaceDialog(null);
+            setView({ type: "subject", id: settingsSubject.id });
+            void chat.sendTo(mainId, tx("针对我之前在「{topic}」上的薄弱点（{summary}），请开启一个巩固支线，带我彻底搞懂并做一道题验证。", { topic: memory.topic, summary: memory.summary }));
+          } : undefined}
+        />
+      )}
+      {spaceDialog && !spaceDialog.editId && (
         <CreateSpaceDialog
-          subject={spaceDialog.editId ? chat.subjects.find((item) => item.id === spaceDialog.editId) ?? null : null}
           onClose={() => setSpaceDialog(null)}
           onCreate={async (input: SpaceInput & { name: string }, files: File[]) => {
             const subject = await chat.createSubject(input);
@@ -1072,16 +1159,16 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                 localStorage.setItem(`knowgap.space.panel.v1:${API_BASE_URL}:${subject.id}`, JSON.stringify({ mode: "info", section: "files" }));
               } catch { /* 记不住面板也不影响上传 */ }
             }
-            if (spaceDialog.select) chat.newChat(subject.id);
-            else setView({ type: "subject", id: subject.id });
+            requestOutline(subject);
+            setView({ type: "subject", id: subject.id });
             return true;
           }}
-          onUpdate={(id, input) => chat.updateSubject(id, input)}
         />
       )}
       <Toaster toasts={toasts} onDismiss={dismiss} />
       {!appBlocked && <TaskComposer subjects={chat.subjects} />}
     </div>
+    </SpaceOutlineMaterialCount.Provider>
   );
 }
 

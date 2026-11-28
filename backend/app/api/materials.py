@@ -2,10 +2,10 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth.deps import current_student
 from app.models.schemas import SourceReference
@@ -17,6 +17,25 @@ DISCONNECT_POLL_SECONDS = 0.5
 
 class MoveMaterial(BaseModel):
     subject_id: str | None
+    folder_id: str | None = None
+
+
+class CreateFolder(BaseModel):
+    name: str
+    subject_id: str | None = None
+    parent_id: str | None = None
+
+
+class UpdateFolder(BaseModel):
+    name: str | None = None
+    parent_id: str | None = None
+
+
+class BatchMove(BaseModel):
+    material_ids: list[str] = Field(default_factory=list)
+    folder_ids: list[str] = Field(default_factory=list)
+    subject_id: str | None = None
+    folder_id: str | None = None
 
 
 async def unless_disconnected(library: MaterialStore, guard: UploadGuard, job: Awaitable[Material],
@@ -54,20 +73,64 @@ def material_router(library: MaterialStore, subject_exists: Callable[[str, str],
 
     @router.post('', response_model=Material, status_code=201)
     async def upload_material(request: Request, file: Annotated[UploadFile, File()], student_id: str | None = None,
-                              subject_id: str | None = None):
+                              subject_id: str | None = None, folder_id: str | None = None):
+        scope = None
         try:
             student = owner(request, student_id)
             if subject_id is not None and not subject_exists(subject_id, student):
                 raise HTTPException(404, 'Subject 不存在或已删除。')
+            if subject_id is not None:
+                scope = (student, subject_id)
+                library.parsing[scope] = library.parsing.get(scope, 0) + 1
             data = await file.read(MAX_UPLOAD_BYTES + 1)
             if len(data) > MAX_UPLOAD_BYTES:
                 raise HTTPException(413, '单份资料不能超过 100 MB。')
             guard = UploadGuard(student_id=student)
             return await unless_disconnected(
-                library, guard, library.add_with_ocr(student, file.filename or '', data, subject_id, guard),
+                library, guard, library.add_with_ocr(student, file.filename or '', data, subject_id, guard, folder_id),
                 request.is_disconnected)
         finally:
+            if scope is not None:
+                remaining = library.parsing[scope] - 1
+                if remaining:
+                    library.parsing[scope] = remaining
+                else:
+                    del library.parsing[scope]
             await file.close()
+
+    # /folders 与 /batch-move 必须写在 /{document_id} 前面，否则会被当成资料 id。
+    @router.get('/folders')
+    def list_folders(request: Request, student_id: str | None = None, subject_id: str | None = None,
+                     general: bool = False):
+        if not general and subject_id is None:
+            raise HTTPException(422, '请指定 subject_id 或 general=true。')
+        return library.list_folders(owner(request, student_id), subject_id, general)
+
+    @router.post('/folders', status_code=201)
+    def create_folder(body: CreateFolder, request: Request, student_id: str | None = None):
+        return library.create_folder(owner(request, student_id), body.name, body.subject_id, body.parent_id)
+
+    @router.patch('/folders/{folder_id}')
+    def update_folder(folder_id: str, body: UpdateFolder, request: Request, student_id: str | None = None):
+        student = owner(request, student_id)
+        changes = body.model_fields_set
+        folder = library.update_folder(folder_id, student, name=body.name, parent_id=body.parent_id,
+                                       parent_given='parent_id' in changes)
+        if folder is None:
+            raise HTTPException(404, '文件夹不存在或已删除。')
+        return folder
+
+    @router.delete('/folders/{folder_id}', status_code=204)
+    def delete_folder(folder_id: str, request: Request, mode: Literal['lift', 'all'] = 'lift',
+                      student_id: str | None = None):
+        if not library.delete_folder(folder_id, owner(request, student_id), mode):
+            raise HTTPException(404, '文件夹不存在或已删除。')
+        return Response(status_code=204)
+
+    @router.post('/batch-move')
+    def batch_move(body: BatchMove, request: Request, student_id: str | None = None):
+        return library.batch_move(owner(request, student_id), body.material_ids, body.folder_ids,
+                                  body.subject_id, body.folder_id)
 
     @router.get('/{document_id}/outline')
     def material_outline(document_id: str, request: Request, student_id: str | None = None):
@@ -94,7 +157,8 @@ def material_router(library: MaterialStore, subject_exists: Callable[[str, str],
 
     @router.patch('/{document_id}', response_model=Material)
     def move_material(document_id: str, body: MoveMaterial):
-        material = library.move(document_id, current_student(), body.subject_id)
+        material = library.move(document_id, current_student(), body.subject_id, body.folder_id,
+                                keep_folder='folder_id' not in body.model_fields_set)
         if material is None:
             raise HTTPException(404, '资料不存在或已删除。')
         return material

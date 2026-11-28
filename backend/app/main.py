@@ -1,5 +1,6 @@
 """KnowGap local-demo API. Run with uvicorn app.main:app --reload."""
 
+import asyncio
 import logging
 import sqlite3
 from contextlib import asynccontextmanager
@@ -79,9 +80,12 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
         library.migrate_legacy_owner(profile_store.student_id())
         await run_in_threadpool(shared_ssl_context)
         chat_service.recover()
+        milestone_watch = asyncio.create_task(chat_service.daily.watch_milestones())
         try:
             yield
         finally:
+            milestone_watch.cancel()
+            await asyncio.gather(milestone_watch, return_exceptions=True)
             await chat_service.close()
             chatgpt_auth.close()
 
@@ -113,11 +117,11 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
     from app.chat.attachments import attachment_router; app.include_router(attachment_router(chat_store, library))
     from app.chat.files_router import files_router; app.include_router(files_router(file_store))
     from app.chat.plan_router import plan_router; app.include_router(plan_router(chat_store))
-    from app.chat.quizzes import quiz_router; app.include_router(quiz_router(chat_store))
+    from app.chat.quizzes import quiz_router; app.include_router(quiz_router(chat_store, chat_service))
     from app.chat.playgrounds import playground_router; app.include_router(playground_router(chat_store))
     app.include_router(agenda_router(chat_store, chat))
     app.include_router(subject_router(chat_store, chat_service, library=library))
-    app.include_router(profile_router(profile_store, chat_store))
+    app.include_router(profile_router(profile_store, chat_store, chat_service.write_curated))
     app.include_router(sandbox_router(allowed_origins=settings.cors_origins))
     app.include_router(vision_router(vision_store, service_models, cors_origins=settings.cors_origins))
     app.include_router(demo_router(chat_store))

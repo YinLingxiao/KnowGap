@@ -81,30 +81,27 @@
   color: var(--text);
 }
 
-.learningShortcuts,
-.workspaceList {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.utilityRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.utilityRow .iconButton {
+  width: 100%;
+}
+
+.utilityRow .iconButton[aria-current="page"],
+.utilityRow .iconButton[aria-expanded="true"] {
+  background: var(--bg-active);
+  color: var(--text);
 }
 
 .learningShortcuts {
-  margin-top: 2px;
-}
-
-.workspace {
-  margin-top: 2px;
-}
-
-.sectionTitle {
   display: flex;
-  align-items: center;
-  height: 20px;
-  margin: 0;
-  padding: 0 8px;
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
 }
 
 .navRow {
@@ -282,8 +279,7 @@
   transition: background-color var(--t-hover) var(--ease-out), color var(--t-hover) var(--ease-out);
 }
 
-.listTool:hover,
-.listToolActive {
+.listTool:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -568,37 +564,43 @@
   margin-top: 0;
 }
 
-.spaceRow {
-  position: relative;
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius-sm);
-}
-
-.spaceRow:hover {
-  background: var(--bg-hover);
-}
-
-.spaceRowActive {
-  background: var(--bg-active);
-}
-
 .spaceButton {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 8px;
+  width: 100%;
   min-width: 0;
   height: 32px;
   padding: 0 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-sm);
   text-align: left;
 }
 
-.spaceRow:hover .spaceButton,
-.spaceRowActive .spaceButton {
+.spaceButton:hover {
+  background: var(--bg-hover);
   color: var(--text);
+}
+
+.spaceRowActive > .spaceButton {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.spaceChevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.spaceRow > .spaceEntries {
+  margin: 2px 0 4px 18px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.spaceEntries .navRow {
+  width: 100%;
 }
 
 .spaceMeta {

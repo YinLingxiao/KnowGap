@@ -10,7 +10,7 @@ class PatchProfile(BaseModel):
     display_name: str
 
 
-def profile_router(profiles: ProfileStore, chat: ChatStore) -> APIRouter:
+def profile_router(profiles: ProfileStore, chat: ChatStore, write_curated) -> APIRouter:
     router = APIRouter(prefix="/api/profile", tags=["本机档案"])
 
     @router.get("")
@@ -18,9 +18,9 @@ def profile_router(profiles: ProfileStore, chat: ChatStore) -> APIRouter:
         return {"user": profiles.get(), "onboarding": chat.onboarding_status(current_student())}
 
     @router.patch("")
-    def patch_profile(body: PatchProfile):
+    async def patch_profile(body: PatchProfile):
         try:
-            user = profiles.update_display_name(body.display_name)
+            user = await write_curated(profiles.update_display_name, body.display_name)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         return {"user": user}

@@ -81,26 +81,3 @@
 .ghost:hover:not(:disabled) {
   color: var(--text);
 }
-
-.skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.skeleton span {
-  height: 12px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  animation: pulse 1.4s ease-in-out infinite;
-}
-
-.skeleton span:first-child {
-  width: 40%;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.4;
-  }
-}

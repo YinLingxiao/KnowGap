@@ -51,7 +51,7 @@ export function AgendaToolCard({ call }: { call: ToolCallView }) {
   if (!call.output) {
     return (
       <div className={styles.card} role="status">
-        <div className={styles.head}><CalendarClock size={14} aria-hidden /><span>正在写入日程…</span></div>
+        <div className={styles.head} data-widget-block=""><CalendarClock size={14} aria-hidden /><span>正在写入日程…</span></div>
       </div>
     );
   }
@@ -59,11 +59,11 @@ export function AgendaToolCard({ call }: { call: ToolCallView }) {
   if (!data) {
     return (
       <div className={styles.card} role="status">
-        <div className={styles.head}>
+        <div className={styles.head} data-widget-block="">
           <CircleAlert size={14} className={styles.warn} aria-hidden />
           <span>没能写入日程</span>
         </div>
-        <p className={styles.error}>{call.output}</p>
+        <p className={styles.error} data-widget-block="">{call.output}</p>
       </div>
     );
   }
@@ -73,13 +73,13 @@ export function AgendaToolCard({ call }: { call: ToolCallView }) {
     const done = task.status === "done";
     return (
       <div className={styles.card}>
-        <div className={styles.head}>
+        <div className={styles.head} data-widget-block="">
           {done ? <CheckCircle2 size={14} className={styles.ok} aria-hidden /> : <CalendarClock size={14} aria-hidden />}
           <span>{done ? "已在日程中标记完成" : task.status === "cancelled" ? "已取消日程任务" : "已调整日程"}</span>
           <button type="button" className={styles.link} onClick={openAgenda}>查看日程<ArrowUpRight size={12} aria-hidden /></button>
         </div>
         <ul className={styles.list}>
-          <li><span className={styles.title}>{task.title}</span><span className={styles.when}>{when(task)}</span></li>
+          <li data-widget-block=""><span className={styles.title}>{task.title}</span><span className={styles.when}>{when(task)}</span></li>
         </ul>
       </div>
     );
@@ -90,20 +90,20 @@ export function AgendaToolCard({ call }: { call: ToolCallView }) {
   const count = typeof data.added === "number" ? data.added : tasks.length;
   return (
     <div className={styles.card}>
-      <div className={styles.head}>
+      <div className={styles.head} data-widget-block="">
         <CalendarCheck size={14} className={styles.ok} aria-hidden />
         <span>已加入日程 · {count} 项</span>
         <button type="button" className={styles.link} onClick={openAgenda}>在日程中查看<ArrowUpRight size={12} aria-hidden /></button>
       </div>
       {parent?.title && (
-        <p className={styles.parent}>
+        <p className={styles.parent} data-widget-block="">
           {parent.title}
           {parent.deadline_date && <span className={styles.deadline}>截止 {parent.deadline_date.slice(5).replace("-", "/")}</span>}
         </p>
       )}
       <ul className={styles.list}>
         {tasks.map((task, index) => (
-          <li key={task.id ?? index}>
+          <li key={task.id ?? index} data-widget-block="">
             <span className={styles.dot} data-priority={task.priority ?? 4} aria-hidden />
             <span className={styles.title}>{task.title}</span>
             <span className={styles.when}>{when(task)}</span>

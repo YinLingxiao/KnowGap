@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
-  AlertCircle, ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, FileSpreadsheet, FileText, FileType, Folder, LayoutGrid, List,
-  Loader2, MessageSquareText, NotebookPen, Plus, Presentation, RotateCw, Trash2, Upload, X,
+  AlertCircle, ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, FileSpreadsheet, FileText, FileType, Folder,
+  FolderPlus, LayoutGrid, List, Loader2, MessageSquareText, NotebookPen, Plus, Presentation, RotateCw, Trash2, Upload, X,
 } from "lucide-react";
 import { uploadQueue, useUploads } from "@/hooks/useUploads";
 import { createMaterialClient } from "@/lib/api/material-client";
@@ -13,10 +13,16 @@ import { DOCUMENT_EXTENSIONS } from "@/lib/chat/attachments";
 import type { Subject } from "@/lib/chat/types";
 import { cx } from "@/lib/cx";
 import { localeOf, type Language } from "@/lib/i18n";
-import { sizeText, splitName } from "@/lib/materials/uploads";
-import type { CourseMaterial } from "@/lib/types";
+import { sizeText, splitName, type UploadEvent } from "@/lib/materials/uploads";
+import type { CourseMaterial, MaterialFolder } from "@/lib/types";
 import { useI18n } from "@/components/LanguageProvider";
 import { MaterialMoveDialog } from "@/components/MaterialMoveDialog";
+import { FolderActions } from "@/components/materials/FolderActions";
+import { FolderBreadcrumb, MATERIAL_DRAG_TYPE } from "@/components/materials/FolderBreadcrumb";
+import { FolderDeleteDialog } from "@/components/materials/FolderDeleteDialog";
+import { FolderNameInput } from "@/components/materials/FolderNameInput";
+import { useMaterialFolders } from "@/components/materials/useMaterialFolders";
+import folderStyles from "@/components/materials/folders.module.css";
 import { askInComposer } from "./widgets/widgetEvents";
 import styles from "./Library.module.css";
 
@@ -76,8 +82,10 @@ interface LibraryProps {
   /** 空间笔记的字数；0 表示还没有内容 */
   notesChars: number;
   onOpenNotes: () => void;
-  onChange: () => void;
+  onChange: (event?: Extract<UploadEvent, { type: "done" }>) => void;
 }
+
+interface DragPayload { kind: "material" | "folder"; id: string }
 
 // Library 拿不到会话 id，走无作用域事件，由空间主线的 Composer 响应
 const askAbout = (text: string) => askInComposer(null, text);
@@ -90,9 +98,19 @@ const kindOfEntry = (
   tr: (text: string, vars?: Record<string, string | number>) => string,
 ) => (entry.kind === "dir" ? tr("文件夹") : extension(entry.name) || tr("文件"));
 
+function readDrag(event: DragEvent): DragPayload | null {
+  try {
+    const payload = JSON.parse(event.dataTransfer.getData(MATERIAL_DRAG_TYPE)) as Partial<DragPayload>;
+    return payload && (payload.kind === "material" || payload.kind === "folder") && typeof payload.id === "string"
+      ? { kind: payload.kind, id: payload.id } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 空间资料库：上传的讲义、空间笔记和本地工作区放在同一张文件列表里，
- * 可以按类型筛选、按列排序，在列表和卡片之间切换，也可以直接把文件拖进来。
+ * 可以建文件夹归类、按类型筛选、按列排序，在列表和卡片之间切换，也可以直接把文件拖进来。
  */
 export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange }: LibraryProps) {
   const { t, tx, lang } = useI18n();
@@ -110,6 +128,9 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
   const [dragging, setDragging] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [movingItem, setMovingItem] = useState<CourseMaterial | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [batchMoving, setBatchMoving] = useState(false);
+  const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
   const jobs = useUploads(subjectId);
   const active = jobs.filter((job) => job.state !== "failed").length;
 
@@ -123,6 +144,15 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
       setLoaded(true);
     }
   }, [client, subjectId]);
+
+  const helpers = useMaterialFolders(client, subjectId, {
+    onChanged: async () => {
+      await refresh();
+      onChange();
+    },
+    onError: (failure) => setError(toApiError(failure).message),
+  });
+
   const refreshWorkspace = useCallback(async () => {
     try { setTree(await chatApi.workspaceTree()); } catch { /* 没有绑定工作区时不显示这一行 */ }
   }, []);
@@ -135,8 +165,11 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
   }, [refresh, refreshWorkspace]);
   // 后台上传的文件传完一个就刷新一次列表；失败的留在上传区，由用户重试或移除
   useEffect(() => uploadQueue.watch((event) => {
-    if (event.type === "done" && event.job.subjectId === subjectId) void refresh();
-  }), [refresh, subjectId]);
+    if (event.type === "done" && event.job.subjectId === subjectId) {
+      void refresh();
+      onChange(event);
+    }
+  }), [onChange, refresh, subjectId]);
   useEffect(() => {
     if (!confirming) return;
     const timer = window.setTimeout(() => setConfirming(null), 3000);
@@ -145,7 +178,7 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
 
   const upload = (files: File[]) => {
     setError(null);
-    uploadQueue.enqueue(files, subjectId);
+    uploadQueue.enqueue(files, subjectId, helpers.currentId);
   };
   const remove = async (id: string) => {
     setConfirming(null);
@@ -164,8 +197,10 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
     if (files.length) upload(files);
   };
 
+  const atRoot = helpers.currentId === null;
   const rows = useMemo(() => {
-    const decorated = items.map((item) => ({ item, category: categoryOf(item.title, item.kind) }))
+    const decorated = helpers.materialsAt(items)
+      .map((item) => ({ item, category: categoryOf(item.title, item.kind) }))
       .filter(({ category }) => filter === "all" || category === filter);
     const order: Record<SortKey, (row: (typeof decorated)[number]) => string | number> = {
       name: ({ item }) => item.title.toLowerCase(), date: ({ item }) => item.createdAt,
@@ -175,7 +210,7 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
       const x = order[sort.key](a), y = order[sort.key](b);
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
     });
-  }, [items, filter, sort]);
+  }, [helpers.currentId, items, filter, sort]);
   const toggleSort = (key: SortKey) => setSort((current) => (
     current.key === key ? { key, dir: current.dir === 1 ? -1 : 1 } : { key, dir: key === "date" ? -1 : 1 }
   ));
@@ -188,10 +223,51 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
     </span>
   );
 
-  const showNotes = (filter === "all" || filter === "text") && notesChars > 0;
-  const showWorkspace = filter === "all" && Boolean(tree.workspace);
+  const showNotes = atRoot && (filter === "all" || filter === "text") && notesChars > 0;
+  const showWorkspace = atRoot && filter === "all" && Boolean(tree.workspace);
   const total = rows.length + (showNotes ? 1 : 0);
-  const empty = loaded && items.length === 0 && !showNotes && !showWorkspace && jobs.length === 0;
+  const empty = atRoot && loaded && items.length === 0 && helpers.folders.length === 0 && !showNotes && !showWorkspace
+    && jobs.length === 0 && !creating;
+  const selectedTotal = helpers.selectedFolders.size + helpers.selectedMaterials.size;
+
+  const folderActions = (folder: MaterialFolder) => (
+    <FolderActions
+      name={folder.name}
+      onRename={() => helpers.setRenamingId(folder.id)}
+      onMove={() => helpers.setMovingFolder(folder)}
+      onDelete={() => helpers.setDeletingFolder(folder)}
+    />
+  );
+
+  const startDrag = (event: DragEvent, kind: DragPayload["kind"], id: string) => {
+    event.dataTransfer.setData(MATERIAL_DRAG_TYPE, JSON.stringify({ kind, id }));
+    event.dataTransfer.effectAllowed = "move";
+  };
+
+  const dropItem = (targetId: string | null, event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTarget(undefined);
+    const payload = readDrag(event);
+    if (!payload) return;
+    if (payload.kind === "folder") {
+      if (targetId !== null && helpers.descendants(payload.id).has(targetId)) return;
+      void helpers.moveFolder(payload.id, targetId);
+    } else {
+      void helpers.moveMaterial(payload.id, targetId);
+    }
+  };
+
+  const dropProps = (targetId: string | null) => ({
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes(MATERIAL_DRAG_TYPE)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDropTarget(targetId);
+    },
+    onDragLeave: () => setDropTarget((current) => (current === targetId ? undefined : current)),
+    onDrop: (event: DragEvent) => dropItem(targetId, event),
+  });
 
   const rowActions = (item: CourseMaterial) => (
     <span className={styles.actions}>
@@ -213,6 +289,57 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
         </button>
       )}
     </span>
+  );
+
+  const folderRow = (folder: MaterialFolder) => (
+    <div
+      key={folder.id}
+      className={cx(styles.row, dropTarget === folder.id && styles.dropTarget)}
+      role="row"
+      draggable
+      onDragStart={(event) => startDrag(event, "folder", folder.id)}
+      {...dropProps(folder.id)}
+    >
+      <input type="checkbox" className={folderStyles.check} aria-label={t("materials.selectItem", { name: folder.name })}
+        checked={helpers.selectedFolders.has(folder.id)} onChange={() => helpers.toggleFolder(folder.id)} />
+      <span className={styles.name}>
+        <span className={styles.chevronSpace} />
+        <Folder size={14} className={styles.folder} aria-hidden />
+        {helpers.renamingId === folder.id ? (
+          <FolderNameInput initial={folder.name} ariaLabel={t("materials.renameFolder")}
+            onSubmit={(name) => void helpers.renameFolder(folder.id, name)}
+            onCancel={() => helpers.setRenamingId(null)} />
+        ) : (
+          <button type="button" className={styles.folderName} onClick={() => helpers.setCurrentId(folder.id)}>
+            {folder.name}
+          </button>
+        )}
+      </span>
+      <span className={styles.cell}>{dateLabel(folder.createdAt, lang)}</span>
+      <span className={styles.cell}>—</span>
+      <span className={styles.cell}>{tx("文件夹")}</span>
+      <span className={styles.actions}>{folderActions(folder)}</span>
+    </div>
+  );
+
+  const folderCard = (folder: MaterialFolder) => (
+    <div key={folder.id} className={cx(styles.card, styles.folderCard, dropTarget === folder.id && styles.dropTarget)}
+      draggable onDragStart={(event) => startDrag(event, "folder", folder.id)} {...dropProps(folder.id)}>
+      <input type="checkbox" className={folderStyles.check} aria-label={t("materials.selectItem", { name: folder.name })}
+        checked={helpers.selectedFolders.has(folder.id)} onChange={() => helpers.toggleFolder(folder.id)} />
+      <Folder size={20} className={styles.folder} aria-hidden />
+      {helpers.renamingId === folder.id ? (
+        <FolderNameInput initial={folder.name} ariaLabel={t("materials.renameFolder")}
+          onSubmit={(name) => void helpers.renameFolder(folder.id, name)}
+          onCancel={() => helpers.setRenamingId(null)} />
+      ) : (
+        <button type="button" className={styles.folderCardName} onClick={() => helpers.setCurrentId(folder.id)}>
+          {folder.name}
+        </button>
+      )}
+      <span>{tx("文件夹")}</span>
+      <span className={styles.actions}>{folderActions(folder)}</span>
+    </div>
   );
 
   return (
@@ -237,6 +364,9 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
             <List size={13} aria-hidden />
           </button>
         </div>
+        <button type="button" className={styles.add} onClick={() => setCreating(true)}>
+          <FolderPlus size={14} aria-hidden />{t("materials.newFolder")}
+        </button>
         <button type="button" className={styles.add} onClick={() => input.current?.click()}>
           <Plus size={14} aria-hidden />{tx("添加")}
         </button>
@@ -245,6 +375,19 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
           onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length) upload(files); }}
         />
       </div>
+
+      <FolderBreadcrumb path={helpers.path} onNavigate={helpers.setCurrentId} onDropItem={dropItem} />
+
+      {selectedTotal > 0 && (
+        <div className={folderStyles.batchBar}>
+          <span>{t("materials.selectedCount", { count: selectedTotal })}</span>
+          <button type="button" onClick={() => setBatchMoving(true)}>{t("materials.batchMove")}</button>
+          <button type="button" className={folderStyles.dangerButton} disabled={helpers.selectedFolders.size > 0}
+            onClick={() => void helpers.deleteMaterials([...helpers.selectedMaterials])}>
+            {t("materials.batchDelete")}
+          </button>
+        </div>
+      )}
 
       {error && <p className={styles.error} role="alert">{error}</p>}
 
@@ -293,14 +436,30 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
       ) : view === "list" ? (
         <div className={styles.table} role="table" aria-label={tx("资料列表")}>
           <div className={cx(styles.row, styles.head)} role="row">
+            <span role="columnheader" className={styles.checkHead} />
             {header("name", tx("名称"))}
             {header("date", tx("修改日期"))}
             {header("size", tx("规模"))}
             {header("kind", tx("类型"))}
           </div>
+          {creating && (
+            <div className={cx(styles.row, styles.createRow)} role="row">
+              <span className={styles.checkHead} />
+              <span className={styles.name}>
+                <span className={styles.chevronSpace} />
+                <Folder size={14} className={styles.folder} aria-hidden />
+                <FolderNameInput ariaLabel={t("materials.newFolder")} onSubmit={async (name) => {
+                  if (await helpers.createFolder(name)) setCreating(false);
+                }} onCancel={() => setCreating(false)} />
+              </span>
+              <span className={styles.cell}>—</span><span className={styles.cell}>—</span>
+              <span className={styles.cell}>{tx("文件夹")}</span>
+            </div>
+          )}
           {showWorkspace && (
             <>
               <div className={styles.row} role="row">
+                <span className={styles.checkHead} />
                 <button type="button" className={styles.name} onClick={() => setWorkspaceOpen(!workspaceOpen)} aria-expanded={workspaceOpen}>
                   {workspaceOpen ? <ChevronDown size={12} aria-hidden /> : <ChevronRight size={12} aria-hidden />}
                   <Folder size={14} className={styles.folder} aria-hidden />
@@ -313,6 +472,7 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
               ) : tree.entries.map((entry) => (
                 <div key={entry.path} role="rowgroup">
                   <div className={cx(styles.row, styles.nestedRow)} role="row">
+                    <span className={styles.checkHead} />
                     <button
                       type="button" className={styles.name}
                       onClick={() => (entry.kind === "dir"
@@ -331,6 +491,7 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
                   </div>
                   {entry.kind === "dir" && openDirs[entry.path] && entry.children?.map((child) => (
                     <div key={child.path} className={cx(styles.row, styles.nestedRow, styles.deepRow)} role="row">
+                      <span className={styles.checkHead} />
                       <button type="button" className={styles.name} onClick={() => child.kind === "file" && askWorkspaceFile(child.path, tx)}>
                         <span className={styles.chevronSpace} />
                         {child.kind === "dir" ? <Folder size={14} className={styles.folder} aria-hidden /> : <FileText size={14} aria-hidden />}
@@ -346,6 +507,7 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
           )}
           {showNotes && (
             <div className={styles.row} role="row">
+              <span className={styles.checkHead} />
               <button type="button" className={styles.name} onClick={onOpenNotes} title={tx("打开空间笔记")}>
                 <span className={styles.chevronSpace} />
                 <NotebookPen size={14} aria-hidden />
@@ -356,10 +518,14 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
               <span className={styles.cell}>{tx("笔记")}</span>
             </div>
           )}
+          {helpers.children().map(folderRow)}
           {rows.map(({ item, category }) => {
             const Icon = CATEGORY_ICON[category];
             return (
-              <div key={item.id} className={styles.row} role="row">
+              <div key={item.id} className={styles.row} role="row" draggable
+                onDragStart={(event) => startDrag(event, "material", item.id)}>
+                <input type="checkbox" className={folderStyles.check} aria-label={t("materials.selectItem", { name: item.title })}
+                  checked={helpers.selectedMaterials.has(item.id)} onChange={() => helpers.toggleMaterial(item.id)} />
                 <span className={styles.name}>
                   <span className={styles.chevronSpace} />
                   <Icon size={14} aria-hidden />
@@ -372,10 +538,19 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
               </div>
             );
           })}
-          {loaded && total === 0 && !showWorkspace && jobs.length === 0 && <p className={styles.nested}>{tx("没有这个类型的资料。")}</p>}
+          {loaded && rows.length === 0 && helpers.children().length === 0 && !creating && !showWorkspace && jobs.length === 0
+            && <p className={styles.nested}>{atRoot ? tx("没有这个类型的资料。") : t("materials.emptyFolder")}</p>}
         </div>
       ) : (
         <div className={styles.grid}>
+          {creating && (
+            <div className={cx(styles.card, styles.createCard)}>
+              <Folder size={20} className={styles.folder} aria-hidden />
+              <FolderNameInput ariaLabel={t("materials.newFolder")} onSubmit={async (name) => {
+                if (await helpers.createFolder(name)) setCreating(false);
+              }} onCancel={() => setCreating(false)} />
+            </div>
+          )}
           {showNotes && (
             <button type="button" className={styles.card} onClick={onOpenNotes}>
               <NotebookPen size={20} aria-hidden />
@@ -383,11 +558,15 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
               <span>{tx("{count} 字 · 笔记", { count: notesChars })}</span>
             </button>
           )}
+          {helpers.children().map(folderCard)}
           {rows.map(({ item, category }) => {
             const Icon = CATEGORY_ICON[category];
             const meta = [sizeLabel(item, category, tx), dateLabel(item.createdAt, lang)].filter((part) => part !== "—").join(" · ");
             return (
-              <div key={item.id} className={styles.card}>
+              <div key={item.id} className={styles.card} draggable
+                onDragStart={(event) => startDrag(event, "material", item.id)}>
+                <input type="checkbox" className={folderStyles.check} aria-label={t("materials.selectItem", { name: item.title })}
+                  checked={helpers.selectedMaterials.has(item.id)} onChange={() => helpers.toggleMaterial(item.id)} />
                 <Icon size={20} aria-hidden />
                 <strong title={item.title}>{item.title}</strong>
                 <span>{meta || tx(CATEGORY_LABEL[category])}</span>
@@ -395,6 +574,8 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
               </div>
             );
           })}
+          {loaded && rows.length === 0 && helpers.children().length === 0 && !creating && !showWorkspace && jobs.length === 0
+            && <p className={styles.nested}>{atRoot ? tx("没有这个类型的资料。") : t("materials.emptyFolder")}</p>}
         </div>
       )}
 
@@ -405,13 +586,49 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
       {movingItem && (
         <MaterialMoveDialog
           material={movingItem}
+          subjectId={subjectId}
+          folders={helpers.folders}
+          loadFolders={(target) => target === null ? client.folders({ general: true }) : client.folders({ subjectId: target })}
           subjects={subjects}
           onClose={() => setMovingItem((current) => current?.id === movingItem.id ? null : current)}
-          onMove={async (targetId) => {
-            await client.move(movingItem.id, targetId);
+          onMove={async (targetId, folderId) => {
+            await client.move(movingItem.id, targetId, folderId ?? null);
             await refresh();
             onChange();
           }}
+        />
+      )}
+      {batchMoving && (
+        <MaterialMoveDialog
+          subjectId={subjectId}
+          materialIds={[...helpers.selectedMaterials]}
+          folderIds={[...helpers.selectedFolders]}
+          folders={helpers.folders}
+          loadFolders={(target) => target === null ? client.folders({ general: true }) : client.folders({ subjectId: target })}
+          subjects={subjects}
+          onClose={() => setBatchMoving(false)}
+          onMove={async (targetId, folderId) => {
+            await helpers.moveSelection([...helpers.selectedMaterials], [...helpers.selectedFolders], folderId ?? null, targetId, true);
+            setBatchMoving(false);
+          }}
+        />
+      )}
+      {helpers.movingFolder && (
+        <MaterialMoveDialog
+          folder={helpers.movingFolder}
+          subjectId={subjectId}
+          folders={helpers.folders}
+          subjects={subjects}
+          onClose={() => helpers.setMovingFolder(null)}
+          onMove={async (_targetId, folderId) => { await helpers.moveFolder(helpers.movingFolder!.id, folderId ?? null, true); }}
+        />
+      )}
+      {helpers.deletingFolder && (
+        <FolderDeleteDialog
+          folder={helpers.deletingFolder}
+          materialCount={helpers.materialCount(helpers.deletingFolder.id, items)}
+          onCancel={() => helpers.setDeletingFolder(null)}
+          onDelete={async (mode) => { await helpers.deleteFolder(helpers.deletingFolder!.id, mode, true); }}
         />
       )}
     </div>

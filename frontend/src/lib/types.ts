@@ -30,6 +30,17 @@ export interface CourseMaterial {
   sizeBytes: number;
   /** null：未归入任何 Subject */
   subjectId?: string | null;
+  /** null / 缺省：所在空间或通用资料库的根目录 */
+  folderId?: string | null;
+}
+
+/** 数据库里的虚拟文件夹：只影响界面归类，不动磁盘目录。 */
+export interface MaterialFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  subjectId: string | null;
+  createdAt: string;
 }
 
 export interface SourceReference {

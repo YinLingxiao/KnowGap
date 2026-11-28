@@ -22,6 +22,8 @@ MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 MAX_TEXT = 200_000
 MAX_DOCUMENTS = 300  # 所有空间合计；每个空间放一门课的讲义，30 份很快就满
 MAX_PAGES = 200
+MAX_FOLDER_DEPTH = 5
+MAX_FOLDER_NAME = 60
 
 
 class UploadCancelled(Exception):
@@ -198,9 +200,31 @@ def extract(filename: str, data: bytes) -> tuple[str, list[tuple[int | None, str
     return kind, reading.pages
 
 
+def folder_name(raw: str) -> str:
+    """文件夹名：去首尾空白后 1～60 字，不含控制字符和路径分隔符。"""
+    name = (raw or '').strip()
+    if not name:
+        raise HTTPException(409, '文件夹名不能为空。')
+    if len(name) > MAX_FOLDER_NAME:
+        raise HTTPException(409, f'文件夹名不能超过 {MAX_FOLDER_NAME} 个字符。')
+    if '/' in name or '\\' in name:
+        raise HTTPException(409, '文件夹名不能包含 / 或 \\。')
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise HTTPException(409, '文件夹名不能包含控制字符。')
+    return name
+
+
+def folder_wire(row: sqlite3.Row) -> dict:
+    """文件夹接口的输出：平铺列表，前端自己拼树。"""
+    return {'id': row['id'], 'name': row['name'], 'parentId': row['parent_id'],
+            'subjectId': row['subject_id'], 'createdAt': row['created_at']}
+
+
+
 class MaterialStore:
     def __init__(self, store: Store):
         self.store = store
+        self.parsing: dict[tuple[str, str], int] = {}
         # FileStore：保存上传原件，让 AI 能在原件上修改（edit_document）。由 main.py 挂上
         self.originals = None
         # async (pdf 字节) -> Reading：扫描版 PDF 转写，由 main.py 挂上；没有时扫描件直接报错
@@ -221,9 +245,17 @@ class MaterialStore:
                     content TEXT NOT NULL, page INTEGER, start_line INTEGER, end_line INTEGER
                 );
                 CREATE VIRTUAL TABLE IF NOT EXISTS course_index USING fts5(chunk_id UNINDEXED, terms);
+                CREATE TABLE IF NOT EXISTS material_folders (
+                    id TEXT PRIMARY KEY, student_id TEXT NOT NULL, subject_id TEXT,
+                    parent_id TEXT, name TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS material_folders_scope
+                    ON material_folders(student_id, subject_id, parent_id);
             ''')
             # NULL = not filed under a Subject ("未归类").
             ensure_column(db, 'course_materials', 'subject_id', 'TEXT')
+            # NULL = 所在空间（或通用资料库）的根目录；本卡只做数据库里的虚拟文件夹
+            ensure_column(db, 'course_materials', 'folder_id', 'TEXT')
             ensure_column(db, 'course_materials', 'outline_json', "TEXT NOT NULL DEFAULT '[]'")
             ensure_column(db, 'course_materials', 'chars', 'INTEGER NOT NULL DEFAULT 0')
             # 读取说明：哪些内容没读到（图片里的字、隐藏页、扫描页……），交给模型如实告诉学生
@@ -249,17 +281,17 @@ class MaterialStore:
                        (student_id, DEMO_STUDENT))
 
     async def add_with_ocr(self, student_id: str, filename: str, data: bytes, subject_id: str | None = None,
-                           guard: UploadGuard | None = None) -> Material:
+                           guard: UploadGuard | None = None, folder_id: str | None = None) -> Material:
         """上传入口用这个：扫描版 PDF 先尝试让识图模型转写，其余和 add 一样。"""
         from starlette.concurrency import run_in_threadpool
 
         extension = PurePosixPath(filename).suffix.lower()
         # 课件和 Word 文档里的图片交给识图模型（旧版 .doc 不读图片）
         if self.slide_ocr is not None and extension in ('.ppt', '.pptx', '.docx'):
-            return await self._add_slides(student_id, filename, data, subject_id, guard)
+            return await self._add_slides(student_id, filename, data, subject_id, guard, folder_id)
         try:
             return await run_in_threadpool(self.add, student_id, filename, data, subject_id, None, guard,
-                                           validate_subject=True)
+                                           validate_subject=True, folder_id=folder_id)
         except ScannedPdfError:
             if self.ocr is None:
                 raise
@@ -268,10 +300,10 @@ class MaterialStore:
             except ProviderError as exc:
                 raise HTTPException(422 if exc.status_code == 503 else 502, exc.detail) from None
             return await run_in_threadpool(self.add, student_id, filename, data, subject_id, ('pdf', reading), guard,
-                                           validate_subject=True)
+                                           validate_subject=True, folder_id=folder_id)
 
     async def _add_slides(self, student_id: str, filename: str, data: bytes, subject_id: str | None,
-                          guard: UploadGuard | None = None) -> Material:
+                          guard: UploadGuard | None = None, folder_id: str | None = None) -> Material:
         """课件：先读文字，再让识图模型读幻灯片里的图片；图片读不了不影响文字。"""
         from starlette.concurrency import run_in_threadpool
 
@@ -283,7 +315,7 @@ class MaterialStore:
         if not any(text.strip() for _, text in reading.pages):
             raise HTTPException(422, '没有提取到文字，请选择包含文字的资料。')
         return await run_in_threadpool(self.add, student_id, filename, data, subject_id, (kind, reading), guard,
-                                       validate_subject=True)
+                                       validate_subject=True, folder_id=folder_id)
 
     @staticmethod
     def _check_subject(db: sqlite3.Connection, student_id: str, subject_id: str | None) -> None:
@@ -292,9 +324,245 @@ class MaterialStore:
         ).fetchone():
             raise HTTPException(404, 'Subject 不存在或已删除。')
 
+    @staticmethod
+    def _folder_row(db: sqlite3.Connection, student_id: str, folder_id: str) -> sqlite3.Row | None:
+        return db.execute('SELECT * FROM material_folders WHERE id = ? AND student_id = ?',
+                          (folder_id, student_id)).fetchone()
+
+    @classmethod
+    def _folder_depth(cls, db: sqlite3.Connection, student_id: str, folder_id: str) -> int:
+        """根目录下的文件夹算第 1 层。"""
+        depth, seen, current = 0, set(), folder_id
+        while current is not None and current not in seen:
+            seen.add(current)
+            row = db.execute('SELECT parent_id FROM material_folders WHERE id = ? AND student_id = ?',
+                             (current, student_id)).fetchone()
+            if row is None:
+                break
+            depth += 1
+            current = row['parent_id']
+        return depth
+
+    @classmethod
+    def _folder_subtree(cls, db: sqlite3.Connection, student_id: str, folder_id: str) -> list[sqlite3.Row]:
+        found: list[sqlite3.Row] = []
+        queue, seen = [folder_id], set()
+        while queue:
+            current = queue.pop(0)
+            if current in seen:
+                continue
+            seen.add(current)
+            row = cls._folder_row(db, student_id, current)
+            if row is None:
+                continue
+            found.append(row)
+            queue.extend(child['id'] for child in db.execute(
+                'SELECT id FROM material_folders WHERE parent_id = ? AND student_id = ?', (current, student_id)))
+        return found
+
+    @classmethod
+    def _folder_subtree_height(cls, db: sqlite3.Connection, student_id: str, folder_id: str) -> int:
+        base = cls._folder_depth(db, student_id, folder_id)
+        return max((cls._folder_depth(db, student_id, row['id']) - base + 1
+                    for row in cls._folder_subtree(db, student_id, folder_id)), default=1)
+
+    @classmethod
+    def _folder_chain_contains(cls, db: sqlite3.Connection, student_id: str,
+                               start_parent_id: str | None, folder_id: str) -> bool:
+        """parent 链上是否出现 folder_id（用于禁止移进自己或子孙）。"""
+        seen, current = set(), start_parent_id
+        while current is not None and current not in seen:
+            if current == folder_id:
+                return True
+            seen.add(current)
+            row = db.execute('SELECT parent_id FROM material_folders WHERE id = ? AND student_id = ?',
+                             (current, student_id)).fetchone()
+            current = row['parent_id'] if row is not None else None
+        return False
+
+    @classmethod
+    def _folder_name_taken(cls, db: sqlite3.Connection, student_id: str, subject_id: str | None,
+                           parent_id: str | None, name: str, exclude_id: str | None = None) -> bool:
+        sql = ('SELECT 1 FROM material_folders WHERE student_id = ? AND subject_id IS ? AND parent_id IS ? '
+               'AND lower(name) = lower(?)')
+        params: list[object] = [student_id, subject_id, parent_id, name]
+        if exclude_id is not None:
+            sql += ' AND id != ?'
+            params.append(exclude_id)
+        return db.execute(sql, params).fetchone() is not None
+
+    @classmethod
+    def _folder_free_name(cls, db: sqlite3.Connection, student_id: str, subject_id: str | None,
+                          parent_id: str | None, name: str, exclude_id: str | None = None) -> str:
+        """lift 删除时给同名子文件夹加「（2）」「（3）」后缀。"""
+        if not cls._folder_name_taken(db, student_id, subject_id, parent_id, name, exclude_id=exclude_id):
+            return name
+        index = 2
+        while True:
+            suffix = f'（{index}）'
+            candidate = name[:MAX_FOLDER_NAME - len(suffix)] + suffix
+            if not cls._folder_name_taken(db, student_id, subject_id, parent_id, candidate, exclude_id=exclude_id):
+                return candidate
+            index += 1
+
+    @classmethod
+    def _check_folder(cls, db: sqlite3.Connection, student_id: str, folder_id: str,
+                      subject_id: str | None) -> sqlite3.Row:
+        row = cls._folder_row(db, student_id, folder_id)
+        if row is None:
+            raise HTTPException(404, '文件夹不存在或已删除。')
+        if row['subject_id'] != subject_id:
+            raise HTTPException(409, '文件夹和资料只能放进同一个空间的文件夹里。')
+        return row
+
+    def list_folders(self, student_id: str, subject_id: str | None = None, general: bool = False) -> list[dict]:
+        """A space's folder tree, or the general library's when general=True."""
+        scope = None if general else subject_id
+        with self.store.connection() as db:
+            if scope is not None:
+                self._check_subject(db, student_id, scope)
+            rows = db.execute('SELECT * FROM material_folders WHERE student_id = ? AND subject_id IS ? '
+                              'ORDER BY created_at, name', (student_id, scope)).fetchall()
+            return [folder_wire(row) for row in rows]
+
+    def create_folder(self, student_id: str, name: str, subject_id: str | None,
+                      parent_id: str | None = None) -> dict:
+        name = folder_name(name)
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self._check_subject(db, student_id, subject_id)
+            if parent_id is not None:
+                parent = self._folder_row(db, student_id, parent_id)
+                if parent is None:
+                    raise HTTPException(404, '文件夹不存在或已删除。')
+                if parent['subject_id'] != subject_id:
+                    raise HTTPException(409, '文件夹和资料只能放进同一个空间的文件夹里。')
+                if self._folder_depth(db, student_id, parent_id) >= MAX_FOLDER_DEPTH:
+                    raise HTTPException(409, f'文件夹最多嵌套 {MAX_FOLDER_DEPTH} 层。')
+            if self._folder_name_taken(db, student_id, subject_id, parent_id, name):
+                raise HTTPException(409, '同一个位置已经有同名文件夹了。')
+            folder_id = new_id('folder')
+            db.execute('INSERT INTO material_folders(id, student_id, subject_id, parent_id, name, created_at) '
+                       'VALUES (?, ?, ?, ?, ?, ?)',
+                       (folder_id, student_id, subject_id, parent_id, name, now()))
+            return folder_wire(self._folder_row(db, student_id, folder_id))
+
+    def update_folder(self, folder_id: str, student_id: str, *, name: str | None = None,
+                      parent_id: str | None = None, parent_given: bool = False) -> dict | None:
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = self._folder_row(db, student_id, folder_id)
+            if row is None:
+                return None
+            subject_id = row['subject_id']
+            new_name = folder_name(name) if name is not None else row['name']
+            if name is not None and self._folder_name_taken(
+                db, student_id, subject_id, row['parent_id'], new_name, exclude_id=folder_id,
+            ):
+                raise HTTPException(409, '同一个位置已经有同名文件夹了。')
+            new_parent = row['parent_id']
+            if parent_given:
+                new_parent = parent_id
+                if parent_id is not None:
+                    parent = self._folder_row(db, student_id, parent_id)
+                    if parent is None:
+                        raise HTTPException(404, '文件夹不存在或已删除。')
+                    if parent['subject_id'] != subject_id:
+                        raise HTTPException(409, '文件夹和资料只能放进同一个空间的文件夹里。')
+                    if self._folder_chain_contains(db, student_id, parent_id, folder_id):
+                        raise HTTPException(409, '不能把文件夹移动到它自己或它的子文件夹里。')
+                    depth = self._folder_depth(db, student_id, parent_id)
+                    height = self._folder_subtree_height(db, student_id, folder_id)
+                    if depth + height > MAX_FOLDER_DEPTH:
+                        raise HTTPException(409, f'文件夹最多嵌套 {MAX_FOLDER_DEPTH} 层。')
+                if self._folder_name_taken(db, student_id, subject_id, new_parent, new_name, exclude_id=folder_id):
+                    raise HTTPException(409, '同一个位置已经有同名文件夹了。')
+            db.execute('UPDATE material_folders SET name = ?, parent_id = ? WHERE id = ? AND student_id = ?',
+                       (new_name, new_parent, folder_id, student_id))
+            return folder_wire(self._folder_row(db, student_id, folder_id))
+
+    def delete_folder(self, folder_id: str, student_id: str, mode: Literal['lift', 'all'] = 'lift') -> bool:
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = self._folder_row(db, student_id, folder_id)
+            if row is None:
+                return False
+            if mode == 'all':
+                subtree = self._folder_subtree(db, student_id, folder_id)
+                ids = [item['id'] for item in subtree]
+                placeholders = ','.join('?' for _ in ids)
+                materials = [item['id'] for item in db.execute(
+                    f'SELECT id FROM course_materials WHERE student_id = ? AND folder_id IN ({placeholders})',
+                    [student_id, *ids],
+                )]
+                # 删资料必须走 _delete_records，索引和原件一起删掉。
+                self._delete_records(db, student_id, materials)
+                db.execute(f'DELETE FROM material_folders WHERE id IN ({placeholders})', ids)
+            else:
+                parent_id, subject_id = row['parent_id'], row['subject_id']
+                children = db.execute('SELECT * FROM material_folders WHERE student_id = ? AND parent_id = ?',
+                                      (student_id, folder_id)).fetchall()
+                for child in children:
+                    # 被删文件夹本身即将消失，不能在改名比较里算作同级冲突。
+                    renamed = self._folder_free_name(db, student_id, subject_id, parent_id, child['name'],
+                                                     exclude_id=folder_id)
+                    db.execute('UPDATE material_folders SET parent_id = ?, name = ? WHERE id = ?',
+                               (parent_id, renamed, child['id']))
+                db.execute('UPDATE course_materials SET folder_id = ? WHERE folder_id = ? AND student_id = ?',
+                           (parent_id, folder_id, student_id))
+                db.execute('DELETE FROM material_folders WHERE id = ? AND student_id = ?', (folder_id, student_id))
+            return True
+
+    def delete_folders_for_subject(self, db: sqlite3.Connection, subject_id: str, student_id: str) -> None:
+        """删除空间时一并删除该空间的文件夹（在调用方的事务里执行）。"""
+        db.execute('DELETE FROM material_folders WHERE subject_id = ? AND student_id = ?', (subject_id, student_id))
+
+    def batch_move(self, student_id: str, material_ids: list[str], folder_ids: list[str],
+                   subject_id: str | None, folder_id: str | None) -> dict:
+        material_ids = list(dict.fromkeys(material_ids))
+        folder_ids = list(dict.fromkeys(folder_ids))
+        with self.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self._check_subject(db, student_id, subject_id)
+            if folder_id is not None:
+                self._check_folder(db, student_id, folder_id, subject_id)
+            for document_id in material_ids:
+                if not db.execute('SELECT 1 FROM course_materials WHERE id = ? AND student_id = ?',
+                                  (document_id, student_id)).fetchone():
+                    raise HTTPException(404, '资料不存在或已删除。')
+            seen_names: set[str] = set()
+            for target_id in folder_ids:
+                row = self._folder_row(db, student_id, target_id)
+                if row is None:
+                    raise HTTPException(404, '文件夹不存在或已删除。')
+                if row['subject_id'] != subject_id:
+                    raise HTTPException(409, '文件夹和资料只能放进同一个空间的文件夹里。')
+                if folder_id == target_id or self._folder_chain_contains(db, student_id, folder_id, target_id):
+                    raise HTTPException(409, '不能把文件夹移动到它自己或它的子文件夹里。')
+                depth = self._folder_depth(db, student_id, folder_id) if folder_id is not None else 0
+                if depth + self._folder_subtree_height(db, student_id, target_id) > MAX_FOLDER_DEPTH:
+                    raise HTTPException(409, f'文件夹最多嵌套 {MAX_FOLDER_DEPTH} 层。')
+                name_key = row['name'].lower()
+                if name_key in seen_names or self._folder_name_taken(
+                    db, student_id, subject_id, folder_id, row['name'], exclude_id=target_id,
+                ):
+                    raise HTTPException(409, '同一个位置已经有同名文件夹了。')
+                seen_names.add(name_key)
+            if material_ids:
+                placeholders = ','.join('?' for _ in material_ids)
+                db.execute(f'UPDATE course_materials SET subject_id = ?, folder_id = ? '
+                           f'WHERE student_id = ? AND id IN ({placeholders})',
+                           [subject_id, folder_id, student_id, *material_ids])
+            if folder_ids:
+                placeholders = ','.join('?' for _ in folder_ids)
+                db.execute(f'UPDATE material_folders SET parent_id = ? '
+                           f'WHERE student_id = ? AND id IN ({placeholders})',
+                           [folder_id, student_id, *folder_ids])
+            return {'materials': len(material_ids), 'folders': len(folder_ids)}
+
     def add(self, student_id: str, filename: str, data: bytes, subject_id: str | None = None,
             preread: tuple[str, Reading] | None = None, guard: UploadGuard | None = None,
-            *, validate_subject: bool = False) -> Material:
+            *, validate_subject: bool = False, folder_id: str | None = None) -> Material:
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, '单份资料不能超过 100 MB。')
         title = PurePosixPath(filename.replace('\\', '/')).name
@@ -307,24 +575,27 @@ class MaterialStore:
                    for page, content in pages for text, start, end in chunks(content) if text.strip()]
         material = Material(id=document_id, title=title, kind=kind,
                             page_count=len(pages) if kind in {'pdf', 'docx', 'pptx', 'xlsx'} else 0,
-                            chunk_count=len(records), created_at=now(), subject_id=subject_id, size_bytes=len(data))
+                            chunk_count=len(records), created_at=now(), subject_id=subject_id,
+                            folder_id=folder_id, size_bytes=len(data))
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if guard is not None and guard.cancelled.is_set():
                 raise UploadCancelled()
             if validate_subject:
                 self._check_subject(db, student_id, subject_id)
+            if folder_id is not None:
+                self._check_folder(db, student_id, folder_id, subject_id)
             count = db.execute('SELECT COUNT(*) FROM course_materials WHERE student_id = ?', (student_id,)).fetchone()[0]
             if count >= MAX_DOCUMENTS:
                 raise HTTPException(409, f'最多保存 {MAX_DOCUMENTS} 份资料，请删除不需要的资料后再上传。')
             db.execute('INSERT INTO course_materials(id, student_id, title, kind, page_count, chunk_count, created_at, '
-                       'subject_id, outline_json, chars, notes_json, ocr_json, size_bytes) '
-                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       'subject_id, outline_json, chars, notes_json, ocr_json, size_bytes, folder_id) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                        (document_id, student_id, title, kind, material.page_count, len(records), material.created_at,
                         subject_id, json.dumps(outline_for(pages), ensure_ascii=False), sum(len(text) for _, text in pages),
                         json.dumps(reading.notes, ensure_ascii=False),
                         json.dumps({str(page): text for page, text in reading.extra.items()}, ensure_ascii=False),
-                        len(data)))
+                        len(data), folder_id))
             db.executemany('INSERT INTO course_chunks VALUES (?, ?, ?, ?, ?, ?)', records)
             db.executemany('INSERT INTO course_index(chunk_id, terms) VALUES (?, ?)',
                            [(record[0], ' '.join(terms(record[2]))) for record in records])
@@ -432,7 +703,8 @@ class MaterialStore:
             ''', (student_id, int(unassigned), subject_id, subject_id)).fetchall()
             return [Material(**dict(row)) for row in rows]
 
-    def move(self, document_id: str, student_id: str, subject_id: str | None) -> Material | None:
+    def move(self, document_id: str, student_id: str, subject_id: str | None,
+             folder_id: str | None = None, *, keep_folder: bool = False) -> Material | None:
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM course_materials WHERE id = ? AND student_id = ?',
@@ -440,8 +712,13 @@ class MaterialStore:
             if row is None:
                 return None
             self._check_subject(db, student_id, subject_id)
-            db.execute('UPDATE course_materials SET subject_id = ? WHERE id = ?', (subject_id, document_id))
-            return Material(**(dict(row) | {'subject_id': subject_id}))
+            # 老调用只传 subject_id：同空间移动保持原来的 folder；跨空间移动落到目标根目录。
+            target_folder = row['folder_id'] if keep_folder and subject_id == row['subject_id'] else folder_id
+            if target_folder is not None:
+                self._check_folder(db, student_id, target_folder, subject_id)
+            db.execute('UPDATE course_materials SET subject_id = ?, folder_id = ? WHERE id = ?',
+                       (subject_id, target_folder, document_id))
+            return Material(**(dict(row) | {'subject_id': subject_id, 'folder_id': target_folder}))
 
     def _delete_records(self, db: sqlite3.Connection, student_id: str, document_ids: list[str]) -> None:
         if not document_ids:

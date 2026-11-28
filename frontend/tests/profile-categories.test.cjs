@@ -28,22 +28,27 @@ const notes = [
 function renderPane({ profileNotes = notes, openId = null, lang = 'zh' } = {}) {
   const state = [openId, false, null, profileNotes];
   let stateIndex = 0;
-  const { MemorySettingsPane } = load('components/settings/MemorySettingsPane.tsx', (id) => {
+  const resolve = (id) => {
     if (id === 'react') return {
       ...React,
       useEffect: () => {},
       useState: (initial) => [stateIndex < state.length ? state[stateIndex++] : initial, () => {}],
     };
-    if (id === 'react/jsx-runtime' || id === 'lucide-react') return require(id);
+    if (id === 'react/jsx-runtime' || id === 'react-dom' || id === 'lucide-react') return require(id);
     if (id === '@/components/LanguageProvider') {
       const { translatePhrase } = resolveI18n('@/lib/i18n');
       return { useI18n: () => ({ tx: (text, vars) => translatePhrase(lang, text, vars) }) };
     }
     if (id === '@/lib/chat/memoryGroups') return groups;
+    if (id === '@/lib/chat/api') return { MEMORY_MARKDOWN_NAMES: { user: 'USER.md', memory: 'MEMORY.md' } };
+    if (id === '../MemoryFileTools') return load('components/settings/MemoryFileTools.tsx', resolve);
+    if (id === '../SettingsControls') return load('components/settings/SettingsControls.tsx', resolve);
+    if (id === './settingsIA') return load('components/settings/settingsIA.ts', resolve);
     if (id === '@/lib/cx') return { cx: (...values) => values.filter(Boolean).join(' ') };
     if (id.endsWith('.module.css')) return { default: {} };
     return {};
-  });
+  };
+  const { MemorySettingsPane } = load('components/settings/panes/MemorySettingsPane.tsx', resolve);
   return renderToStaticMarkup(React.createElement(MemorySettingsPane));
 }
 
@@ -65,13 +70,16 @@ test('memory settings detail keeps the edit command and disables deletion for pr
 });
 
 test('grouping and deletion follow the stored category, preserving the name and unclassified text', () => {
-  const sample = ['[关于我] 称呼：小林', '[关于我] 任意资料', '[目标与习惯] 练习', '讲解偏好：没有分类'];
+  const sample = [
+    '[关于我] 称呼：小林', '[关于我] 任意资料', '[目标与习惯] 练习', '讲解偏好：没有分类',
+    '[Activity] 学习空间「数据结构」：待巩固：栈',
+  ];
   assert.deepEqual(groups.userRows(sample, null).map(({ id, details }) => [id, details]), [
     ['profile', ['称呼：小林', '任意资料']],
     ['preferences', []],
-    ['goals', ['练习']],
+    ['goals', ['练习', '学习空间「数据结构」：待巩固：栈']],
   ]);
-  assert.deepEqual(groups.userNotesWithout('profile', sample), [sample[0], sample[2], sample[3]]);
+  assert.deepEqual(groups.userNotesWithout('profile', sample), [sample[0], sample[2], sample[3], sample[4]]);
   assert.deepEqual(groups.userNotesWithout('goals', sample), [sample[0], sample[1], sample[3]]);
   assert.equal(groups.stripLayer('[学习偏好] [Identity]'), '[Identity]');
 });

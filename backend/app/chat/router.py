@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import OrderedDict
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, Query
 from fastapi.responses import StreamingResponse
@@ -10,14 +11,17 @@ from pydantic import BaseModel, Field
 from app.agents.llm import ProviderError
 from app.chat.schemas import (
     ConfirmProposal, Conversation, ConversationSummary, CreateConversation, LearnerMemory, Resolution, ResolveThread, SendMessage,
-    StartExercise, UpdateConversation, UpdateMemory, MessageText,
+    StartExercise, UpdateConversation, UpdateMemory, MessageText, ReviewDecision, ReviewProposal, RouteDecision,
 )
 from app.models.model_library_schemas import ConversationModelUpdate
 from app.chat.service import ChatService
-from app.chat.skills import system_skills
+from app.chat.skills import skill_import, system_skills, user_skills
 from app.chat.store import UNSET, ChatStore, is_system_event_row
 from app.code_sandbox.router import require_local as require_local_sandbox
 from app.auth.deps import current_student
+from app.memory import markdown_io
+from app.learner.review_store import decide_proposal
+from app.learner.route import decide_route
 from app.services.problems import PROBLEMS
 
 SUGGEST_MIN_CHARS, SUGGEST_MAX_CHARS, SUGGEST_CACHE_LIMIT = 12, 80, 256
@@ -58,6 +62,18 @@ class PreferenceDecision(BaseModel):
 class AgentNoteBody(BaseModel):
     target: str = Field(pattern="^(user|memory)$")
     content: str = ""
+    preserve_promotions: bool = False
+
+
+MemoryTarget = Literal["user", "memory"]
+
+
+class MemoryImportBody(BaseModel):
+    files: dict[MemoryTarget, str]
+
+
+class MemoryImportConfirmation(MemoryImportBody):
+    token: str = Field(pattern="^[0-9a-f]{64}$")
 
 
 class MemoryInstructBody(BaseModel):
@@ -72,6 +88,7 @@ class CreateCustomSkillBody(BaseModel):
     name: str
     role: str = "thread"
     trigger_keywords: str = ""
+    description: str = ""
     content: str
 
 
@@ -80,12 +97,23 @@ class PatchCustomSkillBody(BaseModel):
     name: str | None = None
     role: str | None = None
     trigger_keywords: str | None = None
+    description: str | None = None
     content: str | None = None
+
+
+class UndoCustomSkillBody(BaseModel):
+    message_id: str
+    write_id: str
+
+
+class ConfirmSkillImportBody(BaseModel):
+    token: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *, sandbox_origins=()) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["自由对话"])
     allowed_sandbox_origins = frozenset(origin.rstrip("/") for origin in sandbox_origins)
+    skill_imports = skill_import.ImportPreviews(store)
 
     def allows_code(request: Request) -> bool:
         try:
@@ -298,9 +326,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             generation = service.begin(current_student(), conversation_id, existing, [row["id"] for row in replies],
                                        allow_run_code=allows_code(request))
         else:
-            user_id = store.add_user_message(conversation_id, body.content, body.client_request_id)
-            if body.mode is not None:
-                store.merge_meta(user_id, {"mode": body.mode})
+            user_id = store.add_user_message(conversation_id, body.content, body.client_request_id, mode=body.mode)
             generation = service.begin(current_student(), conversation_id, user_id, [], allow_run_code=allows_code(request))
         return stream(service.events(generation))
 
@@ -323,7 +349,7 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             raise HTTPException(409, "本次发送已停止，请重新发送。")
         try:
             item = service.streams.enqueue(conversation_id, body.content, body.client_request_id,
-                                           allow_run_code=allows_code(request))
+                                           allow_run_code=allows_code(request), mode=body.mode)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         if item["status"] == "pending":
@@ -383,6 +409,14 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             raise HTTPException(404, "这次审批已经结束。")
         return {"ok": True}
 
+    @router.post("/conversations/{conversation_id}/messages/{message_id}/review-proposal", response_model=ReviewProposal)
+    async def decide_review_proposal(conversation_id: str, message_id: str, body: ReviewDecision):
+        return decide_proposal(store, current_student(), conversation_id, message_id, body.selected_knowledge_ids)
+
+    @router.post("/conversations/{conversation_id}/messages/{message_id}/route-draft")
+    def decide_route_draft(conversation_id: str, message_id: str, body: RouteDecision):
+        return decide_route(store, current_student(), conversation_id, message_id, body)
+
     @router.post("/conversations/{conversation_id}/confirm-proposal")
     async def confirm_thread_proposal(conversation_id: str, body: ConfirmProposal, request: Request):
         require(conversation_id)
@@ -399,6 +433,48 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
     @router.get("/agent-memory")
     def agent_memory():
         return store.agent_notes_view(current_student())
+
+    @router.get("/agent-memory/export/{target}")
+    def export_agent_memory(target: MemoryTarget):
+        text = markdown_io.export_markdown(target, store.agent_notes(current_student())[target])
+        return Response(text, media_type="text/markdown", headers={
+            "Content-Disposition": f'attachment; filename="{markdown_io.FILENAMES[target]}"',
+            "Cache-Control": "no-store",
+        })
+
+    @router.post("/agent-memory/import/preview")
+    def preview_agent_memory_import(body: MemoryImportBody):
+        try:
+            return store.preview_agent_memory_import(current_student(), body.files)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @router.post("/agent-memory/import")
+    def import_agent_memory(body: MemoryImportConfirmation):
+        try:
+            return store.import_agent_memory(current_student(), body.files, body.token)
+        except markdown_io.StalePreview as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @router.get("/agent-memory/history/{target}")
+    def list_agent_memory_versions(target: MemoryTarget):
+        return store.agent_memory_versions(current_student(), target)
+
+    @router.get("/agent-memory/history/{target}/{version_id}")
+    def get_agent_memory_version(target: MemoryTarget, version_id: int):
+        version = store.agent_memory_version(current_student(), target, version_id)
+        if version is None:
+            raise HTTPException(404, "记忆版本不存在。")
+        return version
+
+    @router.post("/agent-memory/history/{target}/{version_id}/restore")
+    def restore_agent_memory(target: MemoryTarget, version_id: int):
+        notes = store.restore_agent_memory(current_student(), target, version_id)
+        if notes is None:
+            raise HTTPException(404, "记忆版本不存在。")
+        return notes
 
     @router.get("/onboarding")
     def get_onboarding():
@@ -440,9 +516,9 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return store.learning_preferences(current_student())
 
     @router.post("/preferences/{prompt_id}")
-    def decide_preference(prompt_id: str, body: PreferenceDecision):
+    async def decide_preference(prompt_id: str, body: PreferenceDecision):
         try:
-            result = store.decide_preference(current_student(), prompt_id, body.allow)
+            result = await service.write_curated(store.decide_preference, current_student(), prompt_id, body.allow)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         if result is None:
@@ -450,9 +526,9 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return {"status": result, **store.agent_notes_view(current_student())}
 
     @router.put("/onboarding/preferences")
-    def put_learning_preferences(body: LearningPreferencesBody):
+    async def put_learning_preferences(body: LearningPreferencesBody):
         try:
-            return store.save_learning_preferences(current_student(), body.model_dump())
+            return await service.write_curated(store.save_learning_preferences, current_student(), body.model_dump())
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -482,24 +558,72 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
                 name=body.name,
                 role=body.role,
                 trigger_keywords=body.trigger_keywords,
+                description=body.description,
                 content=body.content,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
+    @router.post("/skills/import/preview")
+    async def preview_skill_import(request: Request, response: Response, kind: str = Query()):
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > skill_import.MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "技能文件超过上传大小限制。")
+            data.extend(chunk)
+        try:
+            result = await asyncio.to_thread(
+                skill_imports.preview, current_student(), kind, bytes(data),
+                skill_import.preview_open_tools(documents=service.files is not None),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        response.headers["Cache-Control"] = "no-store"
+        return result
+
+    @router.post("/skills/import/confirm", status_code=201)
+    def confirm_skill_import(body: ConfirmSkillImportBody):
+        try:
+            return skill_imports.confirm(current_student(), body.token)
+        except skill_import.PreviewExpired:
+            raise HTTPException(404, "导入预览已失效，请重新选择文件。") from None
+        except user_skills.NameConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
     @router.patch("/skills/{skill_id}")
     def patch_skill(skill_id: str, body: PatchCustomSkillBody):
-        updated = store.update_custom_skill(
-            current_student(),
-            skill_id,
-            enabled=body.enabled,
-            name=body.name,
-            role=body.role,
-            trigger_keywords=body.trigger_keywords,
-            content=body.content,
-        )
+        try:
+            updated = store.update_custom_skill(current_student(), skill_id, **body.model_dump(exclude_none=True))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         if updated is None:
             raise HTTPException(404, "自定义 Skill 不存在或已删除。")
+        return updated
+
+    @router.get("/skills/{skill_id}/versions")
+    def list_skill_versions(skill_id: str):
+        versions = store.list_custom_skill_versions(current_student(), skill_id)
+        if versions is None:
+            raise HTTPException(404, "自定义 Skill 不存在或已删除。")
+        return {"versions": versions}
+
+    @router.post("/skills/{skill_id}/versions/{version_id}/restore")
+    def restore_skill_version(skill_id: str, version_id: str):
+        updated = store.restore_custom_skill(current_student(), skill_id, version_id)
+        if updated is None:
+            raise HTTPException(404, "技能版本不存在或已超出保留范围。")
+        return updated
+
+    @router.post("/skills/{skill_id}/undo")
+    def undo_skill_write(skill_id: str, body: UndoCustomSkillBody):
+        try:
+            updated = store.undo_custom_skill_write(current_student(), skill_id, body.message_id, body.write_id)
+        except user_skills.WriteConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        if updated is None:
+            raise HTTPException(404, "技能写入记录不存在或已删除。")
         return updated
 
     @router.delete("/skills/{skill_id}", status_code=204)
@@ -554,9 +678,12 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return {"workspace": str(ws), "name": ws.name or str(ws), "entries": entries}
 
     @router.put("/agent-memory")
-    def save_agent_memory(body: AgentNoteBody):
+    async def save_agent_memory(body: AgentNoteBody):
         try:
-            return store.save_agent_note(current_student(), body.target, body.content)
+            return await service.write_curated(
+                store.save_agent_note, current_student(), body.target, body.content,
+                preserve_promotions=body.preserve_promotions,
+            )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -582,10 +709,12 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return store.pending_notes(current_student())
 
     @router.post("/agent-memory/pending/{pending_id}")
-    def decide_memory(pending_id: str, body: PendingDecision):
-        result = store.decide_pending(current_student(), pending_id, body.allow)
+    async def decide_memory(pending_id: str, body: PendingDecision):
+        result = await service.write_curated(store.decide_pending, current_student(), pending_id, body.allow)
         if result is None:
             raise HTTPException(404, "这条待确认已经处理过。")
+        if body.allow and not result.startswith(("已更新", "已存在")):
+            raise HTTPException(422, result)
         return {"result": result, **store.agent_notes_view(current_student())}
 
     @router.post("/conversations/{conversation_id}/stop")
@@ -652,12 +781,13 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
         return memories if subject_id is None else [m for m in memories if m.subject_id == subject_id]
 
     @router.patch("/learner-memories/{memory_id}", response_model=LearnerMemory)
-    def correct_memory(memory_id: str, body: UpdateMemory):
+    async def correct_memory(memory_id: str, body: UpdateMemory):
         if not body.model_fields_set:
             raise HTTPException(422, "请提供要修改的内容。")
+        student_id = current_student()
         try:
             memory = store.update_memory(
-                memory_id, current_student(), body.summary, body.status,
+                memory_id, student_id, body.summary, body.status,
                 body.subject_id if "subject_id" in body.model_fields_set else UNSET,
             )
         except ValueError as exc:
@@ -666,6 +796,11 @@ def chat_router(store: ChatStore, service: ChatService, get_display_name=None, *
             raise HTTPException(404, str(exc)) from None
         if memory is None:
             raise HTTPException(404, "记忆不存在或已删除。")
+        if memory.kind == "misconception" and memory.subject_id is not None and memory.status != "resolved":
+            evidence = next((item for item in memory.evidence if item.source_available and item.message_id), None)
+            replies = store.replies(evidence.message_id) if evidence else []
+            service.schedule_promotion(student_id, [memory.id], evidence.conversation_id if evidence else None,
+                                       replies[-1]["id"] if replies else None)
         return memory
 
     @router.delete("/learner-memories/{memory_id}", status_code=204)

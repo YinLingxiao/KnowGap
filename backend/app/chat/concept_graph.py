@@ -13,6 +13,7 @@ import re
 
 from app.chat.insights import subject_insights
 from app.chat.store import ChatStore, clip
+from app.learner.store import fog_knowledge_ids, link_fog_nodes, name_key, owned_subject
 from app.memory.store import now
 
 logger = logging.getLogger(__name__)
@@ -85,7 +86,7 @@ def material_outlines(store: ChatStore, student_id: str, subject_id: str) -> lis
 def _fingerprint(insights: dict, outlines: list[dict]) -> str:
     subject = insights["subject"]
     stable = {
-        "subject": {key: subject[key] for key in ("name", "goal", "level", "description", "deadline")},
+        "subject": {key: subject[key] for key in ("name", "goal", "description")},
         "misconceptions": [(m["id"], m["topic"], m["summary"], m["status"], len(m["evidence"]))
                            for m in insights["misconceptions"]],
         "mastered": [(m["id"], m["topic"], m["summary"]) for m in insights["mastered"]],
@@ -138,7 +139,7 @@ def validate(raw, known: list[dict]) -> list[dict]:
         label = str(node["label"]).strip()
         label_to_id.setdefault(label, node["id"])
         if label:
-            taken.add(label.casefold())
+            taken.add(name_key(label))
     nodes = []
     seen: set[str] = set()
     for item in values:
@@ -148,7 +149,7 @@ def validate(raw, known: list[dict]) -> list[dict]:
         summary = clip(str(item.get("summary") or ""), 120)
         if not name or not summary:
             continue
-        key = name.casefold()
+        key = name_key(name)
         if key in taken or key in seen:
             continue
         seen.add(key)
@@ -170,7 +171,7 @@ def validate(raw, known: list[dict]) -> list[dict]:
 def model_input(insights: dict, outlines: list[dict]) -> list[dict]:
     subject = insights["subject"]
     payload = {
-        "subject": {key: subject[key] for key in ("name", "goal", "level", "description", "deadline")},
+        "subject": {key: subject[key] for key in ("name", "goal", "description")},
         "materials": [{"title": item["title"], "kind": item["kind"], "outline": item["outline"]} for item in outlines],
         "misconceptions": [{"id": m["id"], "topic": m["topic"], "summary": m["summary"]}
                            for m in insights["misconceptions"][:12]],
@@ -195,12 +196,22 @@ def _cached(store: ChatStore, student_id: str, subject_id: str, fingerprint: str
 
 def _save(store: ChatStore, student_id: str, subject_id: str, fingerprint: str, graph: dict) -> None:
     with store.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not owned_subject(db, student_id, subject_id):
+            return
+        link_fog_nodes(db, student_id, subject_id, graph["nodes"])
         db.execute(
             "INSERT INTO subject_concept_graphs(student_id, subject_id, fingerprint, payload_json, created_at) "
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT(student_id, subject_id) DO UPDATE SET "
             "fingerprint = excluded.fingerprint, payload_json = excluded.payload_json, created_at = excluded.created_at",
             (student_id, subject_id, fingerprint, json.dumps(graph, ensure_ascii=False), now()),
         )
+
+
+def _with_knowledge_ids(store: ChatStore, student_id: str, subject_id: str, graph: dict) -> dict:
+    with store.connection() as db:
+        links = fog_knowledge_ids(db, student_id, subject_id)
+    return {**graph, "nodes": [{**node, "knowledge_id": links.get(node["id"])} for node in graph["nodes"]]}
 
 
 async def build_concept_graph(store: ChatStore, service, student_id: str, subject_id: str, *,
@@ -213,7 +224,7 @@ async def build_concept_graph(store: ChatStore, service, student_id: str, subjec
     outlines = material_outlines(store, student_id, subject_id)
     fingerprint = _fingerprint(insights, outlines)
     if not force and (hit := _cached(store, student_id, subject_id, fingerprint)) is not None:
-        return {**hit, "cached": True}
+        return _with_knowledge_ids(store, student_id, subject_id, {**hit, "cached": True})
 
     nodes: list[dict] = []
     notice, degraded, model_name = None, False, None
@@ -248,4 +259,5 @@ async def build_concept_graph(store: ChatStore, service, student_id: str, subjec
     }
     if not degraded:
         _save(store, student_id, subject_id, fingerprint, graph)
+        return _with_knowledge_ids(store, student_id, subject_id, graph)
     return graph

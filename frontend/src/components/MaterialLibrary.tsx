@@ -1,12 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
-  BookOpen, Check, ChevronDown, FileCode2, FileSpreadsheet, FileText, FileType, Folder, LayoutGrid,
+  BookOpen, Check, ChevronDown, FileCode2, FileSpreadsheet, FileText, FileType, Folder, FolderPlus, LayoutGrid,
   List, ListFilter, MoreHorizontal, PanelLeftOpen, Plus, Presentation, Search, Sheet, Trash2, Upload, X,
 } from "lucide-react";
 import { MaterialPreviewPanel } from "./MaterialPreviewPanel";
 import { MaterialMoveDialog } from "./MaterialMoveDialog";
+import { FolderActions } from "@/components/materials/FolderActions";
+import { FolderBreadcrumb, MATERIAL_DRAG_TYPE } from "@/components/materials/FolderBreadcrumb";
+import { FolderDeleteDialog } from "@/components/materials/FolderDeleteDialog";
+import { FolderNameInput } from "@/components/materials/FolderNameInput";
+import { useMaterialFolders } from "@/components/materials/useMaterialFolders";
+import folderStyles from "@/components/materials/folders.module.css";
 import { useI18n } from "@/components/LanguageProvider";
 import { createMaterialClient } from "@/lib/api/material-client";
 import { toApiError } from "@/lib/api/errors";
@@ -16,7 +22,7 @@ import { cx } from "@/lib/cx";
 import { errorText } from "@/lib/i18n/errors";
 import { formatRelativeTime } from "@/lib/labels";
 import { fileExtension, KIND_LABELS, kindFromFilename, type MaterialKind } from "@/lib/materials/kinds";
-import type { CourseMaterial, SourceReference } from "@/lib/types";
+import type { CourseMaterial, MaterialFolder, SourceReference } from "@/lib/types";
 import { sourceLocation } from "./SourceReferences";
 import styles from "./MaterialLibrary.module.css";
 
@@ -144,6 +150,9 @@ export function MaterialLibrary({
   const [notice, setNotice] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<CourseMaterial | null>(null);
   const [movingDoc, setMovingDoc] = useState<CourseMaterial | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [batchMoving, setBatchMoving] = useState(false);
+  const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
@@ -169,9 +178,26 @@ export function MaterialLibrary({
     }
   }, [client, lang, t]);
 
+  // 「全部」不显示文件夹；通用资料库与单个空间各有一棵树
+  const scopeKey: string | null | undefined = scopeFilter === "all"
+    ? undefined
+    : scopeFilter === "general" ? null : scopeFilter;
+  const folders = useMaterialFolders(client, scopeKey, {
+    onChanged: async () => {
+      await refresh();
+      onChange?.();
+    },
+    onError: (failure) => setError(errorText(toApiError(failure), t, lang)),
+  });
+
   useEffect(() => {
     if (enabled) void refresh();
   }, [enabled, refresh]);
+
+  // 切换「全部」/通用/空间时，不能把上一范围的新建输入框带到新范围。
+  useEffect(() => {
+    setCreating(false);
+  }, [scopeKey]);
 
   useEffect(() => () => {
     generation.current += 1;
@@ -204,7 +230,7 @@ export function MaterialLibrary({
     };
   }, [filterOpen, uploadMenuOpen, menuDocId]);
 
-  async function upload(file: File, targetSubjectId?: string) {
+  async function upload(file: File, targetSubjectId?: string, folderId?: string | null) {
     if (pending.current) return;
     setError(null);
     setNotice(null);
@@ -218,10 +244,14 @@ export function MaterialLibrary({
       setError(tx("请上传 PDF、Word（.docx / .doc）、PowerPoint（.pptx / .ppt）、Excel（.xlsx / .xls）、TXT、Markdown 或 CSV 文件。"));
       return;
     }
+    const targetScope = targetSubjectId ?? null;
+    const effectiveFolder = folderId !== undefined
+      ? folderId
+      : targetScope === (scopeKey ?? null) ? folders.currentId : null;
     pending.current = true;
     setOperation("upload");
     try {
-      const created = await client.upload(file, targetSubjectId);
+      const created = await client.upload(file, targetSubjectId, undefined, effectiveFolder);
       // 后端按内容识别类型；类型缺失或不被认识时用后缀兜底，保证卡片、筛选和预览一致。
       const material: CourseMaterial = created.kind === kind ? created : { ...created, kind };
       setDocuments((current) => [material, ...current.filter((item) => item.id !== material.id)]);
@@ -301,13 +331,13 @@ export function MaterialLibrary({
     }
   }
 
-  async function moveDocument(document: CourseMaterial, subjectId: string | null) {
+  async function moveDocument(document: CourseMaterial, subjectId: string | null, folderId?: string | null) {
     pending.current = true;
     setOperation("move");
     setError(null);
     setNotice(null);
     try {
-      const moved = await client.move(document.id, subjectId);
+      const moved = await client.move(document.id, subjectId, folderId ?? null);
       setDocuments((current) => current.map((item) => item.id === moved.id ? moved : item));
       setPreviewDoc((current) => current?.id === moved.id ? moved : current);
       onChange?.();
@@ -317,7 +347,7 @@ export function MaterialLibrary({
     }
   }
 
-  const moveAction = (doc: CourseMaterial) => (doc.subjectId !== null || subjects.length > 0) && (
+  const moveAction = (doc: CourseMaterial) => (doc.subjectId !== null || subjects.length > 0 || folders.folders.length > 0) && (
     <button type="button" role="menuitem" disabled={Boolean(operation)} onClick={() => {
       setMenuDocId(null);
       setConfirmId(null);
@@ -339,10 +369,11 @@ export function MaterialLibrary({
       if (kindFilter !== "all" && doc.kind !== kindFilter) return false;
       if (scopeFilter === "general" && doc.subjectId !== null) return false;
       if (scopeFilter !== "all" && scopeFilter !== "general" && doc.subjectId !== scopeFilter) return false;
+      if (scopeKey !== undefined && (doc.folderId ?? null) !== folders.currentId) return false;
       if (keyword && !doc.title.toLowerCase().includes(keyword)) return false;
       return true;
     });
-  }, [documents, kindFilter, scopeFilter, keyword]);
+  }, [documents, kindFilter, scopeFilter, keyword, scopeKey, folders.currentId]);
 
   const categoryPills: Array<{ id: string; label: string; active: boolean; onSelect: () => void }> = [
     {
@@ -407,6 +438,51 @@ export function MaterialLibrary({
     })),
   ];
 
+  const selectedTotal = folders.selectedFolders.size + folders.selectedMaterials.size;
+
+  const startDrag = (event: DragEvent, kind: "material" | "folder", id: string) => {
+    event.dataTransfer.setData(MATERIAL_DRAG_TYPE, JSON.stringify({ kind, id }));
+    event.dataTransfer.effectAllowed = "move";
+  };
+
+  const dropItem = (targetId: string | null, event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTarget(undefined);
+    try {
+      const payload = JSON.parse(event.dataTransfer.getData(MATERIAL_DRAG_TYPE)) as { kind?: string; id?: string };
+      if (!payload || typeof payload.id !== "string") return;
+      if (payload.kind === "folder") {
+        if (targetId !== null && folders.descendants(payload.id).has(targetId)) return;
+        void folders.moveFolder(payload.id, targetId);
+      } else if (payload.kind === "material") {
+        void folders.moveMaterial(payload.id, targetId);
+      }
+    } catch {
+      return;
+    }
+  };
+
+  const dropProps = (targetId: string | null) => ({
+    onDragOver: (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes(MATERIAL_DRAG_TYPE)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setDropTarget(targetId);
+    },
+    onDragLeave: () => setDropTarget((current) => (current === targetId ? undefined : current)),
+    onDrop: (event: DragEvent) => dropItem(targetId, event),
+  });
+
+  const folderMenu = (folder: MaterialFolder) => (
+    <FolderActions
+      name={folder.name}
+      onRename={() => folders.setRenamingId(folder.id)}
+      onMove={() => folders.setMovingFolder(folder)}
+      onDelete={() => folders.setDeletingFolder(folder)}
+    />
+  );
+
   void unassigned;
   void onBack;
 
@@ -414,13 +490,20 @@ export function MaterialLibrary({
     <section
       className={cx(styles.page, dragOver && styles.pageDragOver)}
       aria-labelledby="materials-title"
-      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDragOver(false);
         const file = e.dataTransfer.files?.[0];
-        if (file) void upload(file, scopeFilter !== "all" && scopeFilter !== "general" ? scopeFilter : undefined);
+        if (file) {
+          const targetSubject = scopeFilter !== "all" && scopeFilter !== "general" ? scopeFilter : undefined;
+          void upload(file, targetSubject, scopeKey !== undefined ? folders.currentId : null);
+        }
       }}
     >
       {!sidebarOpen && onOpenSidebar && (
@@ -641,6 +724,28 @@ export function MaterialLibrary({
           ))}
         </div>
 
+        {scopeKey !== undefined && (
+          <>
+            <div className={styles.folderBar}>
+              <FolderBreadcrumb path={folders.path} onNavigate={folders.setCurrentId} onDropItem={dropItem} />
+              <button type="button" className={styles.folderAddBtn} onClick={() => setCreating(true)}>
+                <FolderPlus size={13} aria-hidden />
+                <span>{t("materials.newFolder")}</span>
+              </button>
+            </div>
+            {selectedTotal > 0 && (
+              <div className={folderStyles.batchBar}>
+                <span>{t("materials.selectedCount", { count: selectedTotal })}</span>
+                <button type="button" onClick={() => setBatchMoving(true)}>{t("materials.batchMove")}</button>
+                <button type="button" className={folderStyles.dangerButton} disabled={folders.selectedFolders.size > 0}
+                  onClick={() => void folders.deleteMaterials([...folders.selectedMaterials])}>
+                  {t("materials.batchDelete")}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
         {error && (
           <div className={styles.errorBanner} role="alert">
             <span>{error}</span>
@@ -699,7 +804,7 @@ export function MaterialLibrary({
           </div>
         ) : loading && documents.length === 0 ? (
           <p className={styles.statusText}>{t("materials.loadingLibrary")}</p>
-        ) : documents.length === 0 ? (
+        ) : documents.length === 0 && folders.folders.length === 0 && !creating ? (
           <div className={styles.emptyCard}>
             <BookOpen size={22} aria-hidden />
             <h2>{t("materials.emptyTitle")}</h2>
@@ -711,19 +816,64 @@ export function MaterialLibrary({
               <span>{t("materials.uploadFirst")}</span>
             </button>
           </div>
-        ) : filteredDocs.length === 0 ? (
-          <p className={styles.statusText}>{t("materials.noFilterMatches")}</p>
+        ) : filteredDocs.length === 0 && folders.children().length === 0 && !creating ? (
+          <p className={styles.statusText}>
+            {scopeKey !== undefined && folders.currentId !== null ? t("materials.emptyFolder") : t("materials.noFilterMatches")}
+          </p>
         ) : viewMode === "grid" ? (
           /* 网格卡片视图（严格对齐图 3 & 图 4） */
           <div className={styles.cardGrid}>
+            {scopeKey !== undefined && creating && (
+              <div className={cx(styles.gridCard, styles.folderCard)}>
+                <div className={styles.gridCardTop}>
+                  <Folder size={15} className={styles.iconOffice} aria-hidden />
+                </div>
+                <div className={styles.folderCreate}>
+                  <FolderNameInput ariaLabel={t("materials.newFolder")} onSubmit={async (name) => {
+                    if (await folders.createFolder(name)) setCreating(false);
+                  }} onCancel={() => setCreating(false)} />
+                </div>
+              </div>
+            )}
+            {scopeKey !== undefined && folders.children().map((folder) => (
+              <article key={folder.id} className={cx(styles.gridCard, styles.folderCard, dropTarget === folder.id && styles.dropTarget)}
+                draggable onDragStart={(event) => startDrag(event, "folder", folder.id)} {...dropProps(folder.id)}>
+                <div className={styles.gridCardTop}>
+                  <input type="checkbox" className={folderStyles.check}
+                    aria-label={t("materials.selectItem", { name: folder.name })}
+                    checked={folders.selectedFolders.has(folder.id)} onChange={() => folders.toggleFolder(folder.id)} />
+                  {folders.renamingId === folder.id ? (
+                    <FolderNameInput initial={folder.name} ariaLabel={t("materials.renameFolder")}
+                      onSubmit={(name) => void folders.renameFolder(folder.id, name)}
+                      onCancel={() => folders.setRenamingId(null)} />
+                  ) : (
+                    <span className={styles.gridCardTitle} title={folder.name}>{folder.name}</span>
+                  )}
+                  {folderMenu(folder)}
+                </div>
+                <div className={styles.gridCardCenter} onClick={() => folders.setCurrentId(folder.id)} title={folder.name}>
+                  <Folder size={40} strokeWidth={1.4} className={styles.iconOffice} aria-hidden />
+                </div>
+                <div className={styles.gridCardFoot}>
+                  <span className={styles.scopeBadge}>{tx("文件夹")}</span>
+                </div>
+              </article>
+            ))}
             {filteredDocs.map((doc) => {
               const space = doc.subjectId ? subjectMap[doc.subjectId] : null;
               return (
                 <article
                   key={doc.id}
                   className={cx(styles.gridCard, menuDocId === doc.id && styles.cardMenuOpen)}
+                  draggable={scopeKey !== undefined}
+                  onDragStart={(event) => startDrag(event, "material", doc.id)}
                 >
                   <div className={styles.gridCardTop}>
+                    {scopeKey !== undefined && (
+                      <input type="checkbox" className={folderStyles.check}
+                        aria-label={t("materials.selectItem", { name: doc.title })}
+                        checked={folders.selectedMaterials.has(doc.id)} onChange={() => folders.toggleMaterial(doc.id)} />
+                    )}
                     <FileKindIcon kind={doc.kind} size="sm" />
                     <span className={styles.gridCardTitle} title={doc.title}>
                       {doc.title}
@@ -809,10 +959,48 @@ export function MaterialLibrary({
               <span>{t("materials.recentActivity")}</span>
             </div>
             <ul className={styles.listBody}>
+              {scopeKey !== undefined && creating && (
+                <li className={styles.listRow}>
+                  <div className={styles.listRowMain}>
+                    <Folder size={15} className={styles.iconOffice} aria-hidden />
+                    <FolderNameInput ariaLabel={t("materials.newFolder")} onSubmit={async (name) => {
+                      if (await folders.createFolder(name)) setCreating(false);
+                    }} onCancel={() => setCreating(false)} />
+                  </div>
+                </li>
+              )}
+              {scopeKey !== undefined && folders.children().map((folder) => (
+                <li key={folder.id} className={cx(styles.listRow, dropTarget === folder.id && styles.dropTarget)}
+                  draggable onDragStart={(event) => startDrag(event, "folder", folder.id)} {...dropProps(folder.id)}>
+                  <div className={styles.listRowMain} onClick={() => folders.setCurrentId(folder.id)}>
+                    <input type="checkbox" className={folderStyles.check}
+                      aria-label={t("materials.selectItem", { name: folder.name })}
+                      checked={folders.selectedFolders.has(folder.id)}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={() => folders.toggleFolder(folder.id)} />
+                    <Folder size={15} className={styles.iconOffice} aria-hidden />
+                    {folders.renamingId === folder.id ? (
+                      <span onClick={(event) => event.stopPropagation()}>
+                        <FolderNameInput initial={folder.name} ariaLabel={t("materials.renameFolder")}
+                          onSubmit={(name) => void folders.renameFolder(folder.id, name)}
+                          onCancel={() => folders.setRenamingId(null)} />
+                      </span>
+                    ) : (
+                      <span className={styles.listRowTitle}>{folder.name}</span>
+                    )}
+                    <span className={styles.scopeBadge}>{tx("文件夹")}</span>
+                  </div>
+                  <div className={styles.listRowRight}>
+                    <span className={styles.listRowTime}>{formatRelativeTime(folder.createdAt, lang)}</span>
+                    {folderMenu(folder)}
+                  </div>
+                </li>
+              ))}
               {filteredDocs.map((doc) => {
                 const space = doc.subjectId ? subjectMap[doc.subjectId] : null;
                 return (
-                  <li key={doc.id} className={cx(styles.listRow, menuDocId === doc.id && styles.cardMenuOpen)}>
+                  <li key={doc.id} className={cx(styles.listRow, menuDocId === doc.id && styles.cardMenuOpen)}
+                    draggable={scopeKey !== undefined} onDragStart={(event) => startDrag(event, "material", doc.id)}>
                     <div
                       className={styles.listRowMain}
                       onClick={() => {
@@ -820,6 +1008,13 @@ export function MaterialLibrary({
                         setPreviewDoc(doc);
                       }}
                     >
+                      {scopeKey !== undefined && (
+                        <input type="checkbox" className={folderStyles.check}
+                          aria-label={t("materials.selectItem", { name: doc.title })}
+                          checked={folders.selectedMaterials.has(doc.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => folders.toggleMaterial(doc.id)} />
+                      )}
                       <FileKindIcon kind={doc.kind} size="sm" />
                       <span className={styles.listRowTitle}>{doc.title}</span>
                       <span className={styles.scopeBadge}>{space ? space.name : t("materials.general")}</span>
@@ -889,9 +1084,47 @@ export function MaterialLibrary({
       </div>
       <MaterialPreviewPanel material={previewDoc} onClose={() => setPreviewDoc(null)} />
       {movingDoc && (
-        <MaterialMoveDialog material={movingDoc} subjects={subjects}
+        <MaterialMoveDialog
+          material={movingDoc}
+          subjectId={movingDoc.subjectId ?? null}
+          folders={folders.folders}
+          loadFolders={(target) => target === null ? client.folders({ general: true }) : client.folders({ subjectId: target })}
+          subjects={subjects}
           onClose={() => setMovingDoc((current) => current?.id === movingDoc.id ? null : current)}
-          onMove={(targetId) => moveDocument(movingDoc, targetId)}
+          onMove={(targetId, folderId) => moveDocument(movingDoc, targetId, folderId ?? null)}
+        />
+      )}
+      {batchMoving && (
+        <MaterialMoveDialog
+          subjectId={scopeKey ?? null}
+          materialIds={[...folders.selectedMaterials]}
+          folderIds={[...folders.selectedFolders]}
+          folders={folders.folders}
+          loadFolders={(target) => target === null ? client.folders({ general: true }) : client.folders({ subjectId: target })}
+          subjects={subjects}
+          onClose={() => setBatchMoving(false)}
+          onMove={async (targetId, folderId) => {
+            await folders.moveSelection([...folders.selectedMaterials], [...folders.selectedFolders], folderId ?? null, targetId, true);
+            setBatchMoving(false);
+          }}
+        />
+      )}
+      {folders.movingFolder && (
+        <MaterialMoveDialog
+          folder={folders.movingFolder}
+          subjectId={scopeKey ?? null}
+          folders={folders.folders}
+          subjects={subjects}
+          onClose={() => folders.setMovingFolder(null)}
+          onMove={async (_targetId, folderId) => { await folders.moveFolder(folders.movingFolder!.id, folderId ?? null, true); }}
+        />
+      )}
+      {folders.deletingFolder && (
+        <FolderDeleteDialog
+          folder={folders.deletingFolder}
+          materialCount={folders.materialCount(folders.deletingFolder.id, documents)}
+          onCancel={() => folders.setDeletingFolder(null)}
+          onDelete={async (mode) => { await folders.deleteFolder(folders.deletingFolder!.id, mode, true); }}
         />
       )}
       </div>

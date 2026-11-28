@@ -25,7 +25,10 @@ function load(name, imports = {}, cache = new Map()) {
     if (id.endsWith('.css')) return { default: {} };
     if (id.startsWith('@/') || id.startsWith('.')) {
       const source = id.startsWith('@/') ? id.slice(2) : path.posix.join(path.posix.dirname(name), id);
-      return load(source + '.ts', imports, cache);
+      const candidate = [source + '.tsx', source + '.ts', source]
+        .find((file) => fs.existsSync(path.join(files, file)));
+      if (!candidate) throw new Error(`Cannot load ${id} from ${name}`);
+      return load(candidate, imports, cache);
     }
     return require(id);
   });
@@ -144,16 +147,20 @@ test('space deletion defaults to keeping materials and omits the choice for an e
   assert.deepEqual(dispositions, ['general', 'delete', undefined]);
 });
 
-test('both library layouts and both space deletion entry points use the shared actions', () => {
+test('both library layouts and all three space deletion entry points use the shared actions', () => {
   const library = read('components/chat/Library.tsx');
   const general = read('components/MaterialLibrary.tsx');
   assert.equal(library.match(/\{rowActions\(item\)\}/g).length, 2);
-  assert.match(library, /<MaterialMoveDialog[\s\S]+client\.move\(movingItem\.id, targetId\)/);
+  assert.match(library, /<MaterialMoveDialog[\s\S]+client\.move\(movingItem\.id, targetId, folderId \?\? null\)/);
   assert.equal(general.match(/\{moveAction\(doc\)\}/g).length, 2);
-  assert.match(general, /onMove=\{\(targetId\) => moveDocument\(movingDoc, targetId\)\}/);
-  for (const file of ['SubjectPage.tsx', 'SpacesPage.tsx']) {
+  assert.match(general, /onMove=\{\(targetId, folderId\) => moveDocument\(movingDoc, targetId, folderId \?\? null\)\}/);
+  for (const file of ['SubjectPage.tsx', 'SpaceSettingsDialog.tsx', 'SpacesPage.tsx']) {
     assert.match(read('components/chat/' + file), /<SpaceDeleteConfirmation[^>]*materialCount=\{subject\.materialCount\}/);
   }
-  assert.match(read('components/chat/ChatApp.tsx'), /chat\.deleteSubject\(pageSubject\.id, materials\)/);
+  const app = read('components/chat/ChatApp.tsx');
+  assert.match(app, /chat\.deleteSubject\(id, materials\)/);
+  assert.match(app, /onDelete=\{\(materials\) => deleteSpace\(pageSubject\.id, materials\)\}/);
+  assert.match(app, /onDelete=\{\(materials\) => deleteSpace\(settingsSubject\.id, materials\)\}/);
+  assert.match(app, /<SpacesPage[\s\S]*?onDelete=\{chat\.deleteSubject\}/);
   assert.match(read('hooks/useChat.ts'), /chatApi\.deleteSubject\(id, materials\)/);
 });

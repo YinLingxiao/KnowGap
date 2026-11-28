@@ -2,7 +2,7 @@
 // 只做数据整理，文案翻译留给组件。
 
 export type UserGroupId = "profile" | "preferences" | "goals";
-export type MemoryGroupId = UserGroupId | "environment" | `topic:${string}`;
+export type MemoryGroupId = UserGroupId | "environment" | `topic:${string}` | `promotion:${string}`;
 export type MemoryState = "review" | "improving" | "mastered";
 
 export interface MemoryRow {
@@ -47,7 +47,8 @@ export function stripLayer(entry: string): string {
 
 function userGroupOf(entry: string): UserGroupId | undefined {
   const category = PROFILE_PREFIX_RE.exec(entry)?.[1] as keyof typeof PROFILE_GROUPS | undefined;
-  return category ? PROFILE_GROUPS[category] : undefined;
+  if (category) return PROFILE_GROUPS[category];
+  if (LEGACY_LAYER_PREFIX_RE.exec(entry)?.[1].toLowerCase() === "activity") return "goals";
 }
 
 export function memoryState(memory: Pick<TopicMemory, "kind" | "status">): MemoryState {

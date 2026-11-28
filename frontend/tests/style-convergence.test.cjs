@@ -276,13 +276,15 @@ test('specialized keyframes and non-spin loop periods remain intact', () => {
   const retained = {
     [component('chat/WorkingIndicator.module.css')]: ['working-orbit', 'working-morph', 'working-twinkle'],
     [component('ThemeToggle.module.css')]: ['spin-in'],
-    [component('chat/widgets/VisualCard.module.css')]: ['building-sweep', 'pulse'],
+    [component('chat/widgets/WidgetStream.module.css')]: ['widget-block-in', 'widget-confirm'],
     [component('chat/MemoryDrawer.module.css')]: ['drawer-in'],
     [component('settings/Settings.module.css')]: ['settings-pop', 'enter', 'blink', 'pane-enter'],
-    [component('chat/CreateSpaceDialog.module.css')]: ['modal-spring', 'popover-spring', 'icon-pop'],
+    [component('chat/CreateSpaceDialog.module.css')]: ['modal-spring'],
+    [component('chat/SpaceAppearancePicker.module.css')]: ['popover-spring', 'icon-pop'],
+    [component('chat/SpaceSettingsDialog.module.css')]: ['settings-spring'],
     [component('chat/PlanBar.module.css')]: ['barIn', 'rowFlash', 'pop'],
     [component('chat/SubjectPage.module.css')]: ['panel-view-in', 'breathe', 'subject-modal'],
-    [component('chat/LearningWidget.module.css')]: ['live-sweep', 'part-in', 'icon-pop', 'quiz-shake'],
+    [component('chat/LearningWidget.module.css')]: ['quiz-hint-in', 'icon-pop', 'quiz-shake'],
   };
   for (const [file, names] of Object.entries(retained)) {
     const css = read(file);
@@ -292,16 +294,32 @@ test('specialized keyframes and non-spin loop periods remain intact', () => {
   }
 
   const working = read(component('chat/WorkingIndicator.module.css'));
+  const learningFile = component('chat/LearningWidget.module.css');
+  const learning = read(learningFile);
+  assertRemovedKeyframe(learning, 'part-in', learningFile);
+  assert.equal(declaration(block(learning, '.quizHintBox {').body, 'animation'), 'quiz-hint-in var(--t-ui) var(--ease-out)');
   assert.match(working, /animation:\s*working-orbit 16s ease-in-out infinite/);
   assert.match(working, /animation:\s*working-morph 16s cubic-bezier\(0\.45, 0, 0\.2, 1\) infinite/);
   assert.match(working, /animation:\s*working-twinkle 1\.8s ease-in-out var\(--delay\) infinite/);
   assert.match(block(working, '@keyframes working-orbit').body, /rotate\(720deg\)/);
   assert.match(block(read(component('ThemeToggle.module.css')), '@keyframes spin-in').body, /rotate\(-60deg\)/);
 
-  const visual = read(component('chat/widgets/VisualCard.module.css'));
-  assert.match(visual, /animation:\s*building-sweep 1\.5s var\(--ease\) infinite/);
-  assert.match(visual, /animation:\s*pulse 1\.2s ease-in-out infinite/);
-  assert.match(visual, /animation:\s*pulse 1\.8s ease-in-out infinite/);
+  for (const file of ['VisualCard.module.css', 'WidgetSkeleton.module.css', 'WidgetStream.module.css']) {
+    assert.doesNotMatch(read(component(`chat/widgets/${file}`)), /animation:[^;]+infinite/);
+  }
+});
+
+test('learning cards only use the static entrance outside revealing and complete streams', () => {
+  const css = read(component('chat/LearningWidget.module.css'));
+  const selector = '.widgetCard:not(:where([data-widget-phase="revealing"] *, [data-widget-phase="complete"] *))';
+  const entrance = block(css, '.widgetCard:not(');
+  assert.equal(normalize(entrance.header), selector);
+  assert.equal(declaration(entrance.body, 'animation'), 'widget-enter var(--t-ui) var(--ease-out)');
+
+  const media = block(css, '@media (prefers-reduced-motion: reduce)');
+  const reducedEntrance = block(media.body, '.widgetCard:not(');
+  assert.ok(normalize(reducedEntrance.header).startsWith(`${selector},`));
+  assert.equal(declaration(reducedEntrance.body, 'animation'), 'none');
 });
 
 test('host application and system reduced-motion rules still stop animation, transition and loops', () => {
@@ -323,7 +341,7 @@ test('host application and system reduced-motion rules still stop animation, tra
   assert.match(system.text, /\*::before,\s*\*::after/);
 
   for (const file of [
-    component('chat/WorkingIndicator.module.css'), component('chat/widgets/VisualCard.module.css'),
+    component('chat/WorkingIndicator.module.css'), component('chat/widgets/WidgetStream.module.css'),
     component('chat/LearningWidget.module.css'), component('agenda/AiBreakdownDialog.module.css'),
   ]) {
     assert.match(read(file), /@media \(prefers-reduced-motion: reduce\)/, `${file} lost system reduction`);

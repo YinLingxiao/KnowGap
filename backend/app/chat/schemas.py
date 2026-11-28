@@ -66,6 +66,8 @@ class UpdateSubject(StrictModel):
     deadline: Deadline | None = None
     color: Color | None = None
     icon: SubjectIcon | None = None
+    # 本空间支线的默认模型；显式传 null 表示用默认。主线模型就是主线对话的 model_key，走会话的模型接口改。
+    thread_model_key: str | None = Field(default=None, max_length=200)
 
 
 class SpaceProgress(BaseModel):
@@ -88,6 +90,9 @@ class Subject(BaseModel):
     color: str = "#3d6fdb"
     icon: str = DEFAULT_SUBJECT_ICON
     main_conversation_id: str | None = None
+    # 主线模型（主线对话的 model_key）和本空间支线的默认模型；None 表示用全局默认。
+    main_model_key: str | None = None
+    thread_model_key: str | None = None
     progress: SpaceProgress = Field(default_factory=SpaceProgress)
     conversation_count: int
     memory_count: int
@@ -270,6 +275,58 @@ class PreferencePrompt(BaseModel):
     content: str
 
 
+class SkillWrite(BaseModel):
+    id: str
+    skill_id: str
+    action: Literal["create", "patch", "disable"]
+    name: str
+    description: str
+    content: str
+    revoked: bool = False
+
+
+class ReviewProposalItem(BaseModel):
+    knowledge_id: str
+    knowledge_name: str
+    reason: Literal["misconception", "quiz_mistake", "mastery"]
+    due_date: date
+    scheduled_date: date
+    duration_minutes: int
+    review_step: int
+    missed: bool
+
+
+class ReviewProposal(BaseModel):
+    status: Literal["pending", "confirmed", "deferred"]
+    items: list[ReviewProposalItem]
+    selected_knowledge_ids: list[str]
+
+
+class ReviewDecision(StrictModel):
+    selected_knowledge_ids: list[str] | None = Field(max_length=5)
+
+
+class RouteConfirm(StrictModel):
+    action: Literal["confirm"]
+    revision: int = Field(strict=True, ge=1)
+
+
+class RouteTradeoff(StrictModel):
+    action: Literal["tradeoff"]
+    revision: int = Field(strict=True, ge=1)
+    knowledge_id: str = Field(min_length=1, max_length=128)
+    accept: bool = Field(strict=True)
+
+
+class RouteTarget(StrictModel):
+    action: Literal["target"]
+    revision: int = Field(strict=True, ge=1)
+    target_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$"), AfterValidator(valid_deadline)]
+
+
+RouteDecision = Annotated[RouteConfirm | RouteTradeoff | RouteTarget, Field(discriminator="action")]
+
+
 class ChatMessage(BaseModel):
     id: str
     conversation_id: str
@@ -284,6 +341,7 @@ class ChatMessage(BaseModel):
     problem_id: str | None = None
     attempt: ExerciseAttempt | None = None
     memory_changes: list[MemoryChange] = Field(default_factory=list)
+    memory_writes: list[dict] = Field(default_factory=list)
     used_memory_ids: list[str] = Field(default_factory=list)
     plan_changes: list[dict] = Field(default_factory=list)
     suggested_problem_id: str | None = None
@@ -292,13 +350,17 @@ class ChatMessage(BaseModel):
     reasoning: str = ""
     files: list[dict] = Field(default_factory=list)
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    skill_writes: list[SkillWrite] = Field(default_factory=list)
     tool_context_summary: str = ""
     thread_summary: ThreadSummary | None = None
     # Only main-line user messages carry these: each dispatch renders one card under that message.
     dispatched_threads: list[DispatchedThread] = Field(default_factory=list)
     # Set on the hidden user message that wakes the coordinator; the learner never sees it.
     system_event: SystemEvent | None = None
+    space_outline_card: bool = False
     thread_proposals: list[ThreadProposal] = Field(default_factory=list)
+    review_proposal: ReviewProposal | None = None
+    route_draft: dict | None = None
     pending_approval: dict | None = None
     preference_prompt: PreferencePrompt | None = None
     next_actions: list[Literal["quiz", "schedule", "save_note", "weak_points"]] = Field(default_factory=list)

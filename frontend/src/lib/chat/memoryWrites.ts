@@ -1,8 +1,7 @@
 import type { MemoryWriteItem } from "./types";
 
 /**
- * 后端尚未在消息接口返回 memory_writes 时的本地过渡。
- * 只按会话 + 回复保存，刷新后仍能显示；跨设备、清缓存或换浏览器后失效。
+ * 为缺少 memory_writes 的旧消息响应保留按会话和回复保存的缓存。
  */
 const PREFIX = "knowgap.memory-writes.v1";
 const REVOKED_PREFIX = "knowgap.memory-writes-revoked.v1";
@@ -33,6 +32,7 @@ function sanitize(value: unknown): MemoryWriteItem[] {
       id: record.id,
       layer: record.layer === "MEMORY" ? "MEMORY" : "USER",
       content: typeof record.content === "string" ? record.content : "",
+      ...(Array.isArray(record.sourceSpaces) ? { sourceSpaces: record.sourceSpaces.filter((name): name is string => typeof name === "string") } : {}),
     }];
   });
 }

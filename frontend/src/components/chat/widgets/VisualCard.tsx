@@ -6,6 +6,7 @@ import { useI18n } from "@/components/LanguageProvider";
 import { VISUAL_MSG, buildVisualSrcdoc, extractVisualBody, readThemeVars } from "@/lib/chat/visualSandbox";
 import { WidgetLiveContext } from "../LearningWidget";
 import { askInComposer, useWidgetScope } from "./widgetEvents";
+import { WidgetStream } from "./WidgetStream";
 import styles from "./VisualCard.module.css";
 
 function pushTheme(frame: HTMLIFrameElement | null) {
@@ -23,6 +24,7 @@ export function VisualCard({ rawCode }: { rawCode: string }) {
   const conversationId = useWidgetScope();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(160);
+  const [measured, setMeasured] = useState(false);
   const [failed, setFailed] = useState(false);
   // 重置：换 key 重建 iframe，动画和滑块回到初始状态
   const [runId, setRunId] = useState(0);
@@ -30,17 +32,18 @@ export function VisualCard({ rawCode }: { rawCode: string }) {
   const [mounted, setMounted] = useState(false);
   const body = useMemo(() => extractVisualBody(rawCode), [rawCode]);
   // 只在原文变化时重建文档；之后的主题变化走 postMessage。
-  const srcdoc = useMemo(() => (mounted ? buildVisualSrcdoc(
+  const srcdoc = useMemo(() => (mounted && !live ? buildVisualSrcdoc(
     rawCode,
     readThemeVars(),
     document.documentElement.dataset.motion === "reduced",
-  ) : ""), [rawCode, mounted]);
+  ) : ""), [rawCode, live, mounted]);
 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     setFailed(false);
     setHeight(160);
+    setMeasured(false);
   }, [rawCode]);
 
   useEffect(() => {
@@ -51,7 +54,10 @@ export function VisualCard({ rawCode }: { rawCode: string }) {
       const message = data as { type?: string; height?: unknown; text?: unknown };
       if (message.type === VISUAL_MSG.height) {
         const next = Math.min(1200, Math.max(40, Math.round(Number(message.height))));
-        if (Number.isFinite(next)) setHeight(next);
+        if (Number.isFinite(next)) {
+          setHeight(next);
+          setMeasured(true);
+        }
         return;
       }
       if (message.type === VISUAL_MSG.ask) {
@@ -73,25 +79,10 @@ export function VisualCard({ rawCode }: { rawCode: string }) {
     return () => observer.disconnect();
   }, []);
 
-  if (live || !mounted) {
-    // 标题通常最先写出来：读到了就先显示，等的人知道这张图要画什么
-    const title = /<h3\b[^>]*>([^<]{1,60})<\/h3>/i.exec(rawCode)?.[1]?.trim();
-    return (
-      <div className={styles.building} role="status">
-        <div className={styles.kindRow}>
-          <span className={styles.kindIcon} aria-hidden><Shapes size={13} /></span>
-          <span>{tx("交互图示")}</span>
-          <span className={styles.liveTag}><span className={styles.liveDot} aria-hidden />{tx("生成中")}</span>
-        </div>
-        {title && <strong className={styles.buildingTitle}>{title}</strong>}
-        <div className={styles.buildingStage} aria-hidden />
-        <span className="sr-only">{tx("正在生成图示…")}</span>
-      </div>
-    );
-  }
-
-  if (!body.trim() || failed) {
-    return (
+  const title = /<h3\b[^>]*>([^<]{1,60})<\/h3>/i.exec(rawCode)?.[1]?.trim();
+  const waiting = live || !mounted;
+  const usable = Boolean(body.trim()) && !failed;
+  const content = !waiting && !usable ? (
       <details className={styles.failCard}>
         <summary>
           <CircleAlert size={13} aria-hidden />
@@ -100,29 +91,45 @@ export function VisualCard({ rawCode }: { rawCode: string }) {
         </summary>
         <pre>{rawCode}</pre>
       </details>
-    );
-  }
-
-  return (
+  ) : (
     <section className={styles.visualCard} aria-label={tx("交互图示")}>
-      <div className={styles.kindRow}>
+      <div className={styles.kindRow} data-widget-block="">
         <span className={styles.kindIcon} aria-hidden><Shapes size={13} /></span>
         <span>{tx("交互图示")}</span>
-        <button type="button" className={styles.resetBtn} onClick={() => { setFailed(false); setHeight(160); setRunId((value) => value + 1); }}>
-          <RotateCcw size={12} aria-hidden />
-          <span>{tx("重置")}</span>
-        </button>
+        {waiting ? (
+          <span className={styles.liveTag}><span className={styles.liveDot} aria-hidden />{tx("生成中")}</span>
+        ) : (
+          <button type="button" className={styles.resetBtn} onClick={() => { setFailed(false); setHeight(160); setRunId((value) => value + 1); }}>
+            <RotateCcw size={12} aria-hidden />
+            <span>{tx("重置")}</span>
+          </button>
+        )}
       </div>
-      <iframe
-        key={runId}
-        ref={iframeRef}
-        className={styles.frame}
-        sandbox="allow-scripts"
-        srcDoc={srcdoc}
-        title={tx("交互图示")}
-        style={{ height }}
-        onLoad={() => pushTheme(iframeRef.current)}
-      />
+      {waiting ? (
+        <>
+          {title && <strong className={styles.buildingTitle} data-widget-block="">{title}</strong>}
+          <div className={styles.buildingStage} aria-hidden />
+        </>
+      ) : (
+        <iframe
+          key={runId}
+          ref={iframeRef}
+          className={styles.frame}
+          sandbox="allow-scripts"
+          srcDoc={srcdoc}
+          title={tx("交互图示")}
+          style={{ height }}
+          onLoad={() => pushTheme(iframeRef.current)}
+          data-widget-block=""
+        />
+      )}
     </section>
+  );
+
+  return (
+    <WidgetStream type="visual" live={live} ready={Boolean(title) || !waiting}
+      settled={!waiting && (!usable || measured)} confirm={usable}>
+      {content}
+    </WidgetStream>
   );
 }

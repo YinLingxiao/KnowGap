@@ -59,7 +59,7 @@ test('knowledge points group by space in space order, general last, newest first
 });
 
 test('the approval switch saves only its own setting', () => {
-  const pane = fs.readFileSync(path.join(__dirname, '../src/components/settings/MemorySettingsPane.tsx'), 'utf8');
+  const pane = fs.readFileSync(path.join(__dirname, '../src/components/settings/panes/MemorySettingsPane.tsx'), 'utf8');
   assert.match(pane, /saveMemoryApproval\(/);
   assert.doesNotMatch(pane, /saveAgentSettings\(/, 'saving the full settings could wipe workspace and auto-approve');
 });
@@ -69,5 +69,5 @@ test('the chat memory drawer links to settings instead of listing raw notes', ()
   const app = fs.readFileSync(path.join(__dirname, '../src/components/chat/ChatApp.tsx'), 'utf8');
   assert.doesNotMatch(drawer, /saveAgentNote\(/);
   assert.doesNotMatch(drawer, /memory\.intro/);
-  assert.match(app, /onOpenNotes=\{\(\) => \{[\s\S]*?openSettings\("memory"\)/);
+  assert.match(app, /onOpenNotes=\{\(\) => \{[\s\S]*?openSettings\("profile", "about"\)/);
 });

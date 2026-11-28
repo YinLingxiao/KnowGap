@@ -7,8 +7,11 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.agenda.schemas import TaskDraft
-from app.memory.store import new_id, now
+from app.memory.store import ensure_column, new_id, now
 
+KNOWLEDGE_REVIEW_SOURCE = "knowledge_review"
+ROUTE_MILESTONE_SOURCE = "route_milestone"
+DAILY_TASK_SOURCE = "daily_task"
 _purged_review_databases = set()
 
 
@@ -47,6 +50,20 @@ def ensure(store):
         db.execute("BEGIN IMMEDIATE")
         if "reminder_minutes" not in {row["name"] for row in db.execute("PRAGMA table_info(agenda_tasks)")}:
             db.execute("ALTER TABLE agenda_tasks ADD COLUMN reminder_minutes INTEGER")
+        ensure_column(db, "agenda_tasks", "layer", "TEXT")
+        ensure_column(db, "agenda_tasks", "basis", "TEXT")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_points'").fetchone():
+            ensure_column(db, "agenda_tasks", "knowledge_id", "TEXT REFERENCES knowledge_points(id) ON DELETE SET NULL")
+            db.execute("CREATE INDEX IF NOT EXISTS agenda_knowledge_review "
+                       "ON agenda_tasks(student_id, subject_id, source, status, knowledge_id)")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'knowledge_daily_completions'").fetchone():
+            db.execute("""
+                CREATE TRIGGER IF NOT EXISTS agenda_remove_daily_completion AFTER DELETE ON agenda_tasks
+                WHEN OLD.layer IS NOT NULL
+                BEGIN
+                    DELETE FROM knowledge_daily_completions WHERE task_id = OLD.id;
+                END
+            """)
         if purge:
             # parent_id cascades on delete; detach learner-added subtasks so they survive the purge.
             db.execute("UPDATE agenda_tasks SET parent_id=NULL WHERE source!='review' AND parent_id IN "
@@ -103,6 +120,55 @@ def insert(db, student, data):
     return owned(db, student, data["id"])
 
 
+def insert_route_milestones(db, student, subject_id, milestones, language):
+    english = language == "en"
+    standards = (
+        {"review": "Review {name} and recall its key ideas.", "learn": "Explain {name} and complete an example."}
+        if english else
+        {"review": "复习「{name}」并回忆要点。", "learn": "解释「{name}」并完成一道例题。"}
+    )
+    task_ids = []
+    for milestone in milestones:
+        items = milestone["items"]
+        label = f"Milestone {milestone['number']}" if english else f"里程碑 {milestone['number']}"
+        total = f"{milestone['minutes']} min" if english else f"{milestone['minutes']} 分钟"
+        notes = [standards[item["activity"]].format(name=item["name"]) for item in items]
+        task = insert(db, student, {
+            "title": f"{label} · {' / '.join(item['name'] for item in items)}"[:200],
+            "notes": "\n".join([total, *notes]), "subject_id": subject_id, "source": ROUTE_MILESTONE_SOURCE,
+            "deadline_date": milestone["date"], "scheduled_date": milestone["date"],
+            "sort_order": milestone["number"],
+        })
+        task_ids.append(task["id"])
+    return task_ids
+
+
+def retire_route_milestones(db, student, subject_id, task_ids):
+    db.execute("""
+        UPDATE agenda_tasks SET status = 'cancelled', updated_at = ?
+        WHERE student_id = ? AND subject_id = ? AND source = ? AND status = 'open'
+          AND parent_id IS NULL AND id IN (SELECT value FROM json_each(?))
+    """, (now(), student, subject_id, ROUTE_MILESTONE_SOURCE, json.dumps(task_ids)))
+
+
+def delete_route_milestones(db, student, subject_id):
+    params = (student, subject_id, ROUTE_MILESTONE_SOURCE)
+    db.execute("""
+        UPDATE agenda_tasks SET parent_id = NULL
+        WHERE parent_id IN (SELECT id FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND source = ?)
+    """, params)
+    db.execute("DELETE FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND source = ?", params)
+
+
+def delete_daily_tasks(db, student, subject_id):
+    if not any(row["name"] == "layer" for row in db.execute("PRAGMA table_info(agenda_tasks)")):
+        return
+    params = (student, subject_id)
+    scoped = "SELECT id FROM agenda_tasks WHERE student_id = ? AND subject_id = ? AND layer IS NOT NULL"
+    db.execute(f"UPDATE agenda_tasks SET parent_id = NULL WHERE parent_id IN ({scoped})", params)
+    db.execute(f"DELETE FROM agenda_tasks WHERE id IN ({scoped})", params)
+
+
 def update(db, student, task_id, changes):
     previous = owned(db, student, task_id)
     # Null clears collections/text to their empty representations, not SQL NULL.
@@ -110,6 +176,21 @@ def update(db, student, task_id, changes):
         if key in changes and changes[key] is None:
             changes[key] = empty
     merged = {**previous, **changes}
+    is_review = previous["source"] == KNOWLEDGE_REVIEW_SOURCE
+    is_daily = previous["layer"] is not None
+    if is_daily and (merged["source"] != previous["source"] or merged["subject_id"] != previous["subject_id"]):
+        raise HTTPException(422, "每日任务须保留原来源与空间")
+    if is_review:
+        if merged["source"] != KNOWLEDGE_REVIEW_SOURCE or (
+            previous["knowledge_id"] is not None and merged["subject_id"] != previous["subject_id"]
+        ):
+            raise HTTPException(422, "复习任务须保留原来源和知识点所属空间")
+        if (previous["status"] != "open" and merged["status"] == "open" and previous["knowledge_id"]
+                and db.execute("""
+                    SELECT 1 FROM agenda_tasks
+                    WHERE student_id = ? AND subject_id = ? AND source = ? AND status = 'open' AND knowledge_id = ?
+                    """, (student, previous["subject_id"], KNOWLEDGE_REVIEW_SOURCE, previous["knowledge_id"])).fetchone()):
+            raise HTTPException(409, "该知识点已有待完成的复习任务")
     try:
         TaskDraft.model_validate({k: merged[k] for k in TaskDraft.model_fields})
     except ValidationError as exc:
@@ -122,7 +203,23 @@ def update(db, student, task_id, changes):
         changes["labels"] = json.dumps(changes["labels"], ensure_ascii=False)
     db.execute(f"UPDATE agenda_tasks SET {','.join(k + '=?' for k in changes)} WHERE id=? AND student_id=?",
                [*changes.values(), task_id, student])
-    return owned(db, student, task_id)
+    updated = owned(db, student, task_id)
+    if is_review and previous["status"] != updated["status"]:
+        from app.learner.review_store import record_completion, retract_completion
+
+        if updated["status"] == "done" and updated["knowledge_id"]:
+            record_completion(db, {**updated, "student_id": student})
+        elif previous["status"] == "done":
+            retract_completion(db, task_id)
+    elif is_daily and previous["status"] != updated["status"]:
+        if updated["status"] == "done" and updated["knowledge_id"]:
+            db.execute("""
+                INSERT OR IGNORE INTO knowledge_daily_completions(task_id, knowledge_id, completed_at)
+                SELECT ?, id, ? FROM knowledge_points WHERE id = ? AND student_id = ? AND subject_id = ?
+                """, (task_id, updated["completed_at"], updated["knowledge_id"], student, updated["subject_id"]))
+        elif previous["status"] == "done":
+            db.execute("DELETE FROM knowledge_daily_completions WHERE task_id = ?", (task_id,))
+    return updated
 
 
 def tasks(db, student, status="open", subject=None):
@@ -136,7 +233,7 @@ def tasks(db, student, status="open", subject=None):
 def threads(db, student):
     return [dict(r) for r in db.execute(
         "SELECT c.id AS thread_id, c.title, s.id AS subject_id, s.name AS subject_name, "
-        "s.color AS subject_color, s.deadline AS deadline_date, c.updated_at "
+        "s.color AS subject_color, NULL AS deadline_date, c.updated_at "
         "FROM conversations c JOIN subjects s ON s.id=c.subject_id AND s.student_id=c.student_id "
         "WHERE c.student_id=? AND c.kind='thread' AND COALESCE(c.thread_status,'open')='open' "
         "ORDER BY c.updated_at DESC, c.id", (student,)

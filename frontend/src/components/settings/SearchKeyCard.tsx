@@ -10,6 +10,7 @@ import {
 import { cx } from "@/lib/cx";
 import { Button } from "../ui/Button";
 import styles from "./SearchKeyCard.module.css";
+import { SettingsSaveAction } from "./SettingsControls";
 import library from "./ModelLibrary.module.css";
 
 const SOURCE_TEXT: Record<SearchKeySource, string> = {
@@ -72,7 +73,7 @@ export function SearchKeyCard() {
   });
 
   return (
-    <section className={styles.root} aria-labelledby={`${id}-title`}>
+    <section className={styles.root} aria-labelledby={`${id}-title`} data-settings-group="search">
       <div className={styles.head}>
         <h3 id={`${id}-title`}>{tx("联网搜索")}</h3>
         <p>
@@ -107,7 +108,9 @@ export function SearchKeyCard() {
         <span className={library.hint}>{tx("密钥只保存在本机后端，页面不会回显；后端只返回「是否已配置」。")}</span>
       </label>
       <div className={styles.actions}>
-        <Button size="sm" variant="primary" loading={busy} disabled={busy || !draft.trim()} onClick={() => void save()}>{tx("保存")}</Button>
+        <SettingsSaveAction dirty={Boolean(draft.trim())}>
+          <Button size="sm" variant="primary" loading={busy} disabled={busy} onClick={() => void save()}>{tx("保存")}</Button>
+        </SettingsSaveAction>
         <Button size="sm" disabled={busy || (!draft.trim() && !status?.hasKey)} onClick={() => void test()}>
           {draft.trim() ? tx("测试填写的密钥") : tx("测试当前密钥")}
         </Button>

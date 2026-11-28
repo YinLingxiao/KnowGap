@@ -211,12 +211,15 @@ test('skip is separate from completion and confirmation failures propagate', asy
 test('memory_write events keep valid entries and persist by reply when the history has them', async () => {
   const previousWindow = global.window;
   global.window = { setTimeout, clearTimeout };
+  const promoted = {
+    id: 'note_2', layer: 'MEMORY', content: '跨科目薄弱点：容易漏掉符号变号', source_spaces: ['代数', '物理'],
+  };
   const body = [
     'event: memory_write',
-    'data: {"items":[{"id":"note_1","layer":"USER","content":"偏好先看例题"},{"id":"","layer":"MEMORY","content":"坏条目"}]}',
+    `data: {"items":[{"id":"note_1","layer":"USER","content":"偏好先看例题"},{"id":"","layer":"MEMORY","content":"坏条目"},${JSON.stringify(promoted)}]}`,
     '',
     'event: done',
-    'data: {"message":{"id":"m1","conversation_id":"c1","seq":2,"role":"assistant","kind":"text","status":"complete","content":"好","memory_writes":[{"id":"note_1","layer":"USER","content":"偏好先看例题"}]}}',
+    `data: {"message":{"id":"m1","conversation_id":"c1","seq":2,"role":"assistant","kind":"text","status":"complete","content":"好","memory_writes":[{"id":"note_1","layer":"USER","content":"偏好先看例题"},${JSON.stringify(promoted)}]}}`,
     '',
     '',
   ].join('\n');
@@ -226,12 +229,12 @@ test('memory_write events keep valid entries and persist by reply when the histo
   try {
     const events = [];
     await chatApi.sendMessage('c1', '问题', 'req-memory-1', (event) => events.push(event), new AbortController().signal);
-    assert.deepEqual(events.find((event) => event.type === 'memory_write'), {
-      type: 'memory_write', items: [{ id: 'note_1', layer: 'USER', content: '偏好先看例题' }],
-    });
-    assert.deepEqual(events.find((event) => event.type === 'done').message.memoryWrites, [
+    const items = [
       { id: 'note_1', layer: 'USER', content: '偏好先看例题' },
-    ]);
+      { id: 'note_2', layer: 'MEMORY', content: promoted.content, sourceSpaces: ['代数', '物理'] },
+    ];
+    assert.deepEqual(events.find((event) => event.type === 'memory_write'), { type: 'memory_write', items });
+    assert.deepEqual(events.find((event) => event.type === 'done').message.memoryWrites, items);
   } finally {
     global.window = previousWindow;
   }
@@ -239,6 +242,12 @@ test('memory_write events keep valid entries and persist by reply when the histo
   global.fetch = async () => json({ id: 'c2', messages: [{ id: 'm2', role: 'assistant', content: '旧回复', status: 'complete' }] });
   const old = await chatApi.getConversation('c2');
   assert.equal(old.messages[0].memoryWrites, undefined);
+
+  global.fetch = async () => json({ promotions: [{ ...promoted, resolved: true, updated_at: '2026-11-28' }] });
+  assert.deepEqual((await chatApi.agentNotes()).promotions, [{
+    id: 'note_2', layer: 'MEMORY', content: promoted.content, sourceSpaces: ['代数', '物理'],
+    resolved: true, updatedAt: '2026-11-28',
+  }]);
 
   global.fetch = async (url, options) => {
     assert.ok(url.endsWith('/api/agent-memory/note%2F1'));

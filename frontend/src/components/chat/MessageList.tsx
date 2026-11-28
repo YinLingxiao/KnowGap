@@ -4,14 +4,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import {
   ArrowDown, BookOpenCheck, Brain, CheckCircle2, ChevronDown, ChevronRight, ChevronUp,
   Circle, CircleAlert, CircleDashed, CircleStop, Dumbbell, FileDown, FileText, Pin, PinOff,
-  RotateCcw, Zap,
+  RotateCcw, Sparkles, Zap,
 } from "lucide-react";
 import type { StreamPhase } from "@/hooks/useChat";
 import { toApiError } from "@/lib/api/errors";
 import { chatApi } from "@/lib/chat/api";
 import { parseFileMarkers } from "@/lib/chat/attachments";
 import { createMaterialClient } from "@/lib/api/material-client";
-import type { ChatMessage, ContextSummary, ExecutionStatus, LearnerMemory, MemoryWriteItem } from "@/lib/chat/types";
+import type { ChatMessage, ContextSummary, ExecutionStatus, LearnerMemory, MemoryWriteItem, SkillWriteItem } from "@/lib/chat/types";
 import { clearMemoryWrites, readMemoryWrites, rememberRevokedMemoryWrite, storeMemoryWrites, withoutRevokedMemoryWrites } from "@/lib/chat/memoryWrites";
 import { isHiddenSystemMessage } from "@/lib/chat/wakeEvents";
 import { cx } from "@/lib/cx";
@@ -30,9 +30,11 @@ import { WorkingIndicator } from "./WorkingIndicator";
 import { ThreadProposals } from "./ThreadProposals";
 import { VisionMarkedText } from "./widgets/ImageMarker";
 import type { PlanChange } from "@/lib/chat/plan";
-import { AGENDA_TOOLS, AgendaToolCard } from "./AgendaToolCard";
-import { WEB_SEARCH_TOOL, WebSearchCard, parseWebSearch } from "./WebSearchCard";
-import { CHEATSHEET_TOOL, RUN_CODE_TOOL, CheatSheetToolCard, CodeRunToolCard, parseCheatSheetResult, parseCodeRun } from "./ToolResultCards";
+import { AGENDA_TOOLS } from "./AgendaToolCard";
+import { WEB_SEARCH_TOOL } from "./WebSearchCard";
+import { CHEATSHEET_TOOL, RUN_CODE_TOOL, ToolResultWidget, hasToolResultWidget, isToolResultWidgetType } from "./ToolResultCards";
+import { ReviewProposalCard } from "./ReviewProposalCard";
+import { RouteDraftCard } from "./RouteDraftCard";
 import { hasVisionMarker } from "./widgets/visionData";
 import { MessageNav } from "./MessageNav";
 import { navTurns } from "@/lib/chat/messageNav";
@@ -69,7 +71,35 @@ function onlyInferredChanges(changes: ChatMessage["memoryChanges"]): boolean {
     change.memory.evidence.length > 0 && change.memory.evidence.every((item) => item.source === "inferred"));
 }
 
-/** 回复下方的通用记忆写入提示；事件只在后端上线 B5 后出现，缺字段或历史消息不显示 */
+function WriteNote({ label, title, icon, notice, children }: {
+  label: string;
+  title: string;
+  icon: ReactNode;
+  notice: string | null;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={styles.memoryWrite}>
+      <button
+        type="button"
+        className={cx(styles.note, styles.memoryWriteToggle)}
+        aria-expanded={open}
+        aria-label={title}
+        title={title}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {icon}
+        {label}
+        {open ? <ChevronUp size={11} aria-hidden /> : <ChevronDown size={11} aria-hidden />}
+      </button>
+      {open && <ul className={styles.memoryWriteList}>{children}</ul>}
+      {notice && <p className={styles.memoryWriteNotice} role="status">{notice}</p>}
+    </div>
+  );
+}
+
+/** 回复下方的通用记忆写入提示 */
 function MemoryWriteNote({ conversationId, messageId, items }: {
   conversationId: string;
   messageId: string;
@@ -77,12 +107,11 @@ function MemoryWriteNote({ conversationId, messageId, items }: {
 }) {
   const { t } = useI18n();
   const [writes, setWrites] = useState<MemoryWriteItem[]>(items ?? []);
-  const [open, setOpen] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (items?.length) {
+    if (items !== undefined) {
       const visible = withoutRevokedMemoryWrites(conversationId, messageId, items);
       setWrites(visible);
       storeMemoryWrites(conversationId, messageId, visible);
@@ -106,7 +135,6 @@ function MemoryWriteNote({ conversationId, messageId, items }: {
       if (next.length) storeMemoryWrites(conversationId, messageId, next);
       else clearMemoryWrites(conversationId, messageId);
       setNotice(t("messages.memoryWriteRevoked"));
-      if (!next.length) setOpen(false);
     } catch (error) {
       setNotice(t("messages.memoryWriteRevokeFailed", { detail: toApiError(error).message }));
     } finally {
@@ -115,41 +143,82 @@ function MemoryWriteNote({ conversationId, messageId, items }: {
   };
 
   return (
-    <div className={styles.memoryWrite}>
-      <button
-        type="button"
-        className={cx(styles.note, styles.memoryWriteToggle)}
-        aria-expanded={open}
-        aria-label={t("messages.memoryWriteAria")}
-        title={t("messages.memoryWriteAria")}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Brain size={12} aria-hidden />
-        {t("messages.memoryWritten")}
-        {open ? <ChevronUp size={11} aria-hidden /> : <ChevronDown size={11} aria-hidden />}
-      </button>
-      {open && (
-        <ul className={styles.memoryWriteList}>
-          {writes.map((item) => (
-            <li key={item.id} className={styles.memoryWriteItem}>
-              <span className={styles.memoryWriteLayer}>
-                {t(item.layer === "USER" ? "messages.memoryWriteUser" : "messages.memoryWriteMemory")}
-              </span>
-              <span className={styles.memoryWriteText}>{item.content}</span>
-              <button
-                type="button"
-                className={styles.memoryWriteRevoke}
-                disabled={working !== null}
-                onClick={() => void revoke(item.id)}
-              >
-                {working === item.id ? t("messages.memoryWriteRevoking") : t("messages.memoryWriteRevoke")}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {notice && <p className={styles.memoryWriteNotice} role="status">{notice}</p>}
-    </div>
+    <WriteNote
+      label={t("messages.memoryWritten")}
+      title={t("messages.memoryWriteAria")}
+      icon={<Brain size={12} aria-hidden />}
+      notice={notice}
+    >
+      {writes.map((item) => (
+        <li key={item.id} className={styles.memoryWriteItem}>
+          <span className={styles.memoryWriteLayer}>
+            {t(item.layer === "USER" ? "messages.memoryWriteUser" : "messages.memoryWriteMemory")}
+          </span>
+          <span className={styles.memoryWriteText}>
+            {item.sourceSpaces?.length ? (
+              <>
+                {t("messages.memoryWritePromotion")} · {item.content.replace(/^跨科目薄弱点：/, "")}
+                <br />{t("messages.memoryWriteSourceSpaces")} · {item.sourceSpaces.join(" · ")}
+              </>
+            ) : item.content}
+          </span>
+          <button
+            type="button"
+            className={styles.memoryWriteRevoke}
+            disabled={working !== null}
+            onClick={() => void revoke(item.id)}
+          >
+            {working === item.id ? t("messages.memoryWriteRevoking") : t("messages.memoryWriteRevoke")}
+          </button>
+        </li>
+      ))}
+    </WriteNote>
+  );
+}
+
+function SkillWriteNote({ messageId, item }: { messageId: string; item: SkillWriteItem }) {
+  const { t } = useI18n();
+  const [working, setWorking] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const revoked = undone || item.revoked;
+  const label = t(item.action === "create" ? "messages.skillCreated" : "messages.skillUpdated");
+
+  async function undo() {
+    if (working || revoked) return;
+    setWorking(true);
+    setNotice(null);
+    try {
+      await chatApi.undoCustomSkillWrite(item.skillId, messageId, item.id);
+      setUndone(true);
+    } catch (error) {
+      setNotice(t("messages.memoryWriteRevokeFailed", { detail: toApiError(error).message }));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <WriteNote
+      label={label}
+      title={t("messages.skillWriteAria", { name: item.name })}
+      icon={<Sparkles size={12} aria-hidden />}
+      notice={revoked ? t("messages.skillWriteRevoked") : notice}
+    >
+      <li className={styles.memoryWriteItem}>
+        <div className={styles.memoryWriteText}>
+          <strong>{item.name}</strong>
+          {item.action === "disable" && <> · {t("messages.skillDisabled")}</>}
+          {item.description && <><br />{item.description}</>}
+          <br /><span style={{ whiteSpace: "pre-wrap" }}>{item.content}</span>
+        </div>
+        {!revoked && (
+          <button type="button" className={styles.memoryWriteRevoke} disabled={working} onClick={() => void undo()}>
+            {t(working ? "messages.memoryWriteRevoking" : "messages.memoryWriteRevoke")}
+          </button>
+        )}
+      </li>
+    </WriteNote>
   );
 }
 
@@ -498,7 +567,7 @@ export function MessageList({
 
   const eventIds = new Set(messages.filter((message) => message.role === "user" && message.systemEvent)
     .map((message) => message.id));
-  const last = [...messages].reverse().find((message) => !isHiddenSystemMessage(message, eventIds));
+  const last = [...messages].reverse().find((message) => !message.spaceOutlineCard && !isHiddenSystemMessage(message, eventIds));
   // 隐藏的系统事件不是学习者发言，不参与「最后一条用户消息」相关逻辑
   const lastUser = [...messages].reverse().find((message) => message.role === "user" && !message.systemEvent);
   const firstLatestTurnIdx = lastUser
@@ -665,23 +734,19 @@ export function MessageList({
             const isLast = message === last && message.replyTo === lastUser?.id;
             // 计划属于整段对话，由输入框上方的计划条展示；这里只在发生变化的回复里留一行时间线标记
             const planMarks = planMarksOf(message.planChanges);
-            // 联网搜索有自己的结果卡片；输出解析不了的那几次留在下面的通用清单里
-               const webCalls = message.toolCalls.filter((call) => call.name === WEB_SEARCH_TOOL && (!call.output || parseWebSearch(call.output)));
-            const resultCards = new Map<string, ReactNode>();
-            for (const call of message.toolCalls) {
-              if (call.name === RUN_CODE_TOOL) {
-                const result = parseCodeRun(call.output);
-                if (result) resultCards.set(call.id, <CodeRunToolCard key={call.id} result={result} />);
-              } else if (call.name === CHEATSHEET_TOOL) {
-                const sheet = parseCheatSheetResult(call.output, conversationSubjectId);
-                if (sheet) resultCards.set(call.id, <CheatSheetToolCard key={call.id} sheet={sheet} />);
-              }
-            }
-               const visibleTools = message.toolCalls.filter((call) => ![
+            // 输出无法解析时沿用下方的通用工具清单。
+            const widgetCalls = message.toolCalls.filter((call) => isToolResultWidgetType(call.name));
+            const activeWidgets = widgetCalls.filter((call) => hasToolResultWidget(call, streaming, conversationSubjectId));
+            const visibleTools = message.toolCalls.filter((call) => ![
               "dispatch_thread", "propose_threads", "report_progress", "exercise_reference", "plan_steps", "update_plan",
-            ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !webCalls.includes(call) && !resultCards.has(call.id));
-            const runningTool = streaming ? visibleTools.find((call) => !call.output) : undefined;
-            const agendaCalls = message.toolCalls.filter((call) => AGENDA_TOOLS.has(call.name) && call.name !== "agenda_list");
+              "propose_review",
+            ].includes(call.name) && !AGENDA_TOOLS.has(call.name) && !activeWidgets.includes(call));
+            const runningTool = streaming ? message.toolCalls.find((call) => !call.output && (
+              visibleTools.includes(call) || call.name === RUN_CODE_TOOL || call.name === CHEATSHEET_TOOL
+            )) : undefined;
+            const agendaCalls = widgetCalls.filter((call) => AGENDA_TOOLS.has(call.name));
+            const webCalls = widgetCalls.filter((call) => call.name === WEB_SEARCH_TOOL);
+            const resultCalls = widgetCalls.filter((call) => !agendaCalls.includes(call) && !webCalls.includes(call));
             const used = message.usedMemoryIds.filter((id) => memoriesById[id]);
             const outside = [...new Set(used.map((id) => memoriesById[id].subjectId)
               .filter((id): id is string => Boolean(id) && id !== conversationSubjectId))];
@@ -710,9 +775,19 @@ export function MessageList({
                   </div>
                 )}
                 {message.toolContextSummary && <ContextCompressedMarker summary={message.toolContextSummary} />}
-                {agendaCalls.map((call) => <AgendaToolCard key={call.id} call={call} />)}
-               {webCalls.map((call) => <WebSearchCard key={call.id} call={call} />)}
-                {Array.from(resultCards.values())}
+                {[...agendaCalls, ...webCalls, ...resultCalls].map((call) => (
+                  <ToolResultWidget key={call.id} call={call} live={streaming} subjectId={conversationSubjectId} />
+                ))}
+                {message.reviewProposal && (
+                  <ReviewProposalCard
+                    conversationId={conversationId} messageId={message.id} proposal={message.reviewProposal}
+                    disabled={message.status !== "complete"}
+                  />
+                )}
+                {message.routeDraft && (
+                  <RouteDraftCard key={message.routeDraft.id} conversationId={conversationId} messageId={message.id}
+                    draft={message.routeDraft} disabled={message.status !== "complete"} />
+                )}
                 {visibleTools.length > 0 && (
                   <div className={cx(styles.toolChecklist, styles.traceBox)}>
                     <div className={styles.traceHead}>
@@ -904,6 +979,9 @@ export function MessageList({
                   messageId={message.id}
                   items={message.memoryWrites}
                 />
+                {!streaming && message.skillWrites?.map((item) => (
+                  <SkillWriteNote key={item.id} messageId={message.id} item={item} />
+                ))}
 
                 {!streaming && (
                   <div className={cx(styles.assistantMeta, styles.metaBar)}>

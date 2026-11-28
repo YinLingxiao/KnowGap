@@ -1,0 +1,39 @@
+.frame {
+  min-width: 0;
+}
+
+.inner {
+  display: flow-root;
+}
+
+.frame[data-widget-sized] {
+  overflow: clip;
+  transition: height var(--t-ui) var(--ease-out);
+}
+
+.frame[data-widget-phase="revealing"] [data-widget-block] {
+  animation: widget-block-in var(--t-hover) var(--ease-out) backwards;
+}
+
+.frame[data-widget-confirmed] > .inner > :first-child {
+  animation: widget-confirm var(--t-ui) var(--ease-out);
+}
+
+@keyframes widget-block-in {
+  from { opacity: 0; }
+}
+
+@keyframes widget-confirm {
+  from { outline: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: -1px; }
+  to { outline: 1px solid transparent; outline-offset: -1px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame[data-widget-sized] { transition: none; }
+  .frame[data-widget-phase="revealing"] [data-widget-block],
+  .frame[data-widget-confirmed] > .inner > :first-child { animation: none; }
+}
+
+:global(html[data-motion="reduced"]) .frame[data-widget-sized] { transition: none; }
+:global(html[data-motion="reduced"]) .frame[data-widget-phase="revealing"] [data-widget-block],
+:global(html[data-motion="reduced"]) .frame[data-widget-confirmed] > .inner > :first-child { animation: none; }

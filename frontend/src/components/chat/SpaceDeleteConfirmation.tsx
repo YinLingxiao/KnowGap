@@ -9,14 +9,17 @@ interface SpaceDeleteConfirmationProps {
   materialCount: number;
   warning: string;
   className: string;
+  label?: string;
   buttonsClassName?: string;
+  cancelClassName?: string;
   dangerClassName: string;
+  confirmLabel?: string;
   onCancel: () => void;
   onDelete: (materials?: SpaceMaterialDisposition) => Promise<boolean>;
 }
 
 export function SpaceDeleteConfirmation({
-  materialCount, warning, className, buttonsClassName, dangerClassName, onCancel, onDelete,
+  materialCount, warning, className, label, buttonsClassName, cancelClassName, dangerClassName, confirmLabel, onCancel, onDelete,
 }: SpaceDeleteConfirmationProps) {
   const { t } = useI18n();
   const choiceName = useId();
@@ -34,7 +37,7 @@ export function SpaceDeleteConfirmation({
   }
 
   return (
-    <div className={className} role="group" aria-label={t("space.deleteSpace")}>
+    <div className={className} role="group" aria-label={label ?? t("space.deleteSpace")}>
       <span>{warning}</span>
       {hasMaterials && (
         <fieldset className={styles.choices} disabled={deleting}>
@@ -50,9 +53,9 @@ export function SpaceDeleteConfirmation({
         </fieldset>
       )}
       <div className={buttonsClassName}>
-        <button type="button" disabled={deleting} onClick={onCancel}>{t("common.cancel")}</button>
-        <button type="button" disabled={deleting} className={dangerClassName} onClick={() => void confirm()}>
-          {t("common.delete")}
+        <button type="button" disabled={deleting} className={cancelClassName} onClick={onCancel}>{t("common.cancel")}</button>
+        <button type="button" disabled={deleting} className={dangerClassName} onClick={confirm}>
+          {deleting ? t("common.processing") : (confirmLabel ?? t("common.delete"))}
         </button>
       </div>
     </div>

@@ -1,0 +1,65 @@
+.items {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items li {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.row input {
+  margin: 4px 0 0;
+  accent-color: var(--accent);
+}
+
+.detail {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+
+.reason {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.missed {
+  color: var(--red);
+  font-size: var(--text-xs);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.actions button {
+  padding: 5px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.actions button:hover { background: var(--bg-hover); }
+.actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+.actions .primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); }
+.actions .primary:hover { background: var(--accent-solid-hover); }

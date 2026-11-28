@@ -20,10 +20,10 @@ function controllerHarness() {
     useCallback: (fn) => fn, useMemo: (fn) => fn(), useEffect: () => {},
   };
   const api = {
-    sendMessage(id, content, requestId, onEvent) {
-      return new Promise((resolve) => requests.push({ id, content, requestId, onEvent, resolve }));
+    sendMessage(id, content, requestId, onEvent, _signal, mode) {
+      return new Promise((resolve) => requests.push({ id, content, requestId, onEvent, resolve, mode }));
     },
-    async enqueue(id, content, requestId) { queued.push({ id, content, requestId }); return { id: 'queued-1' }; },
+    async enqueue(id, content, requestId, mode) { queued.push({ id, content, requestId, mode }); return { id: 'queued-1' }; },
     async listConversations() { return []; }, async listMemories() { return []; },
   };
   const box = { exports: {} };
@@ -93,6 +93,32 @@ test('a follow-up while generating is saved to the server queue instead of being
   } finally { h.close(); }
 });
 
+test('direct and queued sends use only the mode supplied by the composer', async () => {
+  const h = controllerHarness();
+  try {
+    h.render().setMode('plan');
+    const chat = h.render();
+    const shortcut = chat.sendTo('c1', '快捷练习');
+    const branch = chat.sendTo('thread-1', '支线追问');
+    assert.deepEqual(h.requests.map(({ id, mode }) => [id, mode]), [
+      ['c1', undefined], ['thread-1', undefined],
+    ]);
+    for (const request of h.requests) request.resolve('ended');
+    assert.deepEqual(await Promise.all([shortcut, branch]), [true, true]);
+
+    const manual = h.render().sendTo('c1', '安排学习路线', false, chat.mode);
+    start(h.requests[2], 'reply-1');
+    assert.equal(h.requests[2].mode, 'plan');
+    assert.equal(await h.render().sendTo('c1', '快捷练习'), true);
+    assert.equal(await h.render().sendTo('c1', '补充规划条件', false, chat.mode), true);
+    assert.deepEqual(h.queued.map(({ content, mode }) => [content, mode]), [
+      ['快捷练习', undefined], ['补充规划条件', 'plan'],
+    ]);
+    h.requests[2].resolve('ended');
+    assert.equal(await manual, true);
+  } finally { h.close(); }
+});
+
 test('late analysis from an older reply cannot replace the next active stream', async () => {
   const h = controllerHarness();
   try {
@@ -122,12 +148,13 @@ test('stop and revise starts immediately even before React has rendered the stop
     h.api.getConversation = async () => ({ id: 'c1', messages: [
       { id: 'reply-1', seq: 2, role: 'assistant', status: 'cancelled', content: '原回复部分' },
     ] });
-    const revision = h.render().reviseTo('c1', '新要求');
+    const revision = h.render().reviseTo('c1', '新要求', 'plan');
     for (let tick = 0; tick < 12 && h.requests.length < 2; tick++) await Promise.resolve();
     assert.deepEqual(stopped, [{ cid: 'c1', runId: 'reply-1' }]);
     assert.equal(h.queued.length, 0);
     assert.equal(h.requests.length, 2);
     assert.equal(h.requests[1].content, '新要求');
+    assert.equal(h.requests[1].mode, 'plan');
     start(h.requests[1], 'reply-2');
     h.requests[0].resolve('ended'); h.requests[1].resolve('ended');
     await Promise.all([first, revision]);

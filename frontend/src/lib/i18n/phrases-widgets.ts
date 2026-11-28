@@ -1,4 +1,7 @@
 export const widgetPhrases: Record<string, string> = {
+  "模拟流式生成": "Simulate streaming",
+  "日程写入结果": "Agenda add result",
+  "日程调整结果": "Agenda update result",
   "第 {n} 问：{text}": "Question {n}: {text}",
   "第 {n} / {total} 问": "Question {n} of {total}",
   "含小测": "Has quiz",
