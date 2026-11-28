@@ -105,35 +105,37 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
-const components: Components = {
-  pre({ children }) {
-    const child = Array.isArray(children) ? children[0] : children;
-    const className = isValidElement<{ className?: string }>(child) ? child.props.className ?? "" : "";
-    const language = /language-([\w+-]+)/.exec(className)?.[1] ?? "";
-    const code = textOf(children).replace(/\n$/, "");
-    if (language === "knowgap-widget" || language === "widget") {
-      return <div className={styles.widgetSlot}><LearningWidget rawCode={code} /></div>;
-    }
-    if (language === "knowgap-visual") {
-      return <div className={styles.widgetSlot}><VisualCard rawCode={code} /></div>;
-    }
-    return (
-      <div className={styles.codeBlock}>
-        <div className={styles.codeHead}>
-          <span className={styles.codeMeta}>
-            <span className={styles.dots} aria-hidden>
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className={styles.lang}>{language || "code"}</span>
+function codeBlock(children: ReactNode, renderWidgets: boolean) {
+  const child = Array.isArray(children) ? children[0] : children;
+  const className = isValidElement<{ className?: string }>(child) ? child.props.className ?? "" : "";
+  const language = /language-([\w+-]+)/.exec(className)?.[1] ?? "";
+  const code = textOf(children).replace(/\n$/, "");
+  if (renderWidgets && (language === "knowgap-widget" || language === "widget")) {
+    return <div className={styles.widgetSlot}><LearningWidget rawCode={code} /></div>;
+  }
+  if (renderWidgets && language === "knowgap-visual") {
+    return <div className={styles.widgetSlot}><VisualCard rawCode={code} /></div>;
+  }
+  return (
+    <div className={styles.codeBlock}>
+      <div className={styles.codeHead}>
+        <span className={styles.codeMeta}>
+          <span className={styles.dots} aria-hidden>
+            <i />
+            <i />
+            <i />
           </span>
-          <CopyButton text={code} />
-        </div>
-        <pre className={styles.pre}>{children}</pre>
+          <span className={styles.lang}>{language || "code"}</span>
+        </span>
+        <CopyButton text={code} />
       </div>
-    );
-  },
+      <pre className={styles.pre}>{children}</pre>
+    </div>
+  );
+}
+
+const components: Components = {
+  pre: ({ children }) => codeBlock(children, true),
   code({ children, className }) {
     if (!className) return <code className={styles.inline}>{children}</code>;
     return <code className={className}>{children}</code>;
@@ -152,6 +154,11 @@ const components: Components = {
       </div>
     );
   },
+};
+
+const componentsWithoutWidgets: Components = {
+  ...components,
+  pre: ({ children }) => codeBlock(children, false),
 };
 
 const remarkPlugins = [remarkGfm, ...(mathRemarkPlugins ?? [])];
@@ -211,6 +218,7 @@ function citationPlugin(sourceMap: ReadonlyMap<string, SourceReference>) {
 export interface MarkdownProps {
   text: string;
   live?: boolean;
+  renderWidgets?: boolean;
   sources?: readonly SourceReference[];
   onOpenCitation?: OpenCitation;
 }
@@ -219,15 +227,16 @@ export interface MarkdownProps {
  * 模型回复的 Markdown（GFM + $…$ / $$…$$ 公式，也认 \(…\) / \[…\]）。不渲染原始 HTML。
  * live：文字还在流式写入。学习卡片据此区分「还没写完」和「写坏了」。
  */
-export const Markdown = memo(function Markdown({ text, live = false, sources, onOpenCitation }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, live = false, renderWidgets = true, sources, onOpenCitation }: MarkdownProps) {
   const { t } = useI18n();
+  const baseComponents = renderWidgets ? components : componentsWithoutWidgets;
   const sourceMap = useMemo(() => {
     const map = new Map<string, SourceReference>();
     for (const source of sources ?? []) if (!map.has(source.label)) map.set(source.label, source);
     return map;
   }, [sources]);
   const citationComponents = useMemo<Components>(() => ({
-    ...components,
+    ...baseComponents,
     button({ node, ...props }) {
       void node;
       const label = props["data-citation-label"] as string | undefined;
@@ -242,14 +251,14 @@ export const Markdown = memo(function Markdown({ text, live = false, sources, on
         />
       );
     },
-  }), [onOpenCitation, sourceMap, t]);
+  }), [baseComponents, onOpenCitation, sourceMap, t]);
   const activeRehypePlugins = useMemo<Options["rehypePlugins"]>(() => (
     sources && onOpenCitation ? [...(rehypePlugins ?? []), citationPlugin(sourceMap)] : rehypePlugins
   ), [onOpenCitation, sourceMap, sources]);
   return (
     <div className={styles.markdown}>
       <WidgetLiveContext.Provider value={live}>
-        <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={activeRehypePlugins} components={sources && onOpenCitation ? citationComponents : components}>
+        <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={activeRehypePlugins} components={sources && onOpenCitation ? citationComponents : baseComponents}>
           {normalizeMathDelimiters(text)}
         </ReactMarkdown>
       </WidgetLiveContext.Provider>

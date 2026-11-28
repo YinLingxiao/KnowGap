@@ -775,7 +775,10 @@ export function SubjectPage({
               messages={main?.messages}
               value={chat.draftFor(mainId)}
               onChange={(value) => chat.setDraftFor(mainId, value)}
-              onSend={(source) => void chat.sendTo(mainId, chat.draftFor(mainId), false, source === "manual" ? chat.mode : null)}
+              quote={chat.quoteFor(mainId)}
+              onQuote={(text) => chat.setQuoteFor(mainId, text)}
+              onClearQuote={() => chat.clearQuote(mainId)}
+              onSend={(source) => void chat.sendTo(mainId, chat.draftFor(mainId), false, source === "manual" ? chat.mode : null, source === "manual" ? chat.quoteFor(mainId) : "")}
               onStop={() => void chat.stop(mainId)}
               onRevise={() => chat.reviseTo(mainId, chat.draftFor(mainId), chat.mode)}
               phase={chat.streamFor(mainId)?.phase ?? null}
@@ -1022,7 +1025,10 @@ export function SubjectPage({
                   messages={thread?.messages}
                   value={chat.draftFor(threadId)}
                   onChange={(value) => chat.setDraftFor(threadId, value)}
-                  onSend={() => void chat.sendTo(threadId, chat.draftFor(threadId))}
+                  quote={chat.quoteFor(threadId)}
+                  onQuote={(text) => chat.setQuoteFor(threadId, text)}
+                  onClearQuote={() => chat.clearQuote(threadId)}
+                  onSend={(source) => void chat.sendTo(threadId, chat.draftFor(threadId), false, null, source === "manual" ? chat.quoteFor(threadId) : "")}
                   onStop={() => void chat.stop(threadId)}
                   onRevise={() => chat.reviseTo(threadId, chat.draftFor(threadId))}
                   phase={threadPhase}
