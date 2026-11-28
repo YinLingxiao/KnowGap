@@ -62,6 +62,7 @@ async function setup(t, { lang = "zh", spaces = subjects, savedView, savedMode, 
   const chat = {
     conversations: [], subjects: spaces, memories: [], problems: [], streams: {},
     listLoading: false, draft: "", mode: null, setMode: noop,
+    quoteFor: () => "", setQuoteFor: noop, clearQuote: noop,
     loadSubjects: async () => spaces, messagesFor: () => null, modelKeyFor: () => null,
   };
   let setActiveId;
