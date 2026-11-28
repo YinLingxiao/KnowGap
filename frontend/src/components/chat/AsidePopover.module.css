@@ -169,8 +169,15 @@
   color: var(--text);
 }
 
-.reply :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4):first-child { margin-top: 0; }
-.reply :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4):last-child { margin-bottom: 0; }
+/* 回答气泡里的 Markdown 用和提问同一档的轻量字号，首尾不留外边距（代码块、表格、公式也一样） */
+.reply > div > div {
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.reply > div > div > :first-child { margin-top: 0; }
+.reply > div > div > :last-child { margin-bottom: 0; }
 
 .replyError {
   background: var(--red-soft);
@@ -268,6 +275,8 @@
 }
 
 .send[data-ready]:hover { background: var(--accent-solid-hover); }
+.send:not([data-ready]) { cursor: default; }
+.send:not([data-ready]):active { transform: none; }
 .send:focus-visible { outline: var(--focus-ring); }
 
 /*

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, CornerDownRight, X } from "lucide-react";
 import { useI18n } from "@/components/LanguageProvider";
+import type { Language } from "@/lib/i18n";
 import { toApiError, type ApiError } from "@/lib/api/errors";
 import { chatApi, type AsideHistoryItem } from "@/lib/chat/api";
 import { Markdown } from "./Markdown";
@@ -90,15 +91,20 @@ export function placeAside(bounds: AsideBounds, width: number, natural: number, 
 
 type Translate = (key: "aside.error.network" | "aside.error.notFound" | "aside.error.generic") => string;
 
+/** 前端自己拼的通用兜底（如「请求失败（HTTP 500）」），不是后端给的说明 */
+const CLIENT_FALLBACK = /^(请求失败（HTTP|后端返回了无法读取的数据)/;
+
 /**
- * 小窗里的报错要让人看得懂：后端给的中文说明直接用；
- * 连不上、找不到对话或只有英文的通用状态（如 FastAPI 的 "Not Found"）换成简短的中文提示。
+ * 小窗里的报错要让人看得懂，并跟随界面语言：
+ * 连不上、找不到对话按类型给固定提示；中文界面下，后端给的中文说明原样显示；
+ * 其余（英文状态如 "Not Found"、前端的通用兜底、英文界面下的中文说明）都换成简短的通用提示。
  */
-export function asideErrorText(error: ApiError, t: Translate): string {
+export function asideErrorText(error: ApiError, t: Translate, lang: Language = "zh"): string {
   if (error.kind === "network" || error.kind === "timeout") return t("aside.error.network");
   if (error.kind === "not_found") return t("aside.error.notFound");
   const message = error.message.trim();
-  return /[\u4e00-\u9fff]/.test(message) ? message : t("aside.error.generic");
+  const readable = lang === "zh" && /[\u4e00-\u9fff]/.test(message) && !CLIENT_FALLBACK.test(message);
+  return readable ? message : t("aside.error.generic");
 }
 
 function motionReduced() {
@@ -120,7 +126,7 @@ interface Turn {
 }
 
 export function AsidePopover({ conversationId, selection, anchor, onClose }: AsidePopoverProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [pending, setPending] = useState(false);
@@ -269,7 +275,7 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
         if (!controller.signal.aborted) updateAnswer((turn) => ({ ...turn, answer: turn.answer + chunk }));
       }, controller.signal);
     } catch (error) {
-      if (!controller.signal.aborted) updateAnswer((turn) => ({ ...turn, error: asideErrorText(toApiError(error), t) }));
+      if (!controller.signal.aborted) updateAnswer((turn) => ({ ...turn, error: asideErrorText(toApiError(error), t, lang) }));
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
@@ -277,6 +283,8 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
       }
     }
   }
+
+  const canSend = Boolean(question.trim()) && !pending && !closing;
 
   return createPortal(
     <div
@@ -356,7 +364,8 @@ export function AsidePopover({ conversationId, selection, anchor, onClose }: Asi
               type="button"
               className={styles.send}
               aria-label={t("aside.send")}
-              data-ready={question.trim() && !pending && !closing ? "" : undefined}
+              data-ready={canSend ? "" : undefined}
+              aria-disabled={!canSend}
               onClick={() => void ask()}
             >
               <ArrowUp size={14} aria-hidden />

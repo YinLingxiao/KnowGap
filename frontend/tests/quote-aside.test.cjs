@@ -477,10 +477,12 @@ test("aside shows both sides as bubbles, sends with the button and explains erro
   assert.equal(quotePill.getAttribute("title"), quote);
   const send = byLabel(dialog(), "发送");
   assert.equal(send.getAttribute("data-ready"), null);
+  assert.equal(send.getAttribute("aria-disabled"), "true");
   await h.click(send);
   assert.equal(h.aside.length, 0);
   await act(() => input(byLabel(dialog(), "问问这句…"), "什么意思？"));
   assert.equal(byLabel(dialog(), "发送").getAttribute("data-ready"), "");
+  assert.equal(byLabel(dialog(), "发送").getAttribute("aria-disabled"), "false");
   await h.click(byLabel(dialog(), "发送"));
   assert.equal(h.aside.length, 1);
   assert.equal(find(dialog(), (node) => node.getAttribute("class") === "ask").textContent, "什么意思？");
@@ -506,4 +508,8 @@ test("aside error text keeps readable backend messages and replaces bare English
   assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t), "aside.error.notFound");
   assert.equal(asideErrorText(new ApiError("server", "Internal Server Error", 500), t), "aside.error.generic");
   assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t), "没有可用的模型，请在设置里添加。");
+  // 前端自己拼的通用兜底和英文界面下的中文说明，都换成通用提示
+  assert.equal(asideErrorText(new ApiError("server", "请求失败（HTTP 500）", 500), t), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("model_unavailable", "没有可用的模型，请在设置里添加。"), t, "en"), "aside.error.generic");
+  assert.equal(asideErrorText(new ApiError("not_found", "Not Found", 404), t, "en"), "aside.error.notFound");
 });
