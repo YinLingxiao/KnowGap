@@ -11,7 +11,7 @@ import re
 import httpx
 
 from app.agents.llm import (
-    ChatCompletionsChat, PROVIDER_FAILURES, ProviderError, is_vertex_native, provider_headers, request_error,
+    ChatCompletionsChat, PROVIDER_FAILURES, ProviderError, is_gemini_native, provider_headers, request_error,
     shared_ssl_context, status_error,
 )
 from app.services.office_readers import Reading
@@ -68,7 +68,7 @@ async def _ocr_page_native(url: str, config, transport: httpx.AsyncBaseTransport
 
 async def _ocr_page(png: bytes, config, transport: httpx.AsyncBaseTransport | None, prompt: str = OCR_PROMPT) -> str:
     url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
-    if is_vertex_native(config.base_url):
+    if is_gemini_native(config.base_url):
         return await _ocr_page_native(url, config, transport, prompt)
     if config.auth_mode == "chatgpt":
         # ChatGPT 套餐走 Responses 接口，和对话同一个通道

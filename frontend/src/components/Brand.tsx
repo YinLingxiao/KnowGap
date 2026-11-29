@@ -13,15 +13,15 @@ export function BrandMark({ size = 24, className }: { size?: number; className?:
 
 /** Fixed vector lettering, not a system-font substitution. */
 export function BrandWordmark({ width = 112 }: { width?: number }) {
-  return <span role="img" aria-label="KnowGap" className={styles.wordmark} style={{ "--brand-width": `${width}px` } as CSSProperties} />;
+  return <span role="img" aria-label="Aporia" className={styles.wordmark} style={{ "--brand-width": `${width}px` } as CSSProperties} />;
 }
 
-/** Horizontal symbol + wordmark. The wordmark scales with the mark unless a width is given. */
-export function BrandLockup({ size = 24, wordmarkWidth }: { size?: number; wordmarkWidth?: number }) {
+/** Horizontal symbol and wordmark with matching cap heights. */
+export function BrandLockup({ size = 24, className }: { size?: number; className?: string }) {
   return (
-    <span className={styles.lockup} style={{ "--brand-gap": `${Math.round(size / 3)}px` } as CSSProperties}>
+    <span className={className ? `${styles.lockup} ${className}` : styles.lockup} style={{ "--brand-gap": `${Math.round(size / 3)}px` } as CSSProperties}>
       <BrandMark size={size} />
-      <BrandWordmark width={wordmarkWidth ?? Math.round(size * 3.9)} />
+      <BrandWordmark width={Math.round(size * 3.6)} />
     </span>
   );
 }

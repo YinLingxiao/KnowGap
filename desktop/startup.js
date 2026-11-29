@@ -10,7 +10,7 @@ function buildStartupDocument({ logoSvg, wordmarkSvg = "", dark, platform }) {
     .replace("__THEME__", dark ? "dark" : "light")
     .replace("__PLATFORM__", ["win32", "darwin", "linux"].includes(platform) ? platform : "linux")
     .replace("__STARTUP_LOGO__", mark)
-    .replace("__STARTUP_WORDMARK__", wordmarkSvg || "KnowGap");
+    .replace("__STARTUP_WORDMARK__", wordmarkSvg || "Aporia");
 }
 
 function createStartup(win, { logoPath, dark, platform }) {

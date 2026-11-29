@@ -4,7 +4,7 @@
 // 依赖全部注入，方便不启动 Electron 也能测试。
 
 const POINTER = "data-location.txt";
-// 有这些文件说明这里已经是一份 KnowGap 数据，不再从旧位置搬
+// 有这些文件说明这里已经是一份 Aporia 数据，不再从旧位置搬
 const DATA_SIGNS = ["knowgap.sqlite3", "desktop-settings.json", "data-reset.json", "ai-settings.json"];
 
 /** 指针文件由 NSIS 写成 UTF-16LE（带 BOM），也兼容手写的 UTF-8。 */

@@ -1,1 +1,1 @@
-"""KnowGap agenda: independently migrated tasks and read-only chat aggregation."""
+"""Aporia agenda: independently migrated tasks and read-only chat aggregation."""

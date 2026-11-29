@@ -22,14 +22,16 @@
 .toolbar {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
 .filter {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   margin-right: auto;
   color: var(--text-secondary);
@@ -37,13 +39,13 @@
 
 .filter select {
   height: 28px;
-  padding: 0 24px 0 8px;
+  padding: 0 20px 0 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 500;
   cursor: pointer;
   appearance: none;
@@ -60,12 +62,13 @@
 
 .filter svg {
   position: absolute;
-  right: 7px;
+  right: 5px;
   pointer-events: none;
 }
 
 .views {
   display: inline-flex;
+  flex-shrink: 0;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -75,7 +78,7 @@
 .views button {
   display: inline-grid;
   place-items: center;
-  width: 26px;
+  width: 24px;
   height: 22px;
   border-radius: 4px;
   color: var(--text-tertiary);
@@ -92,17 +95,31 @@
   color: var(--text);
 }
 
+.toolbarActions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
 .add {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
   height: 28px;
-  padding: 0 10px 0 8px;
+  padding: 0 9px 0 7px;
   border-radius: var(--radius-sm);
   background: var(--accent-solid);
   color: var(--on-accent);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.add svg {
+  flex-shrink: 0;
 }
 
 .add:hover {

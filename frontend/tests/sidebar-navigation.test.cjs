@@ -185,11 +185,11 @@ for (const rejectPanelWrite of [false, true]) {
   });
 }
 
-for (const [lang, toolLabels, sortLabel] of [
-  ["zh", ["日程", "资料", "记忆", "搜索"], "选择排序方式"],
-  ["en", ["Agenda", "Materials", "Memories", "Search"], "Choose sort order"],
+for (const [lang, toolLabels, sortLabel, removedMemoryLabels] of [
+  ["zh", ["日程", "资料", "搜索"], "选择排序方式", ["记忆", "学习记忆"]],
+  ["en", ["Agenda", "Materials", "Search"], "Choose sort order", ["Memories", "Learning memory"]],
 ]) {
-  test(`the four ${lang} tool buttons share one row and keep their existing actions in both modes`, async (t) => {
+  test(`the three ${lang} tool buttons share one row and main UI omits the learning memory entry`, async (t) => {
     const app = await setup(t, { lang });
     for (const mode of ["chat", "learn"]) {
       await app.switchMode(mode);
@@ -200,10 +200,13 @@ for (const [lang, toolLabels, sortLabel] of [
       assert.equal(toolRow.parentNode, top);
       assert.deepEqual(tools.map((button) => button.getAttribute("aria-label")), toolLabels);
       assert.deepEqual(tools.map((button) => button.getAttribute("title")), toolLabels);
-      assert.deepEqual(texts(tools), ["", "", "", ""]);
+      assert.deepEqual(texts(tools), ["", "", ""]);
       for (const label of toolLabels) {
         const matching = buttons(app.sidebar).filter((button) => button.getAttribute("aria-label") === label || button.textContent === label);
         assert.equal(matching.length, 1);
+      }
+      for (const label of removedMemoryLabels) {
+        assert.equal(all(app.tree, (node) => node.tagName === "BUTTON" && node.getAttribute("aria-label") === label).length, 0);
       }
       assert.deepEqual(buttons(listHeader).map((button) => button.getAttribute("aria-label")), [sortLabel]);
       assert.equal(app.byLabel(lang === "zh" ? "工作台" : "Workspace"), undefined);
@@ -217,14 +220,6 @@ for (const [lang, toolLabels, sortLabel] of [
       assert.ok(app.get("name", "materials"));
       assert.equal(tools[1].getAttribute("aria-current"), "page");
       assert.equal(app.visibleMode(), mode);
-
-      app.chat.loadMemories.mock.resetCalls();
-      await click(tools[2]);
-      const closeDrawer = buttons(app.tree).find((button) => button.textContent === "Close test drawer");
-      assert.ok(closeDrawer);
-      assert.deepEqual(calls(app.chat.loadMemories), [[]]);
-      assert.equal(app.visibleMode(), mode);
-      await click(closeDrawer);
     }
   });
 }

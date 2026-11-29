@@ -27,8 +27,8 @@ function writePointer(dir, target, encoding = "utf16le") {
 
 test("reads the installer's UTF-16LE pointer and a hand-written UTF-8 one", () => {
   const { fallback } = sandbox();
-  writePointer(fallback, "D:\\KnowGap Data\\中文");
-  assert.equal(readPointer(fs, path.join(fallback, POINTER)), "D:\\KnowGap Data\\中文");
+  writePointer(fallback, "D:\\Aporia Data\\中文");
+  assert.equal(readPointer(fs, path.join(fallback, POINTER)), "D:\\Aporia Data\\中文");
   writePointer(fallback, "\uFEFFE:\\学习数据\r\n", "utf8");
   assert.equal(readPointer(fs, path.join(fallback, POINTER)), "E:\\学习数据");
   assert.equal(readPointer(fs, path.join(fallback, "missing.txt")), "");
@@ -44,7 +44,7 @@ test("without a pointer the default folder is used and nothing moves", () => {
 
 test("old data moves to the chosen folder once and the pointer stays behind", () => {
   const { root, fallback, app } = sandbox();
-  const chosen = path.join(root, "D", "KnowGap Data");
+  const chosen = path.join(root, "D", "Aporia Data");
   fs.writeFileSync(path.join(fallback, "knowgap.sqlite3"), "db");
   fs.writeFileSync(path.join(fallback, "desktop-settings.json"), "{}");
   fs.mkdirSync(path.join(fallback, "logs"));
@@ -69,7 +69,7 @@ test("old data moves to the chosen folder once and the pointer stays behind", ()
 
 test("a fresh install just switches to the chosen folder", () => {
   const { root, fallback, app } = sandbox();
-  const chosen = path.join(root, "D", "KnowGap Data");
+  const chosen = path.join(root, "D", "Aporia Data");
   writePointer(fallback, chosen);
   const result = resolveDataDir({ app, fs, path });
   assert.deepEqual(result, { dir: chosen, moved: false, warning: "" });
@@ -81,7 +81,7 @@ test("an unusable chosen folder falls back to the default with a warning", () =>
   fs.writeFileSync(path.join(fallback, "knowgap.sqlite3"), "db");
   const blocker = path.join(root, "not-a-folder");
   fs.writeFileSync(blocker, "x");
-  writePointer(fallback, path.join(blocker, "KnowGap Data"));
+  writePointer(fallback, path.join(blocker, "Aporia Data"));
   const result = resolveDataDir({ app, fs, path });
   assert.equal(result.dir, fallback);
   assert.match(result.warning, /无法访问数据文件夹/);
@@ -94,7 +94,7 @@ test("an unusable chosen folder falls back to the default with a warning", () =>
 
 test("a failed copy keeps the old data and removes the half-copied files", () => {
   const { root, fallback, app } = sandbox();
-  const chosen = path.join(root, "D", "KnowGap Data");
+  const chosen = path.join(root, "D", "Aporia Data");
   fs.writeFileSync(path.join(fallback, "a.txt"), "a");
   fs.writeFileSync(path.join(fallback, "knowgap.sqlite3"), "db");
   writePointer(fallback, chosen);
@@ -128,9 +128,10 @@ test("the installer asks for a data folder, keeps it out of the install folder a
   assert.match(nsh, /!macro customPageAfterChangeDir[\s\S]*Page custom kgDataPage kgDataPageLeave/);
   assert.match(nsh, /GetDriveType\(t "D:\\"\)/, "defaults to D: when it is a fixed disk");
   assert.match(nsh, /数据文件夹不能放在安装目录/);
+  assert.match(nsh, /StrLen \$1 "\$\{KG_DATA_NAME\}"/, "suffix check follows the data folder name length");
   assert.match(nsh, /FileWriteWord \$0 65279[\s\S]*FileWriteUTF16LE \$0 \$kgDataDir/, "UTF-16LE pointer with BOM");
   assert.match(nsh, /\$\{if\} \$kgDataDir != ""/, "silent updates leave the pointer alone");
   assert.match(nsh, /\$\{if\} \$\{isUpdated\}\s+Abort/, "page skipped on updates");
-  // 卸载只删确实是 KnowGap 数据的文件夹
+  // 卸载只删确实是 Aporia 数据的文件夹
   assert.match(nsh, /FileExists\} "\$R2\\knowgap\.sqlite3"[\s\S]*RMDir \/r "\$R2"/);
 });

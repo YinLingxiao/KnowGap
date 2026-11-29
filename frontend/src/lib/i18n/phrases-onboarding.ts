@@ -20,7 +20,7 @@ export const onboardingPhrases: Record<string, string> = {
   "初次引导步骤": "Onboarding steps",
   "认识你": "About you",
   "接入模型": "Connect model",
-  "欢迎来到 KnowGap": "Welcome to KnowGap",
+  "欢迎来到 Aporia": "Welcome to Aporia",
   "先填个称呼和头像，连上模型后 AI 会通过一次简短对话记住你在学什么与喜欢的讲法。":
     "Set your name and avatar first. Once a model is connected, the AI will learn what you study and how you like explanations in a short chat.",
   "上传头像": "Upload avatar",

@@ -69,7 +69,7 @@ test('production guards, 20 second delay, 4 hour interval, fixed GitHub source a
   assert.equal(engine.allowDowngrade, false);
   assert.equal(engine.disableDifferentialDownload, false);
   await updater.check();
-  assert.deepEqual(calls[0], ['feed', { provider: 'github', owner: 'YinLingxiao', repo: 'KnowGap' }]);
+  assert.deepEqual(calls[0], ['feed', { provider: 'github', owner: 'YinLingxiao', repo: 'Aporia' }]);
   updater.dispose();
   assert.equal(timers.size, 0);
   assert.equal(engine.listenerCount('error'), 0);

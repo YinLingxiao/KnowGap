@@ -1163,7 +1163,7 @@ function ThreadList({
           {workingCount > 0 && <span className={styles.slotHint}>{Math.min(2, workingCount)}/2 执行中</span>}
         </div>
         <p>
-          当主线开始拆解问题时，KnowGap 会在这里追踪每个支线的实时状态：哪些正在执行、哪些等待你回应、哪些已解决。
+          当主线开始拆解问题时，Aporia 会在这里追踪每个支线的实时状态：哪些正在执行、哪些等待你回应、哪些已解决。
         </p>
       </div>
 

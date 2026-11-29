@@ -49,7 +49,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: LANGUAGE_SCRIPT }} />
       </head>
       <body>
-        <div className="desktop-titlebar" aria-hidden="true"><span>KnowGap</span></div>
+        <div className="desktop-titlebar" aria-hidden="true"><span>Aporia</span></div>
         <LanguageProvider>{children}</LanguageProvider>
       </body>
     </html>

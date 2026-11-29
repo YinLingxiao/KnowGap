@@ -364,12 +364,16 @@ export function Library({ subjectId, subjects, notesChars, onOpenNotes, onChange
             <List size={13} aria-hidden />
           </button>
         </div>
-        <button type="button" className={styles.add} onClick={() => setCreating(true)}>
-          <FolderPlus size={14} aria-hidden />{t("materials.newFolder")}
-        </button>
-        <button type="button" className={styles.add} onClick={() => input.current?.click()}>
-          <Plus size={14} aria-hidden />{tx("添加")}
-        </button>
+        <div className={styles.toolbarActions}>
+          <button type="button" className={styles.add} onClick={() => setCreating(true)}>
+            <FolderPlus size={13} aria-hidden />
+            <span>{t("materials.newFolder")}</span>
+          </button>
+          <button type="button" className={styles.add} onClick={() => input.current?.click()}>
+            <Plus size={13} aria-hidden />
+            <span>{tx("添加")}</span>
+          </button>
+        </div>
         <input
           ref={input} hidden multiple type="file" accept={DOCUMENT_EXTENSIONS.join(",")}
           onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length) upload(files); }}

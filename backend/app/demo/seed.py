@@ -430,7 +430,7 @@ def reset(path: Path, student_id: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="导入或清除 KnowGap 演示数据")
+    parser = argparse.ArgumentParser(description="导入或清除 Aporia 演示数据")
     parser.add_argument("--db", help="SQLite 文件路径，或桌面版 userData 目录（使用其中的 knowgap.sqlite3）")
     parser.add_argument("--student", default=DEMO_STUDENT, help="默认 demo-student-001")
     parser.add_argument("--reset", action="store_true", help="只删除本脚本写入的演示数据")

@@ -121,6 +121,14 @@ test('the menu flips below the trigger when the window has no room above it', ()
   assert.match(css, /max-height: min\(280px, var\(--picker-room, 280px\)\)/);
 });
 
+test('model picker omits the Pro tag while keeping other capability badges', () => {
+  const component = fs.readFileSync(path.join(root, 'components/chat/ModelPicker.tsx'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'components/chat/ModelPicker.module.css'), 'utf8');
+  assert.match(component, /tags\.label !== "Pro"/);
+  assert.doesNotMatch(component, /tagPro/);
+  assert.doesNotMatch(css, /\.tagPro\b/);
+});
+
 
 test('composer layout: the box holds only the input and send; tools sit below it; images upload through +', () => {
   // Windows 上 core.autocrlf=true 检出是 CRLF：统一成 \n 再按行匹配

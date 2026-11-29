@@ -13,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, SerializationInfo,
 
 from app.config import DEFAULT_CONTEXT_WINDOW, Settings
 
-ProviderPreset = Literal["openai", "deepseek", "qwen", "ark", "moonshot", "zhipu", "opencode", "vertex", "chatgpt", "custom"]
+ProviderPreset = Literal["openai", "deepseek", "qwen", "moonshot", "zhipu", "opencode", "vertex", "gemini", "chatgpt", "custom"]
+RETIRED_PRESETS = frozenset({"ark"})
 AuthMode = Literal["api_key", "adc", "chatgpt"]
 ReasoningLevel = Literal["none", "low", "medium", "high"]
 ModelLabel = Literal["新", "Pro"]
@@ -161,6 +162,12 @@ class Provider(StrictModel):
     location: str = "global"
     enabled: bool = True
     models: list[ModelEntry] = Field(default_factory=list)
+
+    @field_validator("preset", mode="before")
+    @classmethod
+    def retired_preset(cls, value):
+        # 火山方舟预设已下线；旧配置里的服务商照常可用，按自定义地址读取。
+        return "custom" if value in RETIRED_PRESETS else value
 
     @field_validator("id")
     @classmethod

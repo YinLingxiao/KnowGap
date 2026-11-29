@@ -199,7 +199,6 @@
   line-height: 1.4;
 }
 
-.tagPro,
 .defaultBadge {
   background: var(--accent-soft);
   color: var(--accent-text);

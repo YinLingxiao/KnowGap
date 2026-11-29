@@ -1,4 +1,4 @@
-﻿# 构建 KnowGap 桌面安装包：Next 静态导出 + PyInstaller 后端 + electron-builder(NSIS)
+﻿# 构建 Aporia 桌面安装包：Next 静态导出 + PyInstaller 后端 + electron-builder(NSIS)
 # 用法：powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-desktop.ps1
 [CmdletBinding()]
 param(
@@ -100,7 +100,7 @@ $required = @(
     "frontend\out\quick.html",
     "frontend\out\404.html",
     "backend\dist\knowgap\knowgap.exe",
-    "desktop\dist\win-unpacked\KnowGap.exe",
+    "desktop\dist\win-unpacked\Aporia.exe",
     "desktop\dist\win-unpacked\resources\frontend\index.html",
     "desktop\dist\win-unpacked\resources\frontend\quick.html",
     "desktop\dist\win-unpacked\resources\backend\knowgap.exe",
@@ -111,9 +111,9 @@ if ($missing) {
     throw "安装包缺少必要文件：`n$($missing -join "`n")`n请检查构建日志。"
 }
 
-$installer = Get-ChildItem (Join-Path $root "desktop\dist") -Filter "KnowGap-Setup-*.exe" |
+$installer = Get-ChildItem (Join-Path $root "desktop\dist") -Filter "Aporia-Setup-*.exe" |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $installer) { throw "没有找到 NSIS 安装包（desktop\dist\KnowGap-Setup-*.exe）。" }
+if (-not $installer) { throw "没有找到 NSIS 安装包（desktop\dist\Aporia-Setup-*.exe）。" }
 if ($installer.Length -lt 50MB) { throw "安装包体积异常（$([math]::Round($installer.Length / 1MB, 1)) MB），可能缺少后端或前端资源。" }
 $version = (Get-Content -Raw (Join-Path $root "desktop\package.json") | ConvertFrom-Json).version
 & node (Join-Path $PSScriptRoot "verify-update-artifacts.cjs") (Join-Path $root "desktop\package.json") (Join-Path $root "desktop\dist") "v$version"
@@ -123,4 +123,4 @@ Write-Host ""
 Write-Host "打包完成" -ForegroundColor Green
 Write-Host "  安装包：$($installer.FullName)"
 Write-Host "  体积：  $([math]::Round($installer.Length / 1MB, 1)) MB"
-Write-Host "  免安装：$(Join-Path $root 'desktop\dist\win-unpacked\KnowGap.exe')"
+Write-Host "  免安装：$(Join-Path $root 'desktop\dist\win-unpacked\Aporia.exe')"

@@ -162,7 +162,7 @@ def test_role_prompts_stay_within_their_length_budget():
     assert len(THREAD_ROLE_PROMPT) <= 1200
 
 def test_widget_prompt_for_none_keeps_the_existing_full_guide():
-    assert len(widget_prompt_for(None)) == 9860
+    assert len(widget_prompt_for(None)) == 9859
 
 
 def test_widget_prompt_for_practice_keeps_only_the_quiz_spec():

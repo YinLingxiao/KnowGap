@@ -33,7 +33,7 @@ def widget_prompt_for(mode: str | None) -> str:
     allow_visual = VISUAL_KEY in widgets
     capability = _WIDGET_PROMPTS["capability"]
     rendering = capability["rendering"] if allow_visual else (
-        "你的回复由 KnowGap 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）代码块，就会直接变成可点击、可操作的卡片。"
+        "你的回复由 Aporia 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）代码块，就会直接变成可点击、可操作的卡片。"
     )
     use_widgets = [capability["on_request"], capability["default_use"]] if allow_visual else []
     parts = ["\n".join([

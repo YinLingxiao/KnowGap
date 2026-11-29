@@ -438,16 +438,6 @@
   text-align: center;
 }
 
-.brandLine {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
 .greeting {
   display: flex;
   align-items: center;

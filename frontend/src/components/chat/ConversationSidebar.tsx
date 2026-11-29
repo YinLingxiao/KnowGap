@@ -4,10 +4,10 @@ import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { BrandMark, BrandWordmark } from "@/components/Brand";
+import { BrandLockup } from "@/components/Brand";
 import { createPortal } from "react-dom";
 import {
-  ArrowUpDown, BookOpen, Brain, CalendarCheck, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, FolderKanban, LayoutGrid,
+  ArrowUpDown, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, FolderKanban, LayoutGrid,
   MessageCircle, MoreHorizontal, PanelLeftClose, PenLine, Pencil, Plus, Search, Settings, Trash2, User, X,
 } from "lucide-react";
 import type { ApiError } from "@/lib/api/errors";
@@ -57,7 +57,6 @@ interface SidebarProps {
   onRename: (id: string, title: string) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onRetry: () => void;
-  onOpenMemory: () => void;
   onOpenMaterials: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
   onOpenHelp: () => void;
@@ -820,8 +819,7 @@ export function ConversationSidebar(props: SidebarProps) {
   return (
     <nav className={styles.sidebar} aria-label={t("sidebar.label")}>
       <header className={styles.brand}>
-        <BrandMark size={24} />
-        <span className={styles.brandName}><BrandWordmark width={112} /></span>
+        <BrandLockup className={styles.brandLockup} />
         <UpdateIndicator busy={generatingIds.length > 0} />
         <button className={styles.iconButton} onClick={props.onCollapse} aria-label={t("sidebar.collapse")} title={t("sidebar.collapse")}>
           <PanelLeftClose size={16} />
@@ -850,15 +848,6 @@ export function ConversationSidebar(props: SidebarProps) {
             title={t("sidebar.workspaceMaterials")}
           >
             <FolderKanban size={15} aria-hidden />
-          </button>
-          <button
-            type="button"
-            className={styles.iconButton}
-            onClick={props.onOpenMemory}
-            aria-label={t("sidebar.workspaceMemories")}
-            title={t("sidebar.workspaceMemories")}
-          >
-            <Brain size={15} aria-hidden />
           </button>
           <button
             type="button"

@@ -7,7 +7,7 @@
 
 !define KG_POINTER_DIR "$APPDATA\knowgap-desktop"
 !define KG_POINTER "$APPDATA\knowgap-desktop\data-location.txt"
-!define KG_DATA_NAME "KnowGap Data"
+!define KG_DATA_NAME "Aporia Data"
 
 ; 指针按当前用户存：所有用户安装时临时切到当前用户的 AppData
 !macro kgUserContext
@@ -76,7 +76,7 @@
       !insertmacro MUI_HEADER_TEXT "选择数据文件夹" "对话、资料、学习记忆和模型配置会保存在这里"
       nsDialogs::Create 1018
       Pop $0
-      ${NSD_CreateLabel} 0 0 100% 36u "KnowGap 的学习数据单独存放在这个文件夹，和安装目录分开：升级、重装软件都不会动到它。$\r$\n以前保存在 C 盘的数据，会在第一次启动时自动搬过来。"
+      ${NSD_CreateLabel} 0 0 100% 36u "Aporia 的学习数据单独存放在这个文件夹，和安装目录分开：升级、重装软件都不会动到它。$\r$\n以前保存在 C 盘的数据，会在第一次启动时自动搬过来。"
       Pop $0
       ${NSD_CreateText} 0 44u 76% 13u "$kgDataDir"
       Pop $kgDataInput
@@ -90,7 +90,7 @@
 
     Function kgBrowse
       ${NSD_GetText} $kgDataInput $0
-      nsDialogs::SelectFolderDialog "选择存放 KnowGap 数据的位置" "$0"
+      nsDialogs::SelectFolderDialog "选择存放 Aporia 数据的位置" "$0"
       Pop $0
       ${if} $0 != "error"
         ${NSD_SetText} $kgDataInput $0
@@ -137,7 +137,7 @@
         MessageBox MB_ICONEXCLAMATION "安装目录（$R9）不能放在数据文件夹里。请换一个数据文件夹。"
         Abort
       ${endif}
-      ; 已有别的内容、又不是 KnowGap 数据的文件夹：数据放进子文件夹，免得和别的文件混在一起
+      ; 已有别的内容、又不是 Aporia 数据的文件夹：数据放进子文件夹，免得和别的文件混在一起
       !insertmacro kgUserContext
       StrCpy $9 "${KG_POINTER_DIR}"
       !insertmacro kgRestoreContext
@@ -156,7 +156,10 @@
             FindNext $6 $7
           ${loop}
           FindClose $6
-          StrCpy $1 $0 "" -12
+          ; 取路径末尾和数据文件夹名等长的部分，看它是不是已经指向数据子文件夹
+          StrLen $1 "${KG_DATA_NAME}"
+          IntOp $1 0 - $1
+          StrCpy $1 $0 "" $1
           ${if} $8 == "1"
           ${andIf} $1 != "${KG_DATA_NAME}"
             StrCpy $0 "$0\${KG_DATA_NAME}"
@@ -188,11 +191,11 @@
 !endif
 
 ; 卸载时询问是否同时删除学习数据。升级安装（--updated）和静默卸载（/S）一律不删、不问。
-; 数据可能在安装时选的文件夹里：先按指针删它（确认里面是 KnowGap 数据才删），再删默认位置。
+; 数据可能在安装时选的文件夹里：先按指针删它（确认里面是 Aporia 数据才删），再删默认位置。
 !macro customUnInstall
   ${ifNot} ${isUpdated}
   ${andIfNot} ${Silent}
-    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "是否同时删除学习数据？$\r$\n$\r$\n包括对话、学习空间、学习记忆、日程，以及保存的模型配置（含 API Key）。$\r$\n删除后无法恢复。选「否」会保留，重新安装后可以继续使用。" /SD IDNO IDNO keepKnowGapData
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "是否同时删除学习数据？$\r$\n$\r$\n包括对话、学习空间、学习记忆、日程，以及保存的模型配置（含 API Key）。$\r$\n删除后无法恢复。选「否」会保留，重新安装后可以继续使用。" /SD IDNO IDNO keepAporiaData
     ${if} $installMode == "all"
       SetShellVarContext current
     ${endif}
@@ -216,6 +219,6 @@
     ${if} $installMode == "all"
       SetShellVarContext all
     ${endif}
-    keepKnowGapData:
+    keepAporiaData:
   ${endIf}
 !macroend

@@ -6,7 +6,7 @@
  * Placeholders use `{name}` and are replaced by `translate()`.
  */
 export const zh = {
-  "app.title": "KnowGap",
+  "app.title": "Aporia",
   "app.description": "以对话为核心的学习 Agent：解释、追问、举例与练习，并从有依据的对话中积累学习记忆。",
   "app.avatar": "学",
   "app.demoLearner": "学习者",
@@ -29,7 +29,7 @@ export const zh = {
   "common.processing": "处理中…",
 
   "sidebar.label": "侧栏",
-  "sidebar.brand": "KnowGap",
+  "sidebar.brand": "Aporia",
   "sidebar.collapse": "收起侧栏",
   "sidebar.expand": "展开侧栏",
   "sidebar.newChat": "新对话",
@@ -460,14 +460,12 @@ export const zh = {
   "model.urlSuffix": "去掉末尾的 /chat/completions，后端会自动拼接。",
   "model.provider.deepseek": "DeepSeek",
   "model.provider.qwen": "通义千问",
-  "model.provider.ark": "火山方舟",
   "model.provider.moonshot": "Kimi",
   "model.provider.zhipu": "智谱 GLM",
   "model.provider.openai": "OpenAI",
   "model.provider.custom": "自定义",
   "model.provider.deepseek.hint": "deepseek-chat",
   "model.provider.qwen.hint": "qwen-plus",
-  "model.provider.ark.hint": "接入点 ID 或模型 ID",
   "model.provider.moonshot.hint": "moonshot-v1-8k",
   "model.provider.zhipu.hint": "glm-4-flash",
   "model.provider.openai.hint": "gpt-4o-mini",
@@ -669,7 +667,7 @@ export type MessageKey = keyof typeof zh;
 export type Language = "zh" | "en";
 
 export const en: Record<MessageKey, string> = {
-  "app.title": "KnowGap",
+  "app.title": "Aporia",
   "app.description": "A conversation-first learning agent: explanations, follow-up questions, examples and practice, with learning memories built from evidence.",
   "app.avatar": "L",
   "app.demoLearner": "Learner",
@@ -692,7 +690,7 @@ export const en: Record<MessageKey, string> = {
   "common.processing": "Working…",
 
   "sidebar.label": "Sidebar",
-  "sidebar.brand": "KnowGap",
+  "sidebar.brand": "Aporia",
   "sidebar.collapse": "Collapse sidebar",
   "sidebar.expand": "Expand sidebar",
   "sidebar.newChat": "New chat",
@@ -1013,7 +1011,7 @@ export const en: Record<MessageKey, string> = {
   "space.mergedToMain": "Merged into the main line",
   "space.view": "View",
   "space.dismissNotice": "Dismiss notice",
-  "memory.notes.link": "What KnowGap remembers about you",
+  "memory.notes.link": "What Aporia remembers about you",
   "memory.notes.linkCount": "{count} items · View in settings",
   "memory.notes.linkEmpty": "View in settings",
   "memory.notes.pendingCount": "{count} pending",
@@ -1123,14 +1121,12 @@ export const en: Record<MessageKey, string> = {
   "model.urlSuffix": "Remove the trailing /chat/completions; the backend adds it.",
   "model.provider.deepseek": "DeepSeek",
   "model.provider.qwen": "Qwen",
-  "model.provider.ark": "Volcengine Ark",
   "model.provider.moonshot": "Kimi",
   "model.provider.zhipu": "Zhipu GLM",
   "model.provider.openai": "OpenAI",
   "model.provider.custom": "Custom",
   "model.provider.deepseek.hint": "deepseek-chat",
   "model.provider.qwen.hint": "qwen-plus",
-  "model.provider.ark.hint": "Endpoint ID or model ID",
   "model.provider.moonshot.hint": "moonshot-v1-8k",
   "model.provider.zhipu.hint": "glm-4-flash",
   "model.provider.openai.hint": "gpt-4o-mini",

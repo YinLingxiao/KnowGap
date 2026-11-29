@@ -123,7 +123,7 @@ def test_begin_uses_dynamic_registration_pkce_and_stable_host(oauth):
     parsed, params = begin(auth, server)
     assert parsed.geturl().startswith("https://auth.openai.com/api/accounts/authorize?")
     assert params["client_id"] == "dynamic_agent_client"
-    assert params["agent_name_hint"] == "KnowGap"
+    assert params["agent_name_hint"] == "Aporia"
     assert params["response_type"] == "code" and params["redirect_uri"] == REDIRECT
     assert params["resource"] == RESOURCE
     assert params["code_challenge_method"] == "S256" and len(params["code_challenge"]) >= 43
@@ -463,11 +463,11 @@ def test_non_chatgpt_settings_are_not_routed_to_responses(tmp_path):
 def test_oauth_callback_page_is_self_contained_and_escapes_the_message():
     from app.services.oauth_page import render_oauth_page
 
-    ok = render_oauth_page(True, "ChatGPT 已连接，可以返回 KnowGap。").decode("utf-8")
+    ok = render_oauth_page(True, "ChatGPT 已连接，可以返回 Aporia。").decode("utf-8")
     assert "授权完成" in ok and "现在可以关闭此页面" in ok and "<svg" in ok
     assert "prefers-color-scheme:dark" in ok and "prefers-reduced-motion" in ok
     bad = render_oauth_page(False, "<script>alert(1)</script>").decode("utf-8")
-    assert "授权未完成" in bad and "请回到 KnowGap 重新连接" in bad
+    assert "授权未完成" in bad and "请回到 Aporia 重新连接" in bad
     assert "<script>" not in bad and "&lt;script&gt;" in bad
     for page in (ok, bad):
         # The listener's CSP is default-src 'none'; the page may not need scripts or any outside resource.

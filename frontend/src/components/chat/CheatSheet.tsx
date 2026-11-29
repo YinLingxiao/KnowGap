@@ -280,7 +280,7 @@ export function CheatSheet({ subject, notes, initialSheet, onClose }: {
               )}
             </Quadrant>
           </div>
-          <footer className={styles.sheetFoot}>{tx("KnowGap · ①② 来自你的真实学习记录，③④ 由模型生成，请以课本为准")}</footer>
+          <footer className={styles.sheetFoot}>{tx("Aporia · ①② 来自你的真实学习记录，③④ 由模型生成，请以课本为准")}</footer>
         </article>
       </div>
     </div>,

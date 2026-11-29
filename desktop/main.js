@@ -241,7 +241,7 @@ function setupUpdater() {
       if (parent) showMain();
       const options = {
         type: "question", title: "重启并安装", buttons: ["取消", "重启并安装"], defaultId: 0, cancelId: 0,
-        message: `现在重启并安装 KnowGap ${version}？`,
+        message: `现在重启并安装 Aporia ${version}？`,
         detail: "安装会关闭主窗口、快问和后台服务，正在生成的回复会被中断。已保存的学习数据会保留。为所有用户安装时可能出现 Windows 管理员权限（UAC）提示，请确认后继续。",
       };
       const result = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
@@ -327,7 +327,7 @@ function createQuickWindow() {
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: true,
-    title: "KnowGap 快问",
+    title: "Aporia 快问",
     backgroundColor: "#00000000",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -349,7 +349,7 @@ function createQuickWindow() {
   quickWindow.webContents.on("did-fail-load", (_event, code, description, url) => {
     if (quickFallbackTried || !appOrigin || url.split("?")[0].endsWith("/quick")) return;
     quickFallbackTried = true;
-    console.warn(`[KnowGap] ${url} 加载失败（${code} ${description}），回退到 /quick`);
+    console.warn(`[Aporia] ${url} 加载失败（${code} ${description}），回退到 /quick`);
     void quickWindow.loadURL(frontendUrl("/quick"));
   });
   void quickWindow.loadURL(frontendUrl("/quick.html"));
@@ -378,15 +378,15 @@ function registerQuickShortcut() {
     try {
       if (globalShortcut.register(accelerator, toggleQuickWindow)) {
         quickShortcut = accelerator;
-        console.log(`[KnowGap] 快问浮窗快捷键：${accelerator}`);
+        console.log(`[Aporia] 快问浮窗快捷键：${accelerator}`);
         return;
       }
-      console.warn(`[KnowGap] 快捷键 ${accelerator} 注册失败（可能被系统或其他应用占用），尝试下一个`);
+      console.warn(`[Aporia] 快捷键 ${accelerator} 注册失败（可能被系统或其他应用占用），尝试下一个`);
     } catch (error) {
-      console.warn(`[KnowGap] 快捷键 ${accelerator} 注册出错：${error.message}`);
+      console.warn(`[Aporia] 快捷键 ${accelerator} 注册出错：${error.message}`);
     }
   }
-  console.warn("[KnowGap] 快问浮窗快捷键全部注册失败，可从托盘打开快问");
+  console.warn("[Aporia] 快问浮窗快捷键全部注册失败，可从托盘打开快问");
 }
 
 function displayShortcut() {
@@ -415,8 +415,8 @@ function notifyBackgroundOnce() {
   try {
     const key = displayShortcut();
     new Notification({
-      title: "KnowGap",
-      body: key ? `KnowGap 仍在后台运行，${key} 随时快问` : "KnowGap 仍在后台运行，可从托盘打开快问",
+      title: "Aporia",
+      body: key ? `Aporia 仍在后台运行，${key} 随时快问` : "Aporia 仍在后台运行，可从托盘打开快问",
       icon: path.join(__dirname, "icon.png"),
     }).show();
   } catch {
@@ -458,7 +458,7 @@ function sendTrayCommand(command) {
 function buildTrayMenu() {
   const key = displayShortcut();
   return Menu.buildFromTemplate([
-    { label: "打开 KnowGap", click: () => showMain() },
+    { label: "打开 Aporia", click: () => showMain() },
     { label: key ? `快问（${key}）` : "快问", click: () => showQuickWindow() },
     { label: `今日待办 ${trayStatus.todayCount} 项`, click: () => sendTrayCommand("open-agenda") },
     { type: "separator" },
@@ -488,7 +488,7 @@ function buildTrayMenu() {
 function refreshTrayMenu() {
   if (!tray) return;
   tray.setContextMenu(buildTrayMenu());
-  tray.setToolTip("KnowGap");
+  tray.setToolTip("Aporia");
 }
 
 function trayImage() {
@@ -500,7 +500,7 @@ function trayImage() {
 function createTray() {
   if (tray) return;
   tray = new Tray(trayImage());
-  tray.setToolTip("KnowGap");
+  tray.setToolTip("Aporia");
   tray.setIgnoreDoubleClickEvents(true);
   refreshTrayMenu();
   tray.on("click", () => toggleMain());
@@ -563,7 +563,7 @@ function createMainWindow() {
     minWidth: 900,
     minHeight: 600,
     show: false,
-    title: "KnowGap",
+    title: "Aporia",
     icon: path.join(__dirname, "icon.ico"),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1a1917" : "#fbfaf7",
     ...windowChromeOptions(process.platform, nativeTheme.shouldUseDarkColors),
@@ -606,10 +606,10 @@ async function open() {
   const exe = backendPath();
   const folder = staticPath();
   if (!fs.existsSync(exe)) {
-    throw new Error(`找不到后端程序：${exe}\n请重新安装 KnowGap。`);
+    throw new Error(`找不到后端程序：${exe}\n请重新安装 Aporia。`);
   }
   if (!fs.existsSync(path.join(folder, "index.html"))) {
-    throw new Error(`找不到前端静态资源：${folder}\n请重新安装 KnowGap。`);
+    throw new Error(`找不到前端静态资源：${folder}\n请重新安装 Aporia。`);
   }
   createMainWindow();
   try {
@@ -621,7 +621,7 @@ async function open() {
     await startup.ready;
   } catch (error) {
     // Optional animation must never prevent the application from starting.
-    console.warn("[KnowGap] 启动动效加载失败，直接打开应用", error);
+    console.warn("[Aporia] 启动动效加载失败，直接打开应用", error);
     startup?.dispose();
     startup = null;
   }
@@ -630,20 +630,20 @@ async function open() {
 
   const port = await pickPort();
   if (stopping || !mainWindow || mainWindow.isDestroyed()) return;
-  console.log(`[KnowGap] 数据目录：${app.getPath("userData")}`);
+  console.log(`[Aporia] 数据目录：${app.getPath("userData")}`);
   backend = spawn(exe, ["--port", String(port), "--static", folder], {
     env: { ...process.env, KNOWGAP_DATA_DIR: app.getPath("userData") },
     windowsHide: true,
   });
   backend.on("error", (error) => {
-    console.error("[KnowGap] 后端启动失败", error);
-    if (!stopping) dialog.showErrorBox("KnowGap", `后端启动失败：${error.message}`);
+    console.error("[Aporia] 后端启动失败", error);
+    if (!stopping) dialog.showErrorBox("Aporia", `后端启动失败：${error.message}`);
   });
   backend.on("exit", (code, signal) => {
     if (stopping) return;
     const reason = code === null ? `信号 ${signal}` : `退出码 ${code}`;
-    console.error(`[KnowGap] 后端意外退出（${reason}）`);
-    dialog.showErrorBox("KnowGap", `后端已退出（${reason}），请重启应用。`);
+    console.error(`[Aporia] 后端意外退出（${reason}）`);
+    dialog.showErrorBox("Aporia", `后端已退出（${reason}），请重启应用。`);
   });
   await waitHealth(port);
   if (stopping || !mainWindow || mainWindow.isDestroyed()) return;
@@ -654,11 +654,13 @@ async function open() {
   // The first coachmark can query IPC during loadURL; register before rendering it.
   registerQuickShortcut();
   refreshTrayMenu();
+  // Drop stale HTTP cache from prior versions on the reused local port without touching user storage.
+  await mainWindow.webContents?.session?.clearCache?.().catch(() => {});
   await mainWindow.loadURL(frontendUrl("/"));
   try {
     await startup?.finish();
   } catch (error) {
-    console.warn("[KnowGap] 启动过渡已跳过", error);
+    console.warn("[Aporia] 启动过渡已跳过", error);
   }
   startup = null;
 }
@@ -676,7 +678,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     if (dataLocation.warning) {
-      dialog.showMessageBoxSync({ type: "warning", title: "KnowGap", buttons: ["好的"], message: "数据文件夹暂时不可用", detail: dataLocation.warning });
+      dialog.showMessageBoxSync({ type: "warning", title: "Aporia", buttons: ["好的"], message: "数据文件夹暂时不可用", detail: dataLocation.warning });
     }
     // 1.0.0 正式版：先清空旧版本数据（只做一次），再读设置、启动后端
     await resetLegacyData({ dir: app.getPath("userData"), fs, dialog, session: session.defaultSession });
@@ -686,7 +688,7 @@ if (!app.requestSingleInstanceLock()) {
     setupUpdater();
     return open();
   }).catch((error) => {
-    dialog.showErrorBox("KnowGap", error.message);
+    dialog.showErrorBox("Aporia", error.message);
     quitting = true;
     stopBackend();
     app.quit();

@@ -13,7 +13,9 @@ import httpx
 from fastapi import HTTPException
 from pydantic import SecretStr, ValidationError
 
-from app.agents.llm import OPENCODE_USER_AGENT, ProviderError, is_opencode, is_vertex_native, opencode_session
+from app.agents.llm import (
+    OPENCODE_USER_AGENT, ProviderError, is_gemini_api, is_opencode, is_vertex_native, opencode_session,
+)
 from app.config import DEFAULT_CONTEXT_WINDOW, Settings
 from app.models.model_library_schemas import (
     NO_MODEL_DETAIL, URL_KEY_RESET_DETAIL, SERVICE_ROLES, PROVIDER_ID, AffectedRefs, CatalogModel,
@@ -36,7 +38,6 @@ VERTEX_MODELS = (
 _PRESET_URLS = {
     "https://api.deepseek.com/v1": ("deepseek", "DeepSeek"),
     "https://dashscope.aliyuncs.com/compatible-mode/v1": ("qwen", "通义千问"),
-    "https://ark.cn-beijing.volces.com/api/v3": ("ark", "火山方舟"),
     "https://api.moonshot.cn/v1": ("moonshot", "Kimi"),
     "https://open.bigmodel.cn/api/paas/v4": ("zhipu", "智谱 GLM"),
     "https://api.openai.com/v1": ("openai", "OpenAI"),
@@ -75,17 +76,22 @@ def infer_preset(base_url: str, auth_mode: str) -> tuple[str, str]:
         return "chatgpt", "ChatGPT 套餐"
     if is_vertex_native(base_url):
         return "vertex", "Google Vertex AI"
+    if is_gemini_api(base_url):
+        return "gemini", "Google AI Studio"
     return _PRESET_URLS.get(base_url, ("custom", "自定义"))
 
 
 VERTEX_URL_DETAIL = "Vertex Express 请使用原生地址 https://aiplatform.googleapis.com/v1/publishers/google/models，不要追加模型名或其他路径。"
+GEMINI_URL_DETAIL = "Google AI Studio 请使用原生地址 https://generativelanguage.googleapis.com/v1beta/models，不要追加模型名或其他路径。"
 
 
-def _check_vertex_url(preset: str, auth_mode: str, base_url: str) -> None:
-    # ADC roots are already pinned to the project by _candidate; an Express key needs the native root,
+def _check_google_url(preset: str, auth_mode: str, base_url: str) -> None:
+    # ADC roots are already pinned to the project by _candidate; an API key needs the native root,
     # otherwise requests silently go to /chat/completions and only fail with a 404 at chat time.
     if preset == "vertex" and auth_mode == "api_key" and not is_vertex_native(base_url):
         raise HTTPException(422, VERTEX_URL_DETAIL)
+    if preset == "gemini" and (auth_mode != "api_key" or not is_gemini_api(base_url)):
+        raise HTTPException(422, GEMINI_URL_DETAIL)
 
 
 def _blank() -> Settings:
@@ -177,6 +183,19 @@ def _candidates(payload: object, secret: str) -> list[ModelCandidate]:
     return result
 
 
+def _gemini_candidates(payload: object, secret: str) -> list[ModelCandidate]:
+    """AI Studio rows look like {"name": "models/<id>", "displayName", "supportedGenerationMethods"}."""
+    rows = []
+    for item in _items(payload):
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        methods = item.get("supportedGenerationMethods")
+        if isinstance(methods, list) and "generateContent" not in methods:
+            continue
+        rows.append({"id": item["name"].removeprefix("models/"), "display_name": item.get("displayName")})
+    return _candidates(rows, secret)
+
+
 def _entry(model_id: str, name: str) -> ModelEntry | None:
     tags = guess_tags(model_id)
     try:
@@ -251,7 +270,7 @@ class ModelLibrary:
             "base_url": body.base_url, "model": "placeholder-model", "api_key": key,
             "auth_mode": body.auth_mode, "project_id": body.project_id, "location": body.location,
         })
-        _check_vertex_url(body.preset, checked.llm_auth_mode, checked.llm_base_url)
+        _check_google_url(body.preset, checked.llm_auth_mode, checked.llm_base_url)
         with self.lock:
             data = self._state.model_copy(deep=True)
             provider = Provider(
@@ -285,7 +304,7 @@ class ModelLibrary:
                 "base_url": next_url, "model": "placeholder-model", "api_key": key_arg,
                 "auth_mode": next_auth, "project_id": next_project, "location": next_location,
             })
-            _check_vertex_url(provider.preset, checked.llm_auth_mode, checked.llm_base_url)
+            _check_google_url(provider.preset, checked.llm_auth_mode, checked.llm_base_url)
             if patch.name is not None:
                 provider.name = patch.name
             provider.base_url = checked.llm_base_url
@@ -353,6 +372,8 @@ class ModelLibrary:
             provider = self._provider(self._state, provider_id).model_copy(deep=True)
         if provider.auth_mode == "chatgpt" or provider.preset == "chatgpt":
             return self._fetch_chatgpt()
+        if provider.preset == "gemini" or is_gemini_api(provider.base_url):
+            return self._fetch_gemini(provider)
         if provider.auth_mode == "adc" or provider.preset == "vertex" or is_vertex_native(provider.base_url):
             return _builtin_vertex()
         return self._fetch_openai(provider)
@@ -719,9 +740,20 @@ class ModelLibrary:
         if is_opencode(provider.base_url):
             headers["x-opencode-session"] = opencode_session(None)
             headers["User-Agent"] = OPENCODE_USER_AGENT
+        return _candidates(self._fetch_payload(f"{provider.base_url}/models", headers), secret)
+
+    def _fetch_gemini(self, provider: Provider) -> list[ModelCandidate]:
+        # The native root itself lists models; the key travels only in the x-goog-api-key header.
+        secret = provider.api_key.get_secret_value().strip()
+        if not secret:
+            raise HTTPException(422, "请先填写密钥再拉取模型。")
+        headers = {"Accept": "application/json", "x-goog-api-key": secret}
+        return _gemini_candidates(self._fetch_payload(provider.base_url, headers, {"pageSize": 1000}), secret)
+
+    def _fetch_payload(self, url: str, headers: dict[str, str], params: dict | None = None) -> object:
         try:
             with httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=False) as client:
-                response = client.get(f"{provider.base_url}/models", headers=headers)
+                response = client.get(url, params=params, headers=headers)
         except httpx.HTTPError:
             logger.warning("拉取模型列表失败")
             raise HTTPException(502, "无法连接服务商，请检查地址和网络后重试。") from None
@@ -734,7 +766,6 @@ class ModelLibrary:
         if len(response.content) > FETCH_BYTES:
             raise HTTPException(502, "服务商返回的模型列表过大。")
         try:
-            payload = response.json()
+            return response.json()
         except ValueError:
             raise HTTPException(502, "服务商返回的模型列表无法解析。") from None
-        return _candidates(payload, secret)

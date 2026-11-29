@@ -24,12 +24,12 @@ Write-Host "SHA512 (已与 latest.yml 比较)：$($result.sha512)"
 Write-Host "SHA256 (独立计算，供负责人核对)：$($result.sha256)"
 Write-Host "说明文件：$notes"
 if ($CheckOnly) { Write-Host "仅校验完成；未调用 gh。"; return }
-Write-Host "将向公开仓库 YinLingxiao/KnowGap 创建正式 Release 并上传以上三个文件。" -ForegroundColor Yellow
+Write-Host "将向公开仓库 YinLingxiao/Aporia 创建正式 Release 并上传以上三个文件。" -ForegroundColor Yellow
 $answer = Read-Host "确认已完成安装升级验收并独占发布？输入完整标签 $Tag 确认；其他输入取消"
 if ($answer -cne $Tag) { throw "已取消，未上传。" }
 # Recheck after human confirmation to catch an accidental concurrent rebuild.
 $again = & node $verify $package $dist $Tag $result.sha256
 if ($LASTEXITCODE -ne 0) { throw "确认期间产物发生变化，已停止。" }
-& gh release create $Tag $result.installer $result.blockmap $result.manifest --repo "YinLingxiao/KnowGap" --verify-tag --title "KnowGap $Tag" --notes-file $notes
+& gh release create $Tag $result.installer $result.blockmap $result.manifest --repo "YinLingxiao/Aporia" --verify-tag --title "Aporia $Tag" --notes-file $notes
 if ($LASTEXITCODE -ne 0) { throw "gh release create 失败。检查远端是否留下未完整上传的 Release；不要直接重复发布。" }
 Write-Host "上传完成。请检查 GitHub 资源名与 latest.yml，并用旧安装版验证更新。" -ForegroundColor Green

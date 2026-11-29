@@ -15,7 +15,7 @@ function fixture(t) {
   const data = Buffer.from('unit test only, NOT an executable');
   const sha512 = crypto.createHash('sha512').update(data).digest('base64');
   const sha256 = crypto.createHash('sha256').update(data).digest('hex').toUpperCase();
-  const name = 'KnowGap-Setup-0.5.6.exe';
+  const name = 'Aporia-Setup-0.5.6.exe';
   const manifest = path.join(dir, 'latest.yml');
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '0.5.6' }));
   fs.writeFileSync(path.join(dir, name), data);
@@ -36,14 +36,14 @@ test('release preflight rejects wrong tags, metadata versions and renamed GitHub
   const f = fixture(t);
   for (const tag of ['0.5.6', 'v0.5.5', 'v0.5.6-beta.1']) assert.throws(() => verifyArtifacts({ ...f.options, tag }), /标签/);
   for (const text of [f.text.replace('version: 0.5.6', 'version: 0.5.7'),
-    f.text.replaceAll(f.name, 'KnowGap.Setup.0.5.6.exe'), f.text.replaceAll(f.name, '../KnowGap-Setup-0.5.6.exe')]) {
+    f.text.replaceAll(f.name, 'Aporia.Setup.0.5.6.exe'), f.text.replaceAll(f.name, '../Aporia-Setup-0.5.6.exe')]) {
     fs.writeFileSync(f.manifest, text);
     assert.throws(() => verifyArtifacts(f.options), /文件名/);
   }
 });
 
 test('release preflight fails closed when manifest, installer or blockmap is missing', t => {
-  for (const kind of ['latest.yml', 'KnowGap-Setup-0.5.6.exe', 'KnowGap-Setup-0.5.6.exe.blockmap']) {
+  for (const kind of ['latest.yml', 'Aporia-Setup-0.5.6.exe', 'Aporia-Setup-0.5.6.exe.blockmap']) {
     const f = fixture(t);
     fs.unlinkSync(path.join(f.dir, kind));
     assert.throws(() => verifyArtifacts(f.options));

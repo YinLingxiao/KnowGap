@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const OFFICIAL_REPO = 'YinLingxiao/KnowGap';
+const OFFICIAL_REPO = 'YinLingxiao/Aporia';
 const STABLE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 function compareVersions(a, b) {
   if (!STABLE.test(a) || !STABLE.test(b)) throw new Error('Expected a stable x.y.z version');

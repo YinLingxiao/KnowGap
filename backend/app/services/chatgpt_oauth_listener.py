@@ -44,14 +44,14 @@ class OAuthListener:
                     self.send_error(403)
                     return
                 query = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
-                ok, message = True, "ChatGPT 已连接，可以返回 KnowGap。"
+                ok, message = True, "ChatGPT 已连接，可以返回 Aporia。"
                 try:
                     listener.auth.complete(query)
                 except ProviderError as exc:
                     ok, message = False, exc.detail
                     listener.auth.last_error = exc.detail
                 except Exception:
-                    ok, message = False, "授权处理失败，请回到 KnowGap 重新连接。"
+                    ok, message = False, "授权处理失败，请回到 Aporia 重新连接。"
                     listener.auth.last_error = message
                 body = render_oauth_page(ok, message)
                 self.send_response(200)

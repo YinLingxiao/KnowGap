@@ -1,4 +1,4 @@
-"""Validation and loading for the Agent Skills bundled with KnowGap."""
+"""Validation and loading for the Agent Skills bundled with Aporia."""
 
 from dataclasses import dataclass
 from functools import lru_cache

@@ -12,7 +12,7 @@ capability:
   heading: |-
     【界面能力（必须知道）】
   rendering: |-
-    你的回复由 KnowGap 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）或 ```knowgap-visual（HTML/SVG 沙箱卡）代码块，就会直接变成可点击、可操作的控件，用户无需保存文件或打开浏览器。
+    你的回复由 Aporia 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）或 ```knowgap-visual（HTML/SVG 沙箱卡）代码块，就会直接变成可点击、可操作的控件，用户无需保存文件或打开浏览器。
   never_refuse: |-
     - 严禁说“聊天窗口里做不了可交互控件”“请复制保存成 .html 打开”之类的话；历史回复里若这样说过，那是错的，本轮直接改用控件。
   on_request: |-

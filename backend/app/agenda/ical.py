@@ -19,7 +19,7 @@ def fold(line):
 
 
 def calendar(tasks):
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//KnowGap//Agenda//ZH", "CALSCALE:GREGORIAN"]
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Aporia//Agenda//ZH", "CALSCALE:GREGORIAN"]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     for task in tasks:
         title = task["title"]
