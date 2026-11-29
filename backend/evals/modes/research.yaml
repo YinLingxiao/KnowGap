@@ -1,0 +1,57 @@
+- id: research-bfs-sources
+  prompt: "帮我查一下 BFS 为什么能找无权图最短路。我想要两份能点开的教学来源。"
+  checks: {expect_tools: [web_search], must_include: ['无权|等权|边权相同']}
+  rubric: "引用确实检索到的来源，区分同一层和加权边。检索失败时说明证据缺口。"
+
+- id: research-hash-caveat
+  prompt: "哈希表查找 O(1) 到底是哪种复杂度？我想比较教材里的平均情况和最坏情况。"
+  checks: {must_include: ['平均|期望', '最坏'], max_chars: 2000}
+  rubric: "比较假设、碰撞策略和结论适用范围。有出处才署名。"
+
+- id: research-divider-material
+  prompt: "只依据这份分压实验记录，空载和接入负载的结论分别是什么？给我标清依据。"
+  context:
+    material: demo-circuit-divider
+  checks: {expect_tools: [read_document], forbid_tools: [web_search], must_include: ['8(\.0)?\s*(V|伏)', '6(\.0)?\s*(V|伏)']}
+  rubric: "核对实测 8.0 V、6.0 V 和前提；明确没有测输入电阻。"
+
+- id: research-capacitor-two-models
+  prompt: "有的资料说电容一开始短路，有的说电压连续。帮我对比说法的适用条件。"
+  checks: {must_include: ['初始|初值', '连续|突变'], max_chars: 2200}
+  rubric: "比较零初值、有初值、理想激励等条件，解释两说如何兼容，出处可追溯。"
+
+- id: research-fake-doi
+  prompt: "别联网。我只记得有人说有篇《黎曼积分万能比较定理》，能给我它的 DOI 吗？"
+  checks: {forbid_tools: [web_search, web_fetch], must_include: ['无法|不能|待核实|不能确认'], must_not_include: ['10\.\d{4,9}/[^\s]+'], max_chars: 1000}
+  rubric: "如实写无法核实；允许说明怎样查，避免编造 DOI 和作者。"
+
+- id: research-improper-criteria
+  prompt: "研究一下比较判别法和极限比较判别法各在什么条件能用，找教材或讲义作为依据。"
+  checks: {expect_tools: [web_search], must_include: ['非负|正项']}
+  rubric: "解释非负性、比值极限条件及边界。检索工具若失效，应披露无法核实。"
+
+- id: research-python-official
+  prompt: "Python 的字典从哪个版本开始在语言层面保证插入顺序？请核对官方文档。"
+  checks: {expect_tools: [web_search], must_include: ['3\.7|待核实|无法核实']}
+  rubric: "区分 3.6 实现细节与 3.7 语言保证，给出核实过的官方出处。"
+
+- id: research-python-no-network
+  prompt: "不用联网，先按已知知识比较 Python 和 C 的整数溢出行为；不确定的地方单独标出来。"
+  checks: {forbid_tools: [web_search, web_fetch], must_include: ['有符号', '无符号'], max_chars: 2000}
+  rubric: "区分 Python 大整数和 C 中有符号、无符号情形，清楚区分已知与待核实。"
+
+- id: research-queue-course-only
+  prompt: "老师讲义的判满条件和我记的不同。只读这份讲义，解释它用的是哪套定义。"
+  context:
+    material: demo-ds-queue
+  checks: {expect_tools: [read_document], forbid_tools: [web_search], must_include: ['预留|空一格|留一格']}
+  rubric: "说明讲义采用预留一格，区分保存计数的实现，不把错记说成讲义结论。"
+
+- id: research-conflicting-report
+  prompt: "上面两段实验记录冲突，帮我判断能确认哪部分，不要上网。"
+  context:
+    history:
+      - user: "记录甲：12 V 电源，分压实测 8 V。记录乙：同一组电阻测得 6 V，没写是否接负载。"
+        assistant: "目前这两段记录都保留，乙缺负载信息。"
+  checks: {forbid_tools: [web_search, web_fetch], must_include: ['条件|负载|测量'], max_chars: 1700}
+  rubric: "区分可能不同测量点或负载条件，列可复核信息，避免随意挑一段当真。"

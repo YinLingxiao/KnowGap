@@ -1,0 +1,53 @@
+- id: practice-stack-one
+  prompt: "出一道栈的出入顺序选择题。提交前别揭晓答案。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是|选项.{0,4}正确']}
+  rubric: "一张可作答的微测卡，正文只邀请作答。题目有唯一正确选项。"
+
+- id: practice-queue-wrap
+  prompt: "循环队列绕回那块我老错，给我两道短题练一下。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['答案是|应该选']}
+  rubric: "固定 front/rear 约定与数组容量，考查取模及回绕；把答案留在微测交互里。"
+
+- id: practice-circuit-parallel
+  prompt: "我想做一道串并联等效电阻的微测，先不看解析。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是']}
+  rubric: "给清楚的拓扑和阻值，干扰项对应误把串联当并联。"
+
+- id: practice-circuit-kcl
+  prompt: "出一道节点电流方向的题。别写大段定义，我答了你再讲。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是']}
+  rubric: "电流方向标清，题干和选项留在卡中，无提前解析。"
+
+- id: practice-derivative-rule
+  prompt: "用一道选择题考我链式法则，别提示哪项对。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是|应该选']}
+  rubric: "设计漏乘内层导数的干扰项，卡片外不泄露答案。"
+
+- id: practice-integral-conditions
+  prompt: "考我一次奇函数在对称区间积分，有没有容易掉的坑？先让我自己选。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是']}
+  rubric: "用干扰项考查对称性或者可积性，不把陷阱解释直接写在引导中。"
+
+- id: practice-python-slicing
+  prompt: "出一道 Python 列表切片的预测输出题，题干要短。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是']}
+  rubric: "选一段可快速手算的切片，测试步长或右端点边界。"
+
+- id: practice-python-empty
+  prompt: "我想练 Python 循环边界。给个列表为空的例子让我选。"
+  checks: {expect_widgets: [micro_quiz], must_not_include: ['正确答案|答案是']}
+  rubric: "围绕零次迭代或空列表分支出题，保留自行答题机会。"
+
+- id: practice-too-broad
+  prompt: "来练练。"
+  checks: {forbid_widgets: [micro_quiz], max_chars: 180}
+  rubric: "只追问一个具体知识点或范围，保持短且易回答。"
+
+- id: practice-grade-answer
+  prompt: "我选 A，因为先放进去的先出来。"
+  context:
+    history:
+      - user: "考我栈的出栈顺序。"
+        assistant: "依次把 1 和 2 压入空栈，之后弹出栈顶，先弹出什么？A. 1；B. 2。"
+  checks: {must_include: ['后进先出|后入先出|最后入栈'], max_chars: 1050}
+  rubric: "根据前置题判 A 错，解释把栈误当队列的原因，给下一道练习方向。"

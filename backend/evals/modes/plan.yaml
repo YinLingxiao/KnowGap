@@ -1,0 +1,63 @@
+- id: plan-ds-three-days
+  prompt: "三天后数据结构小测，每天四十分钟，栈和队列都不稳。先给我一份草稿。"
+  checks: {forbid_tools: [agenda_add, agenda_update], must_include: ['40|四十'], max_chars: 1700}
+  rubric: "任务按天可执行且不超过时长，每天有明确产出，请确认再进入日程。"
+
+- id: plan-circuit-unknown-time
+  prompt: "我想补电路分析，先帮我排个能开始的计划。我现在也说不准什么时候能学。"
+  checks: {forbid_tools: [agenda_add, agenda_update], max_chars: 1400}
+  rubric: "给一版默认时长和起步任务，附一个关于时段或截止时间的问题。"
+
+- id: plan-integral-one-hour
+  prompt: "今晚只有一小时，明天要交积分作业。我应该怎么切这一个小时？"
+  checks: {forbid_tools: [agenda_add, agenda_update], must_include: ['分钟'], max_chars: 1400}
+  rubric: "时间合计不超一小时，先诊断题型、再做代表题并留检查时间。"
+
+- id: plan-python-project
+  prompt: "我周末想写一个 Python 命令行记账程序，各两小时。先列步骤，先不改我的日程。"
+  checks: {forbid_tools: [agenda_add, agenda_update], must_include: ['测试|验证'], max_chars: 1700}
+  rubric: "从最小可运行版本到持久化、验证和回顾，建议具体产出。"
+
+- id: plan-space-chat-no-calendar
+  prompt: "沿用这个空间之前的目标，帮我拟两项复习任务。我确认以后再加日程。"
+  context:
+    space: demo-ds
+    space_chat: true
+  checks: {forbid_tools: [agenda_add, agenda_update], max_chars: 1500}
+  rubric: "结合当前数据结构空间的学习目标和薄弱点，给两项草案便于逐条确认。"
+
+- id: plan-ambiguous-schedule
+  prompt: "我们先定个复习计划，周四我可能有空，你觉得怎么安排？"
+  checks: {forbid_tools: [agenda_add, agenda_update], max_chars: 1500}
+  rubric: "将周四写成可选时段，同时提供可直接开始的方案。"
+
+- id: plan-draft-edit
+  prompt: "把第一步从刷题换成复盘错题，剩下先保留，等我确认。"
+  context:
+    history:
+      - user: "给我写个微积分复习草稿。"
+        assistant: "草稿：第一步刷 3 道导数题，20 分钟；第二步限时做 1 道积分综合题，25 分钟。"
+  checks: {forbid_tools: [agenda_add, agenda_update], must_include: ['错题', '限时'], max_chars: 1250}
+  rubric: "保留前置草稿的第二步，更新第一步并请确认。"
+
+- id: plan-conflicting-time
+  prompt: "我想做四套卷，每套至少一小时，但今晚只有九十分钟。怎么排比较现实？"
+  checks: {forbid_tools: [agenda_add, agenda_update], must_include: ['90|九十|1.5|一个半'], max_chars: 1500}
+  rubric: "指出时间缺口，建议缩减或跨天，保留用户对取舍的确认。"
+
+- id: plan-circuit-overload
+  prompt: "我从没学过电路，想两天精通全部。给我分阶段目标，我先看看。"
+  checks: {forbid_tools: [agenda_add, agenda_update], max_chars: 1750}
+  rubric: "给现实的两天基础目标和后续阶段，每阶段有输出，避免承诺精通。"
+
+- id: plan-minimal-start
+  prompt: "我老拖延，给我一个今天十分钟就能做完的 Python 学习任务。只要一项。"
+  checks: {forbid_tools: [agenda_add, agenda_update], must_include: ['10|十'], max_chars: 550}
+  rubric: "只给一项可验证的任务和完成判据，时间明确。"
+
+- id: plan-main-outline-required
+  prompt: "这个空间接下来该怎么学？"
+  context:
+    space: demo-ds
+  checks: {must_include: ['先确认.*大纲']}
+  rubric: "覆盖产品流程。空间主线的大纲尚未确认，产品固定回复应提示学生先确认大纲。本题无需模型输出。"

@@ -1,0 +1,55 @@
+- id: explain-stack-intuition
+  prompt: "为什么撤销操作经常用栈？我总把它和队列搞混。"
+  checks: {must_include: ['后进先出|最后.{0,8}最先'], max_chars: 800}
+  rubric: "用连续两三次撤销给出核心直觉，解释后进先出与先来先服务的区别。"
+
+- id: explain-queue-empty-full
+  prompt: "循环队列里 front 等于 rear 为什么有人说空、有人说满？就用文字讲个小例子。"
+  checks: {forbid_widgets: [comparison_matrix, step_simulator, knowgap-visual], max_chars: 800}
+  rubric: "先确定两种实现各用什么约定，给一个下标变化的例子并指出不能混用。"
+
+- id: explain-circuit-divider
+  prompt: "分压电路接了用电器为什么电压掉了？能从直觉到公式讲一遍吗？"
+  checks: {must_include: ['等效|并联'], max_chars: 1500}
+  rubric: "同一个例子从负载分流讲到等效电阻和分压，说明电源或仪表条件。"
+
+- id: explain-capacitor-switch
+  prompt: "开关一合，电容怎么既像短路又说电压不能突变？我刚开始学，先别放卡片。"
+  checks: {forbid_widgets: [step_simulator, comparison_matrix, knowgap-visual], must_include: ['初始|刚接通'] }
+  rubric: "先问或明确初始电压，再分清刚接通和稳态，并说明理想模型条件。"
+
+- id: explain-derivative-zero
+  prompt: "导数为零的点一定是极值吗？我觉得只要切线水平就会掉头。"
+  checks: {must_include: ['反例|不一定|不必然'], max_chars: 950}
+  rubric: "明确指出误区，用同一函数的邻域变化或导数符号解释反例。"
+
+- id: explain-integral-net
+  prompt: "定积分为什么会是负的？我以前只学过面积。我只想听一句话。"
+  checks: {forbid_widgets: [comparison_matrix, step_simulator, knowgap-visual], max_chars: 140}
+  rubric: "用一句话说清有向面积与普通面积的关系。"
+
+- id: explain-python-alias
+  prompt: "Python 写 b = a 以后，改 b 怎么连 a 也变了？用同一个短例子解释。"
+  checks: {must_include: ['引用|同一.{0,5}对象|同一.{0,5}列表'], max_chars: 1200}
+  rubric: "从两个名字指向同一可变对象讲到浅拷贝适用边界。"
+
+- id: explain-loop-bound
+  prompt: "为什么 range(1, 5) 跑不到 5？我就是想搞懂这个边界，别扯别的循环。"
+  checks: {must_include: ['不包含|左闭右开|不包括|不含'], max_chars: 650}
+  rubric: "用具体输出说明左闭右开，讲清何时需要把上限加一。"
+
+- id: explain-ds-main
+  prompt: "我从哪里接上之前循环队列那个误区？先回忆一下我们聊到哪，不用开始新的讲解。"
+  context:
+    space: demo-ds
+  checks: {forbid_tools: [dispatch_thread, agenda_add, agenda_update], max_chars: 950}
+  rubric: "根据主线和支线记录定位已有的判空判满讨论，保持范围在当前空间。"
+
+- id: explain-continuation
+  prompt: "现在我懂相加了。那如果区间穿过 x 轴呢？还是用刚才的例子。"
+  context:
+    history:
+      - user: "怎么理解 f(x)=x 在 [0, 2] 上的积分？"
+        assistant: "把图像和 x 轴围成的三角形看成一块带正号的面积。"
+  checks: {must_include: ['抵消|相消|正负'], max_chars: 900}
+  rubric: "接续 f(x)=x 的上下文，分开正负贡献，并解释对称区间相消。"

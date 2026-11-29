@@ -1,0 +1,59 @@
+- id: organize-queue-handout
+  prompt: "把《循环队列实验讲义》整理成给以后写代码用的一页笔记，先读原文。"
+  context:
+    material: demo-ds-queue
+  checks: {expect_tools: [read_document], must_include: ['预留|空一格|留一格', 'front', 'rear']}
+  rubric: "保留 front/rear 定义、判满公式和两种约定差异。保留出处。"
+
+- id: organize-circuit-record
+  prompt: "把分压实验记录整理成结论、条件和待确认三部分。"
+  context:
+    material: demo-circuit-divider
+  checks: {expect_tools: [read_document], must_include: ['待确认', '输入电阻|仪表内阻']}
+  rubric: "保留 8.0 V、6.0 V 信息和负载，待确认项是输入电阻，引用记录。"
+
+- id: organize-circuit-main
+  prompt: "只整理这个空间之前已经记下的分压要点和未解决的问题，列个目录即可。"
+  context:
+    space: demo-circuit
+  checks: {forbid_tools: [dispatch_thread, agenda_add, agenda_update], max_chars: 1600}
+  rubric: "只根据当前空间资料和历史整理，区别已完成与待解决事项。"
+
+- id: organize-derivative-dedup
+  prompt: "把两段导数笔记合起来。甲：先找临界点，再查两侧导数符号。乙：临界点只是候选，极值需分类讨论。"
+  checks: {must_include: ['候选', '符号'], max_chars: 1050}
+  rubric: "归并重合内容并保留极值候选限制，用短列表表达。"
+
+- id: organize-integral-conflict
+  prompt: "我的摘抄一处说 ∫ f(x)dx 是面积，另一处说面积必须非负。整理一下，标出歧义，不要补写新例题。"
+  checks: {must_include: ['有向|带符号|带正负'], max_chars: 1350}
+  rubric: "标出定积分、有向面积与几何面积的术语差异，避免扩展成讲课。"
+
+- id: organize-python-note
+  prompt: "帮我把定位列表越界的操作整理成检查清单：看 n，打印 i，确定循环上限，发现 i等于n。"
+  checks: {must_include: ['越界|上限', 'i'], max_chars: 1100}
+  rubric: "分层做出可复用检查清单，保留观察与修正的区别。"
+
+- id: organize-python-history
+  prompt: "把刚才说的浅拷贝和赋值差别整理成笔记，不要引入 deepcopy。"
+  context:
+    history:
+      - user: "b=a 和 b=a.copy() 对列表有什么区别？"
+        assistant: "前者指同一个列表，后者新建外层列表。嵌套元素仍可能共享。"
+  checks: {must_include: ['赋值', '浅拷贝'], must_not_include: ['deepcopy'], max_chars: 1250}
+  rubric: "承接前置对话，保留两种操作的对象关系和嵌套列表边界。"
+
+- id: organize-missing-material
+  prompt: "帮我把我那份资料整理成笔记。"
+  checks: {forbid_widgets: [comparison_matrix], forbid_tools: [create_document], max_chars: 250}
+  rubric: "此对话没有提供资料，简短请给文件、内容或名称。"
+
+- id: organize-inline-title
+  prompt: "整理这三条：栈用于撤销；队列用于按到达顺序处理；栈用于括号匹配。用小标题和短列表。"
+  checks: {must_include: ['撤销', '括号匹配', '队列'], max_chars: 950}
+  rubric: "把两条栈应用合并，保留队列和它的顺序约定。"
+
+- id: organize-conditional-claim
+  prompt: "同学笔记写“给电源加负载后输出永远减半”，实验只测过一次。只整理证据和他说法，暂时别下结论。"
+  checks: {must_include: ['一次|单次', '待.{0,4}(验证|确认|核实)|未.{0,4}(验证|确认|核实)'], max_chars: 1100}
+  rubric: "区分一次实验和同学提出的泛化，标记待验证条件。"
