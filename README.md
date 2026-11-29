@@ -2,7 +2,7 @@
 
 <img src="frontend/public/brand/knowgap-app-icon.svg" alt="KnowGap 书页标志" width="76" />
 
-# 知隙 KnowGap
+#  Aporia·知隙 
 
 **用 AI 整理课程资料、弄懂卡住的概念、安排接下来的学习。**
 
