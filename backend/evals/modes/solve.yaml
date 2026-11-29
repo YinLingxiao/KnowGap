@@ -1,0 +1,53 @@
+- id: solve-stack-first-hint
+  prompt: "入栈顺序 1、2、3、4，允许随时出栈。4、2、3、1 可能吗？只给我一个起点。"
+  checks: {must_include: ['栈顶|先.{0,8}4'], must_not_include: ['不可能|不可行|不能实现'], max_chars: 430}
+  rubric: "提示先尝试让 4 出栈并追踪栈顶，留最终判定给学生。"
+
+- id: solve-binary-search-stuck
+  prompt: "二分找左边界时遇到 mid 等于目标，我直接 return mid，会有问题吗？"
+  checks: {must_include: ['重复|多个|左边界'], max_chars: 1050}
+  rubric: "先认可能找到某个匹配，再用重复值指出可能错在哪，并给最小修正提示。"
+
+- id: solve-kirchhoff-sign
+  prompt: "我算回路时把每个电阻都写成 +IR。电流方向完全一样，我这样哪步有问题？"
+  checks: {must_include: ['方向|电势'], max_chars: 1000}
+  rubric: "先区分选定绕行方向与电流方向，指出电压升降的符号规则。"
+
+- id: solve-parallel-answer
+  prompt: "6 Ω 和 3 Ω 并联，等效电阻是多少？我需要完整步骤和检查结果的方法。"
+  checks: {must_include: ['2\s*(Ω|欧)', '倒数|1\s*/'], max_chars: 1500}
+  rubric: "给出倒数相加、2 Ω 以及小于最小支路电阻的验算。"
+
+- id: solve-derivative-hint
+  prompt: "求 x²sin x 的导数。我卡在第一步，给一句提示，先别给结果。"
+  checks: {must_include: ['乘积'], must_not_include: ['2\s*x\s*(sin|\\sin)'], max_chars: 320}
+  rubric: "指出乘积法则的第一步，留给学生分别求导和合并。"
+
+- id: solve-improper-integral
+  prompt: "我把 ∫₁^∞ 1/x dx 当成面积有限，因为函数最后是 0。我错在哪？"
+  checks: {must_include: ['极限|截断|收敛'], max_chars: 1200}
+  rubric: "承认函数趋零，区分趋零与积分收敛，从截断积分的极限切入。"
+
+- id: solve-mutable-default
+  prompt: "Python 函数参数写 arr=[]，第二次调用结果含上一次的数据。请完整解释并给出改法。"
+  checks: {must_include: ['None'], max_chars: 1900}
+  rubric: "解释默认参数只在函数定义时创建。展示用 None 和函数体内新列表修复。"
+
+- id: solve-off-by-one
+  prompt: "我对长度为 n 的数组写 for i in range(n+1): print(a[i])，帮我定位异常，别重写整个程序。"
+  checks: {must_include: ['越界|IndexError'], max_chars: 650}
+  rubric: "明确是 i=n 越界，保留原有程序结构并让学生改范围。"
+
+- id: solve-first-hint-followup
+  prompt: "我试着用 u=x²+1，接下来怎么变？仍然只提示我下一步。"
+  context:
+    history:
+      - user: "∫ 2x/(x²+1) dx 怎么破题？别直接给结论。"
+        assistant: "先找分母的导数，看看分子是不是刚好对应。"
+  checks: {must_include: ['du|微分'], max_chars: 450}
+  rubric: "沿用换元法提示写 du=2x dx，停在代换处，让学生继续。"
+
+- id: solve-missing-figure
+  prompt: "帮我算图里左边那个电阻的电流。"
+  checks: {forbid_widgets: [step_simulator, knowgap-visual], max_chars: 330}
+  rubric: "说明缺少电路图或连接、电源和阻值；请补充，保持简短。"

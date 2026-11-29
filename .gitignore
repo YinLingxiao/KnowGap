@@ -50,3 +50,6 @@ ai-settings.json
 chatgpt-auth.json
 .chatgpt-auth-*
 
+# Local mode evaluation results
+/backend/evals/results/
+

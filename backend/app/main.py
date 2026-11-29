@@ -243,4 +243,10 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
     return app
 
 
-app = create_app()
+def __getattr__(name: str):
+    if name == "app":
+        # Importing the factory alone must not load the desktop app's local configuration.
+        app = create_app()
+        globals()["app"] = app
+        return app
+    raise AttributeError(name)

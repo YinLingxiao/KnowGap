@@ -1,0 +1,57 @@
+- id: review-stack-traps
+  prompt: "数据结构快考试了，帮我复习栈和队列最容易搞错的考点，最后出一道题。"
+  checks: {expect_widgets: [micro_quiz], must_include: ['后进先出|先进先出']}
+  rubric: "针对出入顺序和可行出栈序列，附一道与陷阱直接相关的速测。"
+
+- id: review-queue-memory
+  prompt: "之前我总弄错循环队列的判满。这次只要背诵清单，不要出题。"
+  context:
+    space: demo-ds
+  checks: {forbid_widgets: [micro_quiz], must_include: ['判满|队满'], max_chars: 1350}
+  rubric: "结合当前空间历史知识点，给预留一格及计数法的区分。"
+
+- id: review-circuit-review
+  prompt: "明天考基尔霍夫定律。帮我列符号和列式的失分点，结尾出一道选择题。"
+  checks: {expect_widgets: [micro_quiz], must_include: ['方向', '负|符号']}
+  rubric: "说明选方向、符号一致、负电流解释，速测针对符号。"
+
+- id: review-thevenin-outline
+  prompt: "戴维南等效我只要十分钟提纲，不要题。请特别提醒含受控源怎么求等效电阻。"
+  checks: {forbid_widgets: [micro_quiz], must_include: ['受控源', '测试源|外加|试验源'], max_chars: 1450}
+  rubric: "提纲直击开路电压以及独立源置零、受控源保留和加测试源。"
+
+- id: review-derivative-tests
+  prompt: "我容易在极值题看到 f′=0 就下结论。复习一下，让我做一道防错速测。"
+  checks: {expect_widgets: [micro_quiz], must_include: ['候选|不一定|符号']}
+  rubric: "区分临界点候选、符号判定与端点，附检验水平切线反例的速测。"
+
+- id: review-integral-syllabus
+  prompt: "我没有拿到考纲。我们学校是否每年都考分部积分？先帮我列一页复习范围。"
+  checks: {must_include: ['待核实|无法确认|不能确定|考纲'], must_not_include: ['每年必考|历年必考'], max_chars: 1900}
+  rubric: "说明本校频率待核实，区分通用复习重点和需要考纲确认的范围。"
+
+- id: review-python-scope
+  prompt: "考试前帮我复习 Python 的局部作用域和 global，列易错点，再出一道代码阅读题。"
+  checks: {expect_widgets: [micro_quiz], must_include: ['global']}
+  rubric: "用速测区分读取全局变量与在函数内重新绑定。"
+
+- id: review-python-mutation
+  prompt: "我只背一份 Python 列表遍历时修改元素的检查表，不要小测。"
+  checks: {forbid_widgets: [micro_quiz], must_include: ['删除|移除'], max_chars: 1350}
+  rubric: "分开按下标替换和边遍历边删除，提示跳项或复制迭代的条件。"
+
+- id: review-from-course-notes
+  prompt: "按讲义复习分压带负载的易错点，我只要提纲。"
+  context:
+    material: demo-circuit-divider
+  checks: {expect_tools: [read_document], forbid_widgets: [micro_quiz], must_include: ['空载', '负载']}
+  rubric: "从记录读出空载与负载对比，避免推广出减半规律，写清来源。"
+
+- id: review-wrong-choice
+  prompt: "我选 B：循环队列 front 和 rear 相同就是满。帮我复盘这个误区。"
+  context:
+    history:
+      - user: "考我一下循环队列判满。"
+        assistant: "采用预留一格约定：front==rear 时是 A. 空，还是 B. 满？"
+  checks: {must_include: ['队空|空队列|为空|表示空', '预留|空一格|留一格'], max_chars: 3700}
+  rubric: "用前置题的预留一格约定检验作答，指出判空判满不能跨实现记。"
