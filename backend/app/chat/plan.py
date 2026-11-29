@@ -5,14 +5,21 @@ import json
 from app.memory.store import new_id, now
 
 STATUSES = {"pending", "in_progress", "awaiting_learner", "done", "skipped"}
+RESEARCH_STEP_PREFIX = "research-"
+
+
+def is_research_step(step: dict) -> bool:
+    step_id = step.get("id")
+    return isinstance(step_id, str) and step_id.startswith(RESEARCH_STEP_PREFIX)
 
 
 def brief(plan: dict) -> dict | None:
-    if not plan["steps"]:
+    steps = [step for step in plan["steps"] if not is_research_step(step)]
+    if not steps:
         return None
     return {
-        "steps": [{k: step[k] for k in ("id", "title", "status", "note")} for step in plan["steps"]],
-        "progress": f'{sum(s["status"] in {"done", "skipped"} for s in plan["steps"])}/{len(plan["steps"])}',
+        "steps": [{k: step[k] for k in ("id", "title", "status", "note")} for step in steps],
+        "progress": f'{sum(s["status"] in {"done", "skipped"} for s in steps)}/{len(steps)}',
     }
 
 
@@ -114,6 +121,23 @@ class PlanStore:
             plan, _ = self._sync_threads(db, plan, events, owner)
             return self._public(plan)
 
+    def set_research_progress(self, conversation_id, student_id, message_id: str, steps: list[dict]) -> dict:
+        """Keep the latest research steps alongside the learner's existing plan."""
+        with self.store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            old, events, _ = self._load(db, conversation_id, student_id)
+            prior = {step["id"]: step for step in old["steps"] if is_research_step(step)}
+            latest = []
+            for index, item in enumerate(steps):
+                step_id = f"{RESEARCH_STEP_PREFIX}{message_id}-{index}"
+                latest.append({
+                    **prior.get(step_id, {}), **item, "id": step_id, "note": "", "thread_id": None,
+                    "completed_message_id": message_id if item["status"] == "done" else None,
+                })
+            learning = [step for step in old["steps"] if step["id"] not in prior]
+            plan, _ = self._save(db, old, [*latest, *learning], events)
+            return plan
+
     def context(self, conversation_id, student_id, *, consume=True):
         with self.store.connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -132,12 +156,19 @@ class PlanStore:
         return value.strip()
 
     def update(self, conversation_id, student_id, items, message_id=None, user_message_id=None):
-        if not isinstance(items, list) or not 1 <= len(items) <= 8:
+        if not isinstance(items, list):
+            raise ValueError("steps 必须包含 1~8 步。")
+        items = [item for item in items if not (isinstance(item, dict) and is_research_step(item))]
+        if not 1 <= len(items) <= 8:
             raise ValueError("steps 必须包含 1~8 步。")
         with self.store.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             old, events, owner = self._load(db, conversation_id, student_id)
             old, events = self._sync_threads(db, old, events, owner)
+            research_steps = []
+            learning_steps = []
+            for step in old["steps"]:
+                (research_steps if is_research_step(step) else learning_steps).append(step)
             seq = self._user_seq(db, conversation_id, user_message_id)
             waiting_seq = self._user_seq(db, conversation_id, None)
             steps, rejected, matched = [], [], set()
@@ -154,7 +185,7 @@ class PlanStore:
                 note = item.get("note", "")
                 if not isinstance(note, str) or len(note) > 120:
                     raise ValueError("note 必须不超过 120 字。")
-                prior = next((s for s in old["steps"] if
+                prior = next((s for s in learning_steps if
                               (s["id"] == item["id"] if item.get("id") else s["title"] == title)
                               and s["id"] not in matched), None)
                 if prior:
@@ -191,7 +222,7 @@ class PlanStore:
                 else:
                     step.pop("_awaiting_seq", None)
                 steps.append(step)
-            plan, changes = self._save(db, old, steps, events, message_id)
+            plan, changes = self._save(db, old, [*research_steps, *steps], events, message_id)
             return {"plan": plan, "rejected_changes": rejected, "plan_changes": changes}
 
     @staticmethod

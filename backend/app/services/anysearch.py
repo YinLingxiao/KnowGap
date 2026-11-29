@@ -18,10 +18,16 @@ class AnySearchClient:
         self.transport = transport
         self.key_source = key_source
 
+    def _key(self) -> str:
+        # 设置页里保存的密钥优先，其次才是环境变量 / .env。
+        return ((self.key_source() if self.key_source else '') or self.settings.anysearch_api_key.get_secret_value()).strip()
+
+    def has_key(self) -> bool:
+        return bool(self._key())
+
     async def search(self, query: str, limit: int = 5) -> WebSearchResponse:
         headers = {'Accept': 'application/json'}
-        # 设置页里保存的密钥优先，其次才是环境变量 / .env。
-        key = ((self.key_source() if self.key_source else '') or self.settings.anysearch_api_key.get_secret_value()).strip()
+        key = self._key()
         if key:
             headers['Authorization'] = 'Bearer ' + key
         try:

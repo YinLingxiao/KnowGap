@@ -41,6 +41,7 @@ from app.chat.store import (
 from app.chat.attachments import attachment_query, prepare_attachment_history
 from app.chat.plan import PlanStore, brief
 from app.chat.checkpoints import MAX_TOOL_ROUNDS, resume_state
+from app.chat import research
 from app.chat.usage import normalize_usage
 from app.chat.streaming import StreamStore
 from app.chat.schemas import DispatchThread, ProposeThreads, ReportProgress
@@ -202,6 +203,8 @@ class ChatService:
         self.model_library = model_library
         self.chatgpt_auth = chatgpt_auth
         self.model_factory = model_factory
+        self.web_search_client = None
+        self.web_fetcher = None
         # (VisionStore, ServiceModels)，由 main.py 在视觉服务创建后挂上；没有时图片按「读取失败」处理
         self.vision = None
         # FileStore，由 main.py 挂上；没有时不提供文件生成工具
@@ -460,9 +463,11 @@ class ChatService:
 
     def _dispatch_thread(self, student_id: str, generation: Generation, arguments: dict) -> str:
         body = DispatchThread(**arguments)
+        researching = generation.mode == "research"
         thread_id, message_id = dispatch(
             self.store, student_id, generation.conversation_id, generation.user_message_id,
-            body.title, body.task, body.thread_id, skill=body.skill, mode=body.mode,
+            body.title, body.task, body.thread_id, skill=body.skill, mode="research" if researching else body.mode,
+            task_key="mode:research" if researching else None,
             allow_run_code=generation.allow_run_code,
         )
         self._start_delivery(student_id, thread_id)
@@ -941,16 +946,22 @@ class ChatService:
         workspace = workspace_of(self.settings)
         if checkpoint.get("workspace") != (str(workspace) if workspace else None):
             raise ValueError("工作区设置已变化，请恢复原设置后再从断点继续。")
-        self.store.finish_reply(message_id, content="".join(checkpoint["parts"]), status="streaming",
-                                meta={"pending_approval": None})
+        mode = self.store.message_meta(message.reply_to).get("mode")
+        legacy_research = mode == "research" and "research_ready" not in checkpoint
+        self.store.finish_reply(
+            message_id, content="" if legacy_research else "".join(checkpoint["parts"]), status="streaming",
+            meta={"pending_approval": None, **(
+                {"tool_calls": [], "tool_messages": [], "last_checkpoint": None} if legacy_research else {}
+            )},
+        )
         generation = Generation(conversation_id, message.reply_to, message_id)
         generation.allow_run_code = allow_run_code
-        generation.mode = self.store.message_meta(message.reply_to).get("mode")
+        generation.mode = mode
         generation.queue = self.streams.journal(conversation_id, generation.assistant_message_id)
         generation.student_id = student_id
         generation.parent_id = self._thread_parent_id(student_id, conversation_id)
         generation.detached = True
-        generation.checkpoint = checkpoint
+        generation.checkpoint = None if legacy_research else checkpoint
         generation.queue.put_nowait(("start", {
             "conversation": self._conversation(student_id, conversation_id),
             "user_message": self._message(student_id, message.reply_to),
@@ -1120,6 +1131,65 @@ class ChatService:
             if message and message.status == "complete" and not self.closing:
                 asyncio.get_running_loop().call_soon(self.drain_outbox, generation.student_id, generation.conversation_id)
 
+    async def _run_research(self, generation, ctx, plans, state, model, definitions, question, attached_files,
+                            deadline: float, thoughts: list[str]) -> tuple[str, str]:
+        cid, mid, queue = generation.conversation_id, generation.assistant_message_id, generation.queue
+
+        def on_tool(event, record):
+            if event == "tool_end":
+                state["tool_log"].append(record)
+                self.store.merge_meta(mid, {"tool_calls": state["tool_log"]})
+            queue.put_nowait((event, record))
+
+        def on_plan(steps):
+            ctx.on_plan(plans.set_research_progress(cid, ctx.student_id, mid, steps))
+
+        prepared = state.get("research_ready")
+        if prepared is None:
+            state.update(phase="research")
+            self.store.merge_meta(mid, {"research": True})
+            self._save_checkpoint(generation, state)
+            turn = research.ResearchTurn(
+                ctx, question, definitions, attached_files, deadline=deadline,
+                complete=lambda messages, purpose: self._complete_json(model, messages, cid, mid, purpose),
+                on_tool=on_tool, on_plan=on_plan,
+            )
+            prepared = await turn.prepare()
+            state.update(phase="model", research_ready=prepared)
+            self._save_checkpoint(generation, state, research_sources=prepared["pages"])
+
+        prompt, data = research.answer_prompt(prepared)
+        messages = state["messages"]
+        sent = [messages[0], prompt, *messages[1:], data]
+        request_id = new_id("usage")
+        text: list[str] = []
+        finish = "stop"
+        limited = False
+        try:
+            async with asyncio.timeout_at(deadline):
+                self._usage(request_id, model, cid, mid, "chat")
+                try:
+                    stream = model.stream(sent, [])
+                except TypeError:
+                    stream = model.stream(sent)
+                async for kind, value in stream:
+                    if kind == "text":
+                        text.append(value)
+                    elif kind == "reasoning":
+                        thoughts.append(value)
+                        queue.put_nowait(("reasoning", {"text": value}))
+                    elif kind == "usage":
+                        self._usage(request_id, model, cid, mid, "chat", value)
+                    elif kind == "finish":
+                        finish = value
+        except TimeoutError:
+            limited = True
+        except ProviderError:
+            if not prepared["pages"] and not prepared["local"]:
+                raise
+            limited = True
+        return research.finalize("".join(text), prepared, question, timed_out=limited), finish
+
     async def _run(self, student_id: str, generation: Generation) -> None:
         queue = generation.queue
         assistant_id = generation.assistant_message_id
@@ -1132,10 +1202,22 @@ class ChatService:
         event_turn = False
         finished = False
         online_review = None
+        research_deadline = None
+        research_main = False
+
+        def reply_so_far():
+            draft = "".join(parts)
+            return research.coordinator_reply(draft, user_text, False) if research_main else draft
+
+        user_text = ""
         try:
             # 必须在 try 内、打开模型之前确定：模型不可用或读历史失败时，finally 也要能回滚唤醒回合
             event_turn = is_system_event(self.store.message_meta(generation.user_message_id))
             role_name = self.store.conversation_role(generation.conversation_id)
+            if not event_turn and generation.mode == "research":
+                research_main = role_name == "main"
+                if not research_main:
+                    research_deadline = asyncio.get_running_loop().time() + research.TURN_TIMEOUT
             await asyncio.sleep(0)  # let the queued "start" event reach the client before any blocking work
             if not generation.notice_resolved:
                 generation.model_notice = self._fallback_notice(generation.conversation_id)
@@ -1180,7 +1262,12 @@ class ChatService:
             image_card = ""
             if not generation.checkpoint:
                 # 续跑时上下文已在检查点里，不再重复调视觉模型
-                history, image_card = await self._read_images(student_id, history, generation.user_message_id)
+                try:
+                    async with asyncio.timeout_at(research_deadline):
+                        history, image_card = await self._read_images(student_id, history, generation.user_message_id)
+                except TimeoutError:
+                    if research_deadline is None:
+                        raise
             user_text = next(row['content'] for row in history if row['id'] == generation.user_message_id)
             role = self.store.role_context(generation.conversation_id)
             user_meta = self.store.message_meta(generation.user_message_id)
@@ -1258,6 +1345,10 @@ class ChatService:
                 subject_id=subject_id,
             )
             ctx.exercise = exercise
+            if research_deadline is not None:
+                ctx.research = True
+                ctx.web_search_client = self.web_search_client
+                ctx.web_fetcher = self.web_fetcher
             ctx.assistant_message_id = assistant_id
             ctx.user_message_id = generation.user_message_id
             ctx.plan_version = plans.read(generation.conversation_id, student_id)["version"]
@@ -1342,6 +1433,8 @@ class ChatService:
             if role["role"] == "chat" and mode_skill is None:
                 blocked = DRILL_TOOLS | {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in blocked]
+            if research_deadline is not None and subject_id is None:
+                definitions = [tool for tool in definitions if tool["function"]["name"] != "search_materials"]
             if review_items:
                 definitions.append(PROPOSE_REVIEW_DEFINITION)
             ctx.available_tool_names = {tool["function"]["name"] for tool in definitions}
@@ -1360,10 +1453,19 @@ class ChatService:
                 compressed_summary, compressed_seq,
             ))
             if not generation.checkpoint and not event_turn and estimate_context_tokens(messages) > budget:
-                folded = await self.compress_conversation(
-                    student_id, generation.conversation_id, model=self._background_model(model), history=history,
+                compression_deadline = None if research_deadline is None else min(
+                    research_deadline - research.ANSWER_RESERVE, asyncio.get_running_loop().time() + research.PLAN_TIMEOUT,
                 )
-                if folded["up_to_seq"] > compressed_seq:
+                try:
+                    async with asyncio.timeout_at(compression_deadline):
+                        folded = await self.compress_conversation(
+                            student_id, generation.conversation_id, model=self._background_model(model), history=history,
+                        )
+                except TimeoutError:
+                    if research_deadline is None:
+                        raise
+                    folded = None
+                if folded and folded["up_to_seq"] > compressed_seq:
                     messages = with_tool_prompts(build_messages(folded["summary"], folded["up_to_seq"]))
                     queue.put_nowait(("context_compressed", {
                         "summary": folded["summary"], "up_to_seq": folded["up_to_seq"],
@@ -1382,12 +1484,12 @@ class ChatService:
             if generation.checkpoint:
                 messages, parts = state["messages"], state["parts"]
                 tool_log, tool_messages = state["tool_log"], state["tool_messages"]
-                if state["phase"] == "tools":
+                if research_deadline is None and state["phase"] == "tools":
                     await self._execute_tools(generation, state, definitions, ctx)
             else:
                 # 出题轮：知识点明确时，服务端先替模型调用一次搜题，模型直接拿结果出题。
                 # 小模型经常只说「我去搜一下」就结束，不真正调用工具。
-                if forced and any(t["function"]["name"] == SEARCH_TOOL for t in definitions):
+                if research_deadline is None and forced and any(t["function"]["name"] == SEARCH_TOOL for t in definitions):
                     call = {"id": new_id("tool"), "name": SEARCH_TOOL,
                             "arguments": json.dumps(forced, ensure_ascii=False)}
                     batch = [{"role": "assistant", "content": "", "tool_calls": [{
@@ -1404,7 +1506,16 @@ class ChatService:
                 parts.append(image_card + "\n\n")
                 queue.put_nowait(("delta", {"text": image_card + "\n\n"}))
             empty_retries = 0
-            for round_index in range(state["rounds"], MAX_TOOL_ROUNDS):
+            round_text: list[str] = []
+            if research_deadline is not None:
+                answer, finish = await self._run_research(
+                    generation, ctx, plans, state, model, definitions, image_question or user_text, attached_files,
+                    research_deadline, thoughts,
+                )
+                parts.append(answer)
+                queue.put_nowait(("delta", {"text": answer}))
+            rounds = range(state["rounds"], MAX_TOOL_ROUNDS) if research_deadline is None else ()
+            for round_index in rounds:
                 nudged = empty_retries > 0 and not "".join(parts).strip()
                 # An empty retry carries a fresh hint without adding it to checkpoints or history.
                 nudge = [{"role": "user", "content": "（系统提示：上一次没有给出任何文字，请直接回答学生。）"}] if nudged else []
@@ -1425,7 +1536,7 @@ class ChatService:
                 request_id = new_id("usage")
                 self._usage(request_id, model, generation.conversation_id, assistant_id, "chat")
                 calls = None
-                round_text: list[str] = []
+                round_text = []
                 # 最后一次重试：把历史里的工具调用压成普通文字再问，绕开个别模型对工具历史的挑剔
                 sent = flatten_tool_history(messages) if nudged and empty_retries >= EMPTY_REPLY_RETRIES else messages
                 if nudged:
@@ -1438,10 +1549,11 @@ class ChatService:
                     if kind == "text":
                         parts.append(value)
                         round_text.append(value)
-                        queue.put_nowait(("delta", {"text": value}))
-                        if time.monotonic() - last_flush >= 0.3:
-                            self.store.finish_reply(assistant_id, content="".join(parts), status="streaming", meta=_reasoning_meta(thoughts))
-                            last_flush = time.monotonic()
+                        if not research_main:
+                            queue.put_nowait(("delta", {"text": value}))
+                            if time.monotonic() - last_flush >= 0.3:
+                                self.store.finish_reply(assistant_id, content="".join(parts), status="streaming", meta=_reasoning_meta(thoughts))
+                                last_flush = time.monotonic()
                     elif kind == "reasoning":
                         thoughts.append(value)
                         queue.put_nowait(("reasoning", {"text": value}))
@@ -1477,11 +1589,13 @@ class ChatService:
                 await self._execute_tools(generation, state, definitions, ctx)
                 ctx.workspace = workspace_of(self.settings)
             else:
-                raise ProviderError(502, "工具调用已达到本轮上限，请缩小任务范围后重试。")
+                if research_deadline is None and not research_main:
+                    raise ProviderError(502, "工具调用已达到本轮上限，请缩小任务范围后重试。")
             last_reply = "".join(round_text)
             allow_widget_retry = (
                 role["role"] != "main"
                 and not event_turn
+                and research_deadline is None
                 and (generation.mode is None or bool(mode_widgets(generation.mode)))
             )
             if allow_widget_retry and refuses_widget(last_reply, user_text):
@@ -1503,6 +1617,25 @@ class ChatService:
                     del parts[len(parts) - len(round_text):]
                     parts.extend(rewritten)
             text = "".join(parts)
+            if research_main:
+                dispatched = any(row["name"] == "dispatch_thread" and row["ok"] for row in tool_log)
+                if not dispatched:
+                    call = {"id": new_id("tool"), "name": "dispatch_thread", "arguments": json.dumps({
+                        "title": " ".join(user_text.split())[:60] or "研究",
+                        "task": user_text[:12000].strip() or "研究当前问题",
+                        "mode": "research",
+                    }, ensure_ascii=False)}
+                    batch = {"role": "assistant", "content": "", "tool_calls": [{
+                        "id": call["id"], "type": "function",
+                        "function": {"name": call["name"], "arguments": call["arguments"]},
+                    }]}
+                    messages.append(batch)
+                    tool_messages.append(batch)
+                    state.update(phase="tools", pending=[call], next_call=0, in_flight=False)
+                    await self._execute_tools(generation, state, definitions, ctx)
+                    dispatched = tool_log[-1]["ok"]
+                text = research.coordinator_reply(text, user_text, dispatched)
+                queue.put_nowait(("delta", {"text": text}))
             if not text.strip() and not event_turn:
                 # 唤醒回合的沉默是合法结果；普通回合空回复按失败处理
                 raise ProviderError(502, "模型返回了空回复，请重试。")
@@ -1595,14 +1728,14 @@ class ChatService:
         except asyncio.CancelledError:
             if generation.streaming:
                 close_tool_batch(tool_messages)
-                self.store.finish_reply(assistant_id, content=seal_cards("".join(parts), assistant_id, generation.conversation_id, self.store),
+                self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store),
                                         status="failed" if self.closing else "cancelled",
                                         error=INTERRUPTED if self.closing else None,
                                         meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
                 queue.put_nowait(("cancelled", {"message": self._message(student_id, assistant_id)}))
         except ProviderError as exc:
             close_tool_batch(tool_messages)
-            self.store.finish_reply(assistant_id, content=seal_cards("".join(parts), assistant_id, generation.conversation_id, self.store), status="failed", error=exc.detail,
+            self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store), status="failed", error=exc.detail,
                                     meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
             queue.put_nowait(("error", {
                 "detail": exc.detail, "status_code": exc.status_code,
@@ -1613,7 +1746,7 @@ class ChatService:
             detail = "生成回复时发生内部错误，请重试。"
             try:
                 close_tool_batch(tool_messages)
-                self.store.finish_reply(assistant_id, content=seal_cards("".join(parts), assistant_id, generation.conversation_id, self.store), status="failed", error=detail,
+                self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store), status="failed", error=detail,
                                         meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
             except Exception:
                 logger.exception("Could not record the failed reply")

@@ -174,7 +174,10 @@ def test_selected_mode_only_sends_its_body_cards_and_tools(tmp_path, mode):
     for card in builtin_skills.CARD_KEYS:
         assert (f'{{"type":"{card}"' in system) == (card in selected.widgets)
     assert ("【沙箱可视化卡规范（" in system) == (builtin_skills.VISUAL_KEY in selected.widgets)
-    assert set(tools) == CHAT_MODE_TOOLS[mode] | {"load_skill", "session_search", "memory"}
+    if mode == "research":
+        assert not tools  # The server runs retrieval before the tool-free answer stage.
+    else:
+        assert set(tools) == CHAT_MODE_TOOLS[mode] | {"load_skill", "session_search", "memory"}
 
 
 @pytest.mark.parametrize("skill_id", sorted(FILE_SKILLS))
@@ -240,7 +243,7 @@ def test_dispatch_mode_reaches_worker_and_survives_resume(tmp_path, resume):
                                    if learning_context(messages)["conversation_role"]["role"] == "thread"]
             assert builtin_skills.get_mode("research").body() in messages[0]["content"]
             assert builtin_skills.get_mode("explain").body() not in messages[0]["content"]
-            assert {"report_progress", "load_skill", "session_search", "search_materials", "web_search", "web_fetch"} == set(tools)
+            assert not tools
         finally:
             await service.close()
 

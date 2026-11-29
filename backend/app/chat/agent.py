@@ -239,9 +239,10 @@ def dialogue(
         if row["status"] == "failed":
             continue
         meta = json.loads(row["meta_json"])
-        tool_turns = meta.get("tool_messages", []) if include_tools else []
+        replay_tools = include_tools and not meta.get("research")
+        tool_turns = meta.get("tool_messages", []) if replay_tools else []
         # Older replies stored only cards. Restore their inputs/results as complete pairs too.
-        if include_tools and not tool_turns:
+        if replay_tools and not tool_turns:
             for call in meta.get("tool_calls", []):
                 tool_turns.extend([
                     {"role": "assistant", "content": "", "tool_calls": [{

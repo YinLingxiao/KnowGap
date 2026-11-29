@@ -629,13 +629,17 @@ class PageFetcher:
         return bool(addresses) and all(_public_ip(a) for a in addresses)
 
     async def fetch(self, url: str) -> str | None:
-        """失败一律返回 None，不抛异常。"""
+        page = await self.fetch_page(url)
+        return page[1] if page else None
+
+    async def fetch_page(self, url: str) -> tuple[str, str] | None:
+        """返回通过检查的最终 URL 与正文，失败时返回 None。"""
         try:
             return await asyncio.wait_for(self._fetch(url), self.timeout * (self.max_redirects + 1))
         except Exception:
             return None
 
-    async def _fetch(self, url: str) -> str | None:
+    async def _fetch(self, url: str) -> tuple[str, str] | None:
         async with httpx.AsyncClient(
             timeout=self.timeout, transport=self.transport, follow_redirects=False, verify=_ssl_verify(),
             headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
@@ -660,7 +664,7 @@ class PageFetcher:
                         data.extend(chunk)
                         if len(data) > self.max_bytes:
                             return None
-                    return _decode(bytes(data), content_type)
+                    return str(response.url), _decode(bytes(data), content_type)
         return None
 
 
@@ -920,17 +924,25 @@ def _web_fetch_echo_url(arguments) -> str:
     return "" if parts.username or parts.password else value
 
 
-async def run_web_fetch(arguments: dict) -> str:
+async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False) -> str:
     echo_url = _web_fetch_echo_url(arguments)
     try:
         inp = WebFetchInput.model_validate(arguments)
     except (ValidationError, TypeError):
         return _web_fetch_failure(echo_url, "参数无效：仅接受非空字符串 url 和可选字符串 focus。")
     try:
-        fetcher = _fetcher()
+        fetcher = fetcher if fetcher is not None else _fetcher()
         if not await fetcher.allowed(inp.url):
             return _web_fetch_failure(echo_url, "目标地址不被允许。")
-        html = await fetcher.fetch(inp.url)
+        final_url = inp.url
+        if research:
+            page = await fetcher.fetch_page(inp.url)
+            if page:
+                final_url, html = page
+            else:
+                html = None
+        else:
+            html = await fetcher.fetch(inp.url)
         if not html:
             return _web_fetch_failure(echo_url, "网页读取失败，请稍后重试或更换链接。")
         body = html_to_text(html)[0]
@@ -939,7 +951,7 @@ async def run_web_fetch(arguments: dict) -> str:
         title = _extract_html_title(html)
         text, truncated, chars = _truncate_web_fetch_body(body)
         return _dump_web_fetch_result({
-            "url": inp.url, "title": title, "text": text, "truncated": truncated, "chars": chars,
+            "url": final_url, "title": title, "text": text, "truncated": truncated, "chars": chars,
         })
     except asyncio.CancelledError:
         raise

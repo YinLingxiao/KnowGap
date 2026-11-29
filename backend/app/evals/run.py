@@ -44,12 +44,14 @@ def _tool_summary(tool: dict) -> dict:
     }
 
 
-def _sources(message: dict, tools) -> list[dict]:
+def _sources(message: dict, tools, research_sources: list[dict] | None = None) -> list[dict]:
     listed = message.get("sources")
     sources = [
         {key: source.get(key) for key in ("label", "title", "page")}
         for source in (listed if isinstance(listed, list) else []) if isinstance(source, dict)
     ]
+    if research_sources is not None:
+        return [*sources, *research_sources]
     for tool in tools:
         if tool["name"] != "web_search" or not tool.get("ok"):
             continue
@@ -96,6 +98,7 @@ async def run_case(case: EvalCase, path: Path, model: ChatModel, model_name: str
     message, runs, usage = {}, {}, EMPTY_USAGE.copy()
     error, url = None, None
     model_called = None
+    research_sources = [] if case.mode == "research" else None
     try:
         settings = Settings(_env_file=None, database_path=path, llm_api_key="", llm_base_url="",
                             llm_model="", llm_auth_mode="api_key")
@@ -136,6 +139,9 @@ async def run_case(case: EvalCase, path: Path, model: ChatModel, model_name: str
                     try:
                         if error and not message:
                             message = await asyncio.wait_for(_recover_message(client, url, stop=True), timeout=5)
+                        if research_sources is not None and message.get("id"):
+                            store = app.state.chat_service.store
+                            research_sources = store.message_meta(message["id"]).get("research_sources", [])
                         response = await asyncio.wait_for(client.get(f"{url}/usage"), timeout=5)
                         response.raise_for_status()
                         usage = response.json()
@@ -159,7 +165,7 @@ async def run_case(case: EvalCase, path: Path, model: ChatModel, model_name: str
         "mode": case.mode, "id": case.id, "prompt": case.prompt, "rubric": case.rubric,
         "model": model_name, "model_called": model_called,
         "reply": full_reply, "chars": len(full_reply), "widgets": widgets,
-        "tools": tools, "sources": _sources(message, runs.values()), "usage": usage,
+        "tools": tools, "sources": _sources(message, runs.values(), research_sources), "usage": usage,
         "elapsed_ms": round((perf_counter() - started) * 1000),
         "error": error, "checks": checks,
         "passed": not error and all(check["passed"] for check in checks),
