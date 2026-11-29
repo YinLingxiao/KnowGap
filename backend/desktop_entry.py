@@ -28,6 +28,10 @@ class ExportStaticFiles(StaticFiles):
             return FileResponse(full_path, stat_result=stat_result, status_code=status_code,
                                 headers={"Cache-Control": "no-store"})
         response = super().file_response(full_path, stat_result, scope, status_code)
+        # Unhashed public assets (e.g. /brand/*.svg) share URLs across upgrades on the reused local port.
+        # Force revalidation so Chromium does not keep stale assets via heuristic Last-Modified caching.
+        if "/_next/static/" not in str(full_path).replace("\\", "/"):
+            response.headers["Cache-Control"] = "no-cache"
         # Windows can register .mjs as text/plain, which browsers refuse to execute.
         media_type = {".js": "text/javascript; charset=utf-8",
                       ".mjs": "text/javascript; charset=utf-8", ".wasm": "application/wasm"}.get(

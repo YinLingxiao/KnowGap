@@ -654,6 +654,8 @@ async function open() {
   // The first coachmark can query IPC during loadURL; register before rendering it.
   registerQuickShortcut();
   refreshTrayMenu();
+  // Drop stale HTTP cache from prior versions on the reused local port without touching user storage.
+  await mainWindow.webContents?.session?.clearCache?.().catch(() => {});
   await mainWindow.loadURL(frontendUrl("/"));
   try {
     await startup?.finish();
