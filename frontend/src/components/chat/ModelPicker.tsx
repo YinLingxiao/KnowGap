@@ -90,12 +90,13 @@ export interface ModelPickerProps {
 
 function TagList({ tags }: { tags: ModelTags }) {
   const reasoning = reasoningLabel(tags.reasoning);
-  if (!reasoning && !tags.vision && !tags.label) return null;
+  const label = tags.label && tags.label !== "Pro" ? tags.label : null;
+  if (!reasoning && !tags.vision && !label) return null;
   return (
     <span className={styles.tags}>
       {reasoning && <span className={styles.tag} title={`推理强度：${reasoning}`}>{reasoning}</span>}
       {tags.vision && <span className={styles.tag}>视觉</span>}
-      {tags.label && <span className={cx(styles.tag, tags.label === "Pro" && styles.tagPro)}>{tags.label}</span>}
+      {label && <span className={styles.tag}>{label}</span>}
     </span>
   );
 }

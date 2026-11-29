@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandLockup } from "@/components/Brand";
 import {
-  ArrowLeftRight, Brain, ChevronRight, CircleAlert, Dumbbell, FileText, Folder,
+  ArrowLeftRight, ChevronRight, CircleAlert, Dumbbell, FileText, Folder,
   Mic, PanelLeftOpen, RotateCcw, X,
 } from "lucide-react";
 import { useChat } from "@/hooks/useChat";
@@ -647,7 +647,6 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             onRename={chat.renameConversation}
             onDelete={chat.deleteConversation}
             onRetry={() => void chat.refreshList()}
-            onOpenMemory={() => { openMemories(); closeOverlays(); }}
             onOpenMaterials={() => { setView({ type: "materials" }); closeOverlays(); }}
             onOpenSettings={(tab) => { openSettings(tab ?? (modelConfigured === false ? "models" : "general")); closeOverlays(); }}
             onOpenHelp={() => setHelpOpen((open) => !open)}
@@ -778,17 +777,6 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
                   )}
                   <span className={styles.titleText}>{title}</span>
                 </h1>
-                <div className={styles.topbarActions}>
-                  <button
-                    className={cx(styles.iconButton, memoryOpen && styles.iconButtonOn)}
-                    onClick={() => (memoryOpen ? setMemoryOpen(false) : openMemories())}
-                    aria-expanded={memoryOpen}
-                    aria-label={t("chat.memories")}
-                    title={t("chat.memories")}
-                  >
-                    <Brain size={16} aria-hidden />
-                  </button>
-                </div>
               </header>
             {thread && (thread.messages.length > 0 || !thread.loading) ? (
               thread.error && thread.messages.length === 0 ? (
@@ -883,15 +871,6 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
             )}
             <div className={styles.homeTopRight}>
               {!sidebarOpen && <UpdateIndicator busy={generatingIds.length > 0} />}
-              <button
-                type="button"
-                className={cx(styles.iconButton, memoryOpen && styles.iconButtonOn)}
-                onClick={() => (memoryOpen ? setMemoryOpen(false) : openMemories())}
-                aria-label={t("chat.memories")}
-                title={t("chat.memories")}
-              >
-                <Brain size={15} aria-hidden />
-              </button>
             </div>
 
             <div className={cx(styles.homeInner, todayStyles.homeContent)}>

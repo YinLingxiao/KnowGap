@@ -149,10 +149,21 @@ const nav = (root) => one(root, (node) => tagged(node, 'NAV'));
 const navigation = (root) => all(nav(root), (node) => tagged(node, 'BUTTON')).map((node) => node.textContent);
 const click = (element) => act(() => dispatch(element, 'click'));
 const change = (element, value) => act(() => input(element, value));
-const select = (element, value) => act(() => {
-  element.value = value;
-  dispatch(element, 'change');
-});
+const select = async (element, value) => {
+  if (element.getAttribute('role') === 'combobox') {
+    await click(element);
+    const listId = element.getAttribute('aria-controls');
+    assert.ok(listId, 'custom select opens a listbox with aria-controls');
+    const listbox = one(document.body, attr('id', listId));
+    const option = one(listbox, (node) => node.getAttribute('role') === 'option' && node.getAttribute('data-value') === value);
+    await click(option);
+    return;
+  }
+  await act(() => {
+    element.value = value;
+    dispatch(element, 'change');
+  });
+};
 const submit = (root, action) => act(() => dispatch(one(root, attr('id', action.getAttribute('form'))), 'submit'));
 
 test('the five pages follow wireframe order and show their own settings', async (t) => {
@@ -367,6 +378,25 @@ test('switching back to a non-ADC preset clears the ADC fields and hides the cle
   await select(auth, 'adc');
   assert.equal(byLabel(editor, 'Google Cloud 项目 ID').value, '');
   assert.equal(byLabel(editor, '区域').value, 'global');
+});
+
+test('default model and provider preset use bordered animated custom dropdowns', async (t) => {
+  const { open, library } = setup();
+  await library.createModel('prov-00000001', { id: 'demo-2', name: '演示模型 2' });
+  const root = await open(t, 'models');
+  const defaults = group(root, 'defaults');
+  const trigger = one(defaults, attr('role', 'combobox'));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+  await select(trigger, 'prov-00000001/demo-2');
+  assert.equal((await library.getDefaultModel()).key, 'prov-00000001/demo-2');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+  const css = read('components/settings/SettingsSelect.module.css');
+  assert.match(css, /\.menu\s*\{[^}]*border:\s*1px solid var\(--border-strong\)/);
+  assert.match(css, /@keyframes\s+select-in-down/);
+  assert.match(css, /@keyframes\s+select-out-down/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
 test('the model parameter dialog shows Save only for a changed draft', async (t) => {

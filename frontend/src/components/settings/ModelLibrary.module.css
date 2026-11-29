@@ -191,7 +191,8 @@
   width: min(360px, 56%);
 }
 
-.defaultControls .select {
+.defaultControls .select,
+.defaultSelect {
   flex: 1;
   min-width: 0;
 }
@@ -517,7 +518,8 @@
   padding-top: 2px;
 }
 
-.probe .select {
+.probe .select,
+.probeSelect {
   width: min(100%, 240px);
 }
 
@@ -772,6 +774,7 @@
   }
 
   .probe .select,
+  .probeSelect,
   .manual .input,
   .manual .grow {
     width: 100%;

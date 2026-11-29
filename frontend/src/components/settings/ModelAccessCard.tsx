@@ -17,6 +17,7 @@ import { Button } from "../ui/Button";
 import { EditorDialog } from "./EditorDialog";
 import { ProviderEditor } from "./ProviderEditor";
 import { ProviderList } from "./ProviderList";
+import { SettingsSelect } from "./SettingsSelect";
 import settings from "./Settings.module.css";
 import styles from "./ModelLibrary.module.css";
 import type { ModelSignal } from "./types";
@@ -249,14 +250,22 @@ export function ModelAccessCard({
                   )}
                 </div>
                 <div className={styles.defaultControls}>
-                  <select
+                  <SettingsSelect
                     id={`${fieldId}-default-select`}
-                    className={styles.select}
+                    className={styles.defaultSelect}
                     aria-labelledby={`${fieldId}-default`}
                     value={defaultKey ?? ""}
+                    placeholder={catalog.length === 0 ? tx("还没有启用的模型") : tx("选择默认模型")}
                     disabled={busy || (catalog.length === 0 && !defaultMissing)}
-                    onChange={(event) => {
-                      const key = event.target.value;
+                    options={defaultMissing && defaultKey
+                      ? [{ value: defaultKey, label: tx("当前默认模型未启用"), disabled: true }]
+                      : []}
+                    groups={groups.map((group) => ({
+                      id: group.id,
+                      label: group.name,
+                      options: group.models.map((model) => ({ value: model.key, label: model.name })),
+                    }))}
+                    onChange={(key) => {
                       if (!key) return;
                       void run(async () => {
                         await library.setDefaultModel(key);
@@ -264,16 +273,7 @@ export function ModelAccessCard({
                         window.dispatchEvent(new Event(MODELS_CHANGED_EVENT));
                       });
                     }}
-                  >
-                    {!defaultKey && <option value="">{catalog.length === 0 ? tx("还没有启用的模型") : tx("选择默认模型")}</option>}
-                    {catalog.length === 0 && defaultMissing && <option value="">{tx("还没有启用的模型")}</option>}
-                    {defaultMissing && defaultKey && <option value={defaultKey}>{tx("当前默认模型未启用")}</option>}
-                    {groups.map((group) => (
-                      <optgroup key={group.id} label={group.name}>
-                        {group.models.map((model) => <option key={model.key} value={model.key}>{model.name}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
+                  />
                   <Button
                     size="sm"
                     variant="primary"

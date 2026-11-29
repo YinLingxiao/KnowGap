@@ -18,6 +18,7 @@ import { useI18n } from "@/components/LanguageProvider";
 import { Button } from "../ui/Button";
 import { EditorDialog } from "./EditorDialog";
 import { ModelList } from "./ModelList";
+import { SettingsSelect } from "./SettingsSelect";
 import styles from "./ModelLibrary.module.css";
 
 interface Draft {
@@ -285,44 +286,47 @@ export function ProviderEditor({ provider, client, onClose, onChange, onCreated,
       <section className={styles.fields} data-settings-group="provider-editor">
         <h5 className={styles.sectionHeadTitle}>{tx("服务商编辑")}</h5>
         {!provider && (
-          <label className={styles.field} htmlFor={`${fieldId}-preset`}>
-            <span className={styles.label}>{tx("服务商预设")}</span>
-            <select id={`${fieldId}-preset`} className={styles.select} aria-label={tx("服务商预设")} value={draft.preset} disabled={busy} onChange={(event) => applyPreset(event.target.value as ModelProviderId)}>
-              {["deepseek", "qwen", "moonshot", "zhipu", "openai", "opencode", "chatgpt", "gemini", "vertex", "custom"].map((id) => (
-                <option key={id} value={id}>{tx(findProvider(id).name)}</option>
-              ))}
-            </select>
-          </label>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor={`${fieldId}-preset`}>{tx("服务商预设")}</label>
+            <SettingsSelect
+              id={`${fieldId}-preset`}
+              aria-label={tx("服务商预设")}
+              value={draft.preset}
+              disabled={busy}
+              options={["deepseek", "qwen", "moonshot", "zhipu", "openai", "opencode", "chatgpt", "gemini", "vertex", "custom"].map((id) => ({
+                value: id,
+                label: tx(findProvider(id).name),
+              }))}
+              onChange={(value) => applyPreset(value as ModelProviderId)}
+            />
+          </div>
         )}
         <label className={styles.field} htmlFor={`${fieldId}-name`}>
           <span className={styles.label}>{tx("名称")}</span>
           <input id={`${fieldId}-name`} className={styles.input} aria-label={tx("服务商名称")} value={draft.name} disabled={busy} onChange={(event) => patch({ name: event.target.value })} />
         </label>
-        <label className={styles.field} htmlFor={`${fieldId}-auth`}>
-          <span className={styles.label}>{tx("认证方式")}</span>
-          <select
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={`${fieldId}-auth`}>{tx("认证方式")}</label>
+          <SettingsSelect
             id={`${fieldId}-auth`}
-            className={styles.select}
             aria-label={tx("认证方式")}
             value={draft.authMode}
             disabled={busy || modes.length === 1}
-            onChange={(event) => {
-              const authMode = event.target.value as AuthMode;
+            options={modes.map((mode) => ({
+              value: mode,
+              label: draft.preset === "vertex" && mode === "api_key" ? "API Key · Vertex Express" : tx(AUTH_LABEL[mode]),
+            }))}
+            onChange={(next) => {
+              const authMode = next as AuthMode;
               patch({
                 authMode,
                 apiKey: "",
                 baseUrl: authMode === "api_key" && draft.preset === "vertex" ? findProvider("vertex").baseUrl : draft.baseUrl,
               });
             }}
-          >
-            {modes.map((mode) => (
-              <option key={mode} value={mode}>
-                {draft.preset === "vertex" && mode === "api_key" ? "API Key · Vertex Express" : tx(AUTH_LABEL[mode])}
-              </option>
-            ))}
-          </select>
+          />
           {isADC && <span className={styles.hint}>{tx("适用于组织禁止 API Key 的项目。读取运行后端的本机 ADC，不把访问令牌返回页面。")}</span>}
-        </label>
+        </div>
         {isADC && (
           <div className={styles.pair}>
             <label className={styles.field} htmlFor={`${fieldId}-project`}>
@@ -414,13 +418,19 @@ export function ProviderEditor({ provider, client, onClose, onChange, onCreated,
         {provider && (
           <>
             <div className={styles.probe}>
-              <label className={cx(styles.field, styles.grow)}>
-                <span className={styles.label}>{tx("检查所用模型")}</span>
-                <select className={styles.select} aria-label={tx("检查所用模型")} value={probeId} disabled={busy || provider.models.length === 0} onChange={(event) => setProbeId(event.target.value)}>
-                  {provider.models.length === 0 && <option value="">{tx("先添加模型")}</option>}
-                  {provider.models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-                </select>
-              </label>
+              <div className={cx(styles.field, styles.grow)}>
+                <label className={styles.label} htmlFor={`${fieldId}-probe`}>{tx("检查所用模型")}</label>
+                <SettingsSelect
+                  id={`${fieldId}-probe`}
+                  className={styles.probeSelect}
+                  aria-label={tx("检查所用模型")}
+                  value={probeId}
+                  placeholder={tx("先添加模型")}
+                  disabled={busy || provider.models.length === 0}
+                  options={provider.models.map((model) => ({ value: model.id, label: model.name }))}
+                  onChange={setProbeId}
+                />
+              </div>
               <Button size="sm" disabled={!canTest} onClick={() => void run(async () => {
                 const result = await client.testModel(provider.id, probeId);
                 setOutcome({ tone: "ok", text: result.structuredOutput ? tx("连接正常：{model} 返回了符合要求的结构化诊断。", { model: result.model }) : tx("连接正常：{model}。", { model: result.model }) });
