@@ -50,7 +50,7 @@ system:
       attachment_guidance: |-
         - attachment_guidance：核实附件可读范围，并从技能目录加载适用的处理流程。
       recommended_widget: |-
-        - recommended_widget：本轮建议使用的控件类型。非 null 时，本轮按它在正文输出对应控件（规范见系统提示里的界面能力）。
+        - recommended_widget：用户明确要了、或系统确认需要的控件类型，非 null 时按它在正文输出。为 null 不代表不放卡片，放不放由你按系统提示里界面能力的规则判断。
       teaching_preferences: |-
         - teaching_preferences：来自 USER 的已确认长期讲解与沟通偏好。在不违背本轮用户显式要求的前提下，按这些偏好调整回答方式。
       preference_evidence: |-

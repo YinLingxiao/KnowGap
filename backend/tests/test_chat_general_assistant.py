@@ -52,8 +52,9 @@ def test_chat_never_mounts_keyword_teaching_skills():
     assert builtin_skills.catalog()["deep_explain"].body() not in thread[0]["content"]
 
 
-def test_chat_still_recommends_interactive_cards():
-    assert recommend_widget("chat", "为什么快速排序要选基准") is not None
+def test_chat_recommends_cards_only_when_asked():
+    # 话题词不触发推荐，放不放卡片由模型判断；用户明说要演示才推荐
+    assert recommend_widget("chat", "为什么快速排序要选基准") is None
     assert recommend_widget("chat", "画个二叉树的遍历动画") is not None
 
 
