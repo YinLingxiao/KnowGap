@@ -107,13 +107,18 @@ class CreateThread(StrictModel):
     client_request_id: RequestId
 
 
+ChatMode = Literal["explain", "solve", "practice", "plan", "research", "organize", "review"]
+
+
 class DispatchThread(StrictModel):
     title: Title
     task: MessageText
     thread_id: str | None = None
+    mode: ChatMode | None = None
+    # Accept arguments saved by coordinators from before mode-based dispatch.
     skill: Literal["deep_explain", "socratic_practice", "study_note_builder", "feynman_challenge", "general"] | None = None
 
-    @field_validator("thread_id", "skill", mode="before")
+    @field_validator("thread_id", "skill", "mode", mode="before")
     @classmethod
     def blank_means_omitted(cls, value):
         # 有的模型（如 GPT）对可选字段传 ""，而不是省略；空串当作没有，否则会往 id 为空的支线里写消息
@@ -205,7 +210,7 @@ class UpdateConversation(StrictModel):
 class SendMessage(StrictModel):
     content: MessageText
     client_request_id: RequestId
-    mode: Literal["explain", "solve", "practice", "plan", "research", "organize", "review"] | None = None
+    mode: ChatMode | None = None
 
 
 class AsideHistoryItem(StrictModel):

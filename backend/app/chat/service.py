@@ -47,7 +47,7 @@ from app.chat.schemas import DispatchThread, ProposeThreads, ReportProgress
 from app.chat.playgrounds import PlaygroundStore, seal_cards
 from app.chat.quizzes import QuizStore, guard_gaps
 from app.chat.skills import WIDGET_RETRY_NOTICE, mode_widgets, refuses_widget
-from app.chat.skills import system_skills, user_skills
+from app.chat.skills import builtin_skills, system_skills, user_skills
 from app.chat.skills.problem_drill_skill import DRILL_TOOLS, SEARCH_TOOL, drill_plan, guard_reply, wants_problems
 from app.agent_tools.web_search import TOOL_NAME as WEB_SEARCH_TOOL
 from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
@@ -88,6 +88,7 @@ REVIEW_IDLE_SECONDS = 300
 REVIEW_STARTUP_DELAY = 60
 THREAD_CONCURRENCY = 2
 LEARNING_TOOL_PROMPTS = get_prompt_manager().load_prompts("chat", "learning_tools")
+BASE_MODE_TOOLS = frozenset({"load_skill", "session_search", "memory", "dispatch_thread", "propose_threads", "report_progress"})
 
 
 MAX_REASONING_CHARS = 20_000
@@ -461,7 +462,8 @@ class ChatService:
         body = DispatchThread(**arguments)
         thread_id, message_id = dispatch(
             self.store, student_id, generation.conversation_id, generation.user_message_id,
-            body.title, body.task, body.thread_id, skill=body.skill, allow_run_code=generation.allow_run_code,
+            body.title, body.task, body.thread_id, skill=body.skill, mode=body.mode,
+            allow_run_code=generation.allow_run_code,
         )
         self._start_delivery(student_id, thread_id)
         generation.queue.put_nowait(("thread_dispatched", {"thread_id": thread_id}))
@@ -943,6 +945,7 @@ class ChatService:
                                 meta={"pending_approval": None})
         generation = Generation(conversation_id, message.reply_to, message_id)
         generation.allow_run_code = allow_run_code
+        generation.mode = self.store.message_meta(message.reply_to).get("mode")
         generation.queue = self.streams.journal(conversation_id, generation.assistant_message_id)
         generation.student_id = student_id
         generation.parent_id = self._thread_parent_id(student_id, conversation_id)
@@ -1195,8 +1198,6 @@ class ChatService:
             finish = "stop"
             role["delegated_task"] = user_meta.get("delegated_task")
             role["delegated_skill"] = user_meta.get("delegated_skill")
-            conv_info = self._conversation(student_id, generation.conversation_id) or {}
-            conv_title = conv_info.get("title") or ""
             snapshot = self.store.frozen_notes(generation.conversation_id, student_id)
             thinking_depth = (self.settings.agent_config().get("reasoning_effort", "medium")
                               if self.settings is not None else "medium")
@@ -1223,23 +1224,27 @@ class ChatService:
             onboarding_interview = (
                 False if event_turn else self.store.is_active_onboarding_conversation(student_id, generation.conversation_id)
             )
+            mode = None if event_turn else generation.mode
+            mode_skill = builtin_skills.get_mode(mode) if mode is not None else None
+            skill_catalog = [] if event_turn else user_skills.catalog(self.store.list_custom_skills(student_id), role["role"])
             # 普通对话和主线每轮带上最近的其他对话（标题和时间），「上个对话」这类说法才有据可查
             recent_conversations = [] if event_turn or onboarding_interview or role["role"] == "thread" else (
                 self.store.recent_conversations(student_id, generation.conversation_id)
             )
             review_items = []
-            if subject_id and role["role"] == "main" and not event_turn:
+            if (subject_id and role["role"] == "main" and not event_turn
+                    and (mode_skill is None or PROPOSE_REVIEW_TOOL in mode_skill.tools)):
                 review_items = (
                     generation.checkpoint.get("review_items", []) if generation.checkpoint
                     else due_for_space(self.store, student_id, subject_id, generation.conversation_id)
                 )
             def build_messages(summary: str, up_to_seq: int) -> list[dict]:
                 return chat_messages(
-                    history, memories, exercise, sources, subject, role, snapshot, thinking_depth, conv_title,
+                    history, memories, exercise, sources, subject, role, snapshot, thinking_depth,
                     compressed_summary=summary, compressed_up_to_seq=up_to_seq,
                     learning_plan=learning_plan, plan_user_events=plan_user_events,
                     attached_files=attached_files, system_turn=event_turn, image_question=image_question,
-                    mode=None if event_turn else generation.mode,
+                    mode=mode, user_skill_catalog=skill_catalog,
                     quiz_attempts=quiz_attempts,
                     code_runs=code_runs,
                     onboarding_interview=onboarding_interview,
@@ -1285,8 +1290,7 @@ class ChatService:
                 allowed = {"propose_threads", "update_plan", "session_search", "stay_silent"}
                 definitions = [tool for tool in DEFINITIONS if tool["function"]["name"] in allowed]
             else:
-                catalog = user_skills.catalog(self.store.list_custom_skills(student_id), role["role"])
-                ctx.user_skill_ids = {skill["id"] for skill in catalog}
+                ctx.user_skill_ids = {skill["id"] for skill in skill_catalog}
                 ctx.skill_role = role["role"]
                 ctx.skill_prior_tool_calls = skill_prior_tool_calls
                 ctx.skill_feedback = [{"id": row["id"], "content": row["content"]}
@@ -1294,17 +1298,31 @@ class ChatService:
                 ctx.check_skill_feedback = lambda messages: self._complete_json(
                     self._background_model(model), messages, generation.conversation_id, assistant_id, "skill_feedback",
                 )
-                definitions = [tool for tool in DEFINITIONS if (
-                    tool["function"]["name"] in {"dispatch_thread", "propose_threads", "session_search", "memory", "update_plan",
-                                                 "agenda_list", "agenda_add", "agenda_update", "search_materials",
-                                                 "create_document", "edit_document", "read_document", "load_skill",
-                                                  RUN_CODE_TOOL, CHEATSHEET_TOOL, skill_manage.TOOL_NAME}
-                    if role["role"] == "main" else tool["function"]["name"] not in {
-                        "dispatch_thread", "propose_threads", "stay_silent"}
-                    and (role["role"] == "thread" or tool["function"]["name"] != "report_progress")
-                )]
+                main_tools = {"dispatch_thread", "propose_threads", "session_search", "memory", "update_plan",
+                              "agenda_list", "agenda_add", "agenda_update", "search_materials",
+                              "create_document", "edit_document", "read_document", "load_skill",
+                              RUN_CODE_TOOL, CHEATSHEET_TOOL, skill_manage.TOOL_NAME}
+                if mode_skill is not None:
+                    available = BASE_MODE_TOOLS.union(mode_skill.tools)
+                    if role["role"] == "main":
+                        # 主线始终是协调者：模式只在主线原有工具里收窄，联网检索和搜题仍派给支线。
+                        available &= main_tools
+                    coordinated = {
+                        "dispatch_thread": ctx.dispatch_thread,
+                        "propose_threads": ctx.propose_threads,
+                        "report_progress": ctx.report_progress,
+                    }
+                    available = available.difference(name for name, callback in coordinated.items() if callback is None)
+                    definitions = [tool for tool in DEFINITIONS if tool["function"]["name"] in available]
+                else:
+                    definitions = [tool for tool in DEFINITIONS if (
+                        tool["function"]["name"] in main_tools
+                        if role["role"] == "main" else tool["function"]["name"] not in {
+                            "dispatch_thread", "propose_threads", "stay_silent"}
+                        and (role["role"] == "thread" or tool["function"]["name"] != "report_progress")
+                    )]
                 definitions = [
-                    user_skills.definition(catalog) if tool["function"]["name"] == system_skills.TOOL_NAME else tool
+                    user_skills.definition(skill_catalog) if tool["function"]["name"] == system_skills.TOOL_NAME else tool
                     for tool in definitions
                 ]
             if not generation.allow_run_code:
@@ -1321,10 +1339,8 @@ class ChatService:
             if ctx.workspace is None:
                 # 读写文件与终端命令属于开发者模式：没有绑定工作区时不提供给模型
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in {"read", "write", "edit", "bash"}]
-            if role["role"] == "chat":
-                blocked = set(DRILL_TOOLS)
-                if generation.mode != "research":
-                    blocked |= {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
+            if role["role"] == "chat" and mode_skill is None:
+                blocked = DRILL_TOOLS | {WEB_SEARCH_TOOL, WEB_FETCH_TOOL_NAME}
                 definitions = [tool for tool in definitions if tool["function"]["name"] not in blocked]
             if review_items:
                 definitions.append(PROPOSE_REVIEW_DEFINITION)
@@ -1361,7 +1377,7 @@ class ChatService:
             }
             drill_active, forced = drill_plan(
                 role["role"], user_text, role.get("delegated_task"), role.get("delegated_skill"),
-                [row["content"] for row in history if row["role"] == "assistant"], memories,
+                [row["content"] for row in history if row["role"] == "assistant"], memories, mode=mode,
             )
             if generation.checkpoint:
                 messages, parts = state["messages"], state["parts"]

@@ -14,7 +14,7 @@ from app.agent_tools.bash import run as run_command
 from app.agent_tools.guard import DEFAULT_SECURITY_BLACKLIST, ToolError, check_security_blacklist
 from app.agents.llm import ChatCompletionsChat, _tool_calls_from
 from app.chat.agent import REVIEW_PROMPT, chat_messages, learning_context, review_messages
-from app.chat.skills.thread_skills import THREAD_SKILLS
+from app.chat.skills import builtin_skills
 from app.config import Settings
 from app.memory.curated import snapshot_text
 
@@ -248,9 +248,11 @@ def test_profile_review_uses_three_categories_and_keeps_memory_storage_contract(
     notes = {"user": "没有前缀的旧条目", "memory": "旧路径"}
     turns = [{"role": "user", "content": "我学过 C++"}]
     assert json.loads(review_messages(notes, turns)[1]["content"]) == {"notes": notes, "turns": turns}
+    skills = builtin_skills.catalog()
     for skill in ("deep_explain", "socratic_practice", "study_note_builder"):
-        assert "prior_knowledge_anchors" in THREAD_SKILLS[skill]
-        assert "跨领域负迁移易错点" in THREAD_SKILLS[skill]
+        assert "加载 transfer_learning" in skills[skill].body()
+    guide = skills["transfer_learning"].body()
+    assert "prior_knowledge_anchors" in guide and "跨领域负迁移易错点" in guide
 
 
 def test_review_mode_skips_the_prerequisite_probe():

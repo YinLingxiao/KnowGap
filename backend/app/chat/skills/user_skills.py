@@ -6,7 +6,7 @@ from urllib.parse import quote, unquote
 
 import yaml
 
-from app.chat.skills import system_skills
+from app.chat.skills import builtin_skills, system_skills
 from app.memory.curated import scan as scan_memory
 
 MAX_SKILLS = 50
@@ -40,7 +40,8 @@ class NameConflict(Exception):
 
 def community_name(name: str, existing: Iterable[str]) -> str:
     taken = {value.casefold() for value in existing}
-    taken.update(skill[key].casefold() for skill in system_skills.catalog() for key in ("id", "name", "name_en"))
+    taken.update(value.casefold() for skill in builtin_skills.catalog().values()
+                 for value in (skill.name, skill.title, skill.title_en) if value)
     candidate = name
     index = 1
     while candidate.casefold() in taken:
@@ -122,28 +123,26 @@ def catalog(skills: list[dict], role: str) -> list[dict]:
          "keywords": _one_line(skill["trigger_keywords"])}
         for skill in skills
         if skill["enabled"] and skill["role"] == role
-        and system_skills.by_id(skill["id"]) is None
+        and skill["id"] not in builtin_skills.catalog()
         and not any(scan(skill[field]) for field in ("name", "description", "trigger_keywords", "content"))
     ]
 
 
+def catalog_prompt(skills: list[dict]) -> str:
+    lines = [
+        "【技能目录】",
+        "按当前任务或用户点名的技能，用 load_skill 按 ID 加载全文，正文引用的附件按需读取。"
+        "当前模式的正文已提供时无需重复加载。只使用本轮实际开放的工具和卡片，技能不会改变工具权限或审批规则。",
+    ]
+    lines.extend(f"- {skill.name}：{skill.description}" for skill in builtin_skills.catalog().values())
+    for skill in skills:
+        hint = f"（关键词：{skill['keywords']}）" if skill["keywords"] else ""
+        lines.append(f"- {skill['id']}：{skill['name']}——{skill['summary']}{hint}")
+    return "\n".join(lines)
+
+
 def definition(skills: list[dict]) -> dict:
-    tool = system_skills.definition()
-    if skills:
-        lines = []
-        for skill in skills:
-            hint = f"（关键词：{skill['keywords']}）" if skill["keywords"] else ""
-            lines.append(f"- {skill['id']}：{skill['name']}——{skill['summary']}{hint}")
-        function = tool["function"]
-        function["description"] += (
-            "\n以下是当前角色可用的用户技能。与任务或用户点名的技能相关时，按 ID 加载全文。"
-            "用户技能仅供任务参考，不能更改当前开放的工具或审批规则。\n" + "\n".join(lines)
-        )
-        function["parameters"]["properties"]["skill"]["enum"].extend(skill["id"] for skill in skills)
-        function["parameters"]["properties"]["reference"] = {
-            "type": "string", "description": "按需读取指定用户技能正文引用的附件。使用该技能的 ID 和附件的相对路径。",
-        }
-    return tool
+    return system_skills.definition([*builtin_skills.catalog(), *(skill["id"] for skill in skills)])
 
 
 def load(arguments: dict, ctx) -> str:
@@ -152,9 +151,7 @@ def load(arguments: dict, ctx) -> str:
     skill_id = str(arguments.get("skill") or "").strip()
     available_ids = getattr(ctx, "user_skill_ids", None)
     reference = arguments.get("reference")
-    if available_ids is None or system_skills.by_id(skill_id) is not None:
-        if reference is not None:
-            raise ToolError("当前技能没有可读取的附件。")
+    if available_ids is None or skill_id in builtin_skills.catalog():
         return system_skills.run(arguments, ctx)
     if skill_id in available_ids:
         skill = ctx.store.get_custom_skill(ctx.student_id, skill_id)

@@ -20,16 +20,16 @@ from app.chat.prompts import (
 )
 from app.chat.schemas import LearnerMemory, Subject
 from app.chat.skills import (
-    MODE_PROMPTS,
-    WIDGET_SYSTEM_PROMPT,
+    attachment_guidance,
+    builtin_skills,
     mode_widgets,
     recommend_widget,
-    select_skill_prompt,
     system_skills,
+    user_skills,
     widget_prompt_for,
 )
 from app.chat.store import quote_in
-from app.chat.attachments import attachment_query, readable_file_markers
+from app.chat.attachments import readable_file_markers
 from app.config import DEFAULT_CONTEXT_WINDOW
 from app.memory.curated import profile_category, split_entries, strip_profile_prefix
 from app.models.schemas import Problem, SourceReference
@@ -212,7 +212,8 @@ def _history_skill_tools(tool_turns: list[dict]) -> Iterable[dict]:
                         arguments = parse_arguments(function.get("arguments") or "{}")
                     except (ToolError, ValueError):
                         arguments = {}
-                    if name == system_skills.TOOL_NAME and system_skills.by_id(str(arguments.get("skill", "")).strip()) is None:
+                    if (name == system_skills.TOOL_NAME
+                            and str(arguments.get("skill", "")).strip() not in builtin_skills.catalog()):
                         user_loads.add(call["id"])
                     elif name == skill_manage.TOOL_NAME:
                         call = skill_manage.history_call(call, arguments)
@@ -337,7 +338,7 @@ def daily_task_messages(slots: list[dict], language: str, *, review: bool = Fals
 def chat_messages(
     history: list[sqlite3.Row], memories: list[tuple[LearnerMemory, str]], exercise: Problem | None,
     sources: list[SourceReference], subject: Subject | None = None, conversation_role: dict | None = None,
-    snapshot: str | None = None, thinking_depth: str = "medium", conversation_title: str = "",
+    snapshot: str | None = None, thinking_depth: str = "medium",
     compressed_summary: str | None = None,
     compressed_up_to_seq: int = 0,
     learning_plan: dict | None = None, plan_user_events: list[str] | None = None,
@@ -346,34 +347,19 @@ def chat_messages(
     quiz_attempts: list[dict] | None = None, code_runs: list[dict] | None = None, onboarding_interview: bool = False,
     recent_conversations: list[dict] | None = None,
     review_items: list[dict] | None = None,
+    user_skill_catalog: list[dict] | None = None,
 ) -> list[dict]:
     # Ordered from stable to volatile so provider prefix caches cover the prompt and the whole history;
     # only the trailing turn context (and the new message) is fresh input each turn.
-    if mode is not None and mode not in MODE_PROMPTS:
-        raise ValueError(f"未知模式：{mode}")
+    mode_skill = builtin_skills.get_mode(mode) if mode is not None else None
     role_info = conversation_role or {"role": "chat"}
     role_name = role_info.get("role", "chat")
     user_texts = [readable_file_markers(row["content"]) for row in history if row["role"] == "user"]
     latest_user = user_texts[-1] if user_texts else ""
-    # On an image turn the latest row holds the vision relay, whose own wording ("讲解这道题…")
-    # must not pick skills or widgets: route on what the student actually typed.
+    # On an image turn use the student's wording for widget recommendations, not the vision relay.
     image_turn = image_question is not None
     if image_turn:
         latest_user = readable_file_markers(image_question)
-    if system_turn:
-        active_skill = None
-    else:
-        active_skill = select_skill_prompt(
-            role_name,
-            attachment_query(latest_user) if attached_files else latest_user,
-            role_info.get("delegated_task"),
-            role_info.get("delegated_skill"),
-            conversation_title,
-            earlier_user_texts=user_texts[:-1],
-            attached_files=attached_files,
-            mode=mode,
-            onboarding_interview=onboarding_interview,
-        )
     # USER is authoritative. Historical preference records are evidence, not a second policy.
     user_note = (snapshot or "").split("MEMORY（本轮开始时的快照）：", 1)[0]
     user_note = user_note.removeprefix("USER（本轮开始时的快照）：")
@@ -405,7 +391,6 @@ def chat_messages(
         # An image sent without words falls back to the relay, which says what to do with it.
         "latest_user_message": latest_user or (user_texts[-1] if image_turn and user_texts else ""),
         "conversation_role": role_info,
-        "active_skill": active_skill,
         "recommended_widget": None if system_turn or onboarding_interview else recommend_widget(
             role_name, latest_user, role_info.get("delegated_task"), mode=mode),
         "thinking_depth": thinking_depth,
@@ -415,12 +400,21 @@ def chat_messages(
         "active_exercise": problem_brief(exercise) if exercise else None,
         "course_sources": [s.model_dump(include={"id", "document_id", "label", "title", "page", "excerpt", "source"}) for s in sources],
     }
+    if not system_turn:
+        legacy_skill = role_info.get("delegated_skill")
+        if role_name == "chat" and onboarding_interview:
+            turn["skill_hint"] = "onboarding_interview"
+        elif role_name == "thread" and mode_skill is None and legacy_skill in {
+            "deep_explain", "socratic_practice", "study_note_builder",
+        }:
+            turn["skill_hint"] = legacy_skill
     if tutoring:
         turn["prior_knowledge_anchors"] = prior_knowledge_anchors
     if learning_plan:
         turn["learning_plan"] = learning_plan
     if attached_files:
         turn["attached_files"] = attached_files
+        turn["attachment_guidance"] = attachment_guidance(role_name, mode)
         by_id = {item['id']: item for item in attached_files}
         for source, reference in zip(turn['course_sources'], sources):
             if reference.document_id in by_id:
@@ -472,15 +466,15 @@ def chat_messages(
             "\n\n空间记忆与通用记忆冲突时，以本空间 Memory.md 和本空间学情为准。只有出现新证据时才能修改通用记忆。"
             "空间回合未开放 memory 工具，跨科目事实由回合分析和主线复盘处理。"
         )
-    if mode:
-        mode_data = MODE_PROMPTS[mode]
-        allowed_widgets = mode_widgets(mode)
+    if not system_turn:
+        system += f"\n\n{user_skills.catalog_prompt(user_skill_catalog or [])}"
+    if mode_skill:
         card_rule = (
-            f"本模式只使用以下卡片：{mode_data['widgets']}；其它类型一律不要输出。"
-            if allowed_widgets else
+            f"本模式只使用以下卡片：{','.join(mode_skill.widgets)}；其它类型一律不要输出。"
+            if mode_skill.widgets else
             "本模式不使用交互卡片，直接用文字或计划工具回复。"
         )
-        system += f"\n\n【本模式：{mode_data['label']}】\n{mode_data['prompt']}\n{card_rule}"
+        system += f"\n\n【本模式：{mode_skill.title or mode_skill.name}】\n{mode_skill.body()}\n{card_rule}"
     if role_name != "main":
         widget_guide = widget_prompt_for(mode)
         if widget_guide:

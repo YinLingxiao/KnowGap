@@ -45,8 +45,10 @@ system:
     fields:
       subject: |-
         - subject：本对话所属学习空间的说明 instructions，是用户本人的偏好，在不违背本段规则的前提下遵循；为 null 表示对话不属于任何学习空间。
-      active_skill: |-
-        - active_skill：用户自定义的 Skill 或本轮附件的处理规范。非 null 时按它组织回复。
+      skill_hint: |-
+        - skill_hint：首次访谈收到 onboarding_interview 时先加载它；用户说出核心背景或偏好后，用 memory 记录已明确的信息，再简短回应。
+      attachment_guidance: |-
+        - attachment_guidance：核实附件可读范围，并从技能目录加载适用的处理流程。
       recommended_widget: |-
         - recommended_widget：本轮建议使用的控件类型。非 null 时，本轮按它在正文输出对应控件（规范见系统提示里的界面能力）。
       teaching_preferences: |-

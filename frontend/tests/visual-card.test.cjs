@@ -204,7 +204,7 @@ test('bridge sends no height before DOMContentLoaded', () => {
 });
 
 test('every kit class the prompt tells the model to use exists in the sandbox stylesheet', () => {
-  const guide = fs.readFileSync(path.join(__dirname, '../../backend/app/chat/prompts/zh/widgets.yaml'), 'utf8');
+  const guide = fs.readFileSync(path.join(__dirname, '../../backend/app/chat/skills/builtin/knowgap-visual/SKILL.md'), 'utf8');
   const named = [...new Set(guide.match(/\bkg-[a-z]+/g) || [])];
   assert.ok(named.length >= 10, 'the visual guide should document the kit');
   const shipped = new Set(KIT_CLASSES.map((name) => name.slice(1)));

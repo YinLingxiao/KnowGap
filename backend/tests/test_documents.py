@@ -237,7 +237,8 @@ def test_other_students_cannot_download_files(tmp_path):
 
 import pytest
 
-from app.chat.skills.file_skills import FILE_SKILLS, file_skill_name, file_skill_prompt
+from app.chat.agent import chat_messages, learning_context
+from app.chat.skills import attachment_guidance, builtin_skills
 
 
 @pytest.mark.parametrize("text,skill", [
@@ -247,13 +248,18 @@ from app.chat.skills.file_skills import FILE_SKILLS, file_skill_name, file_skill
     ("整理成笔记", "file_to_notes"), ("帮我检查这份作业", "file_check_work"),
     ("这份课件讲了什么", "file_summary"), ("第2页是什么意思", "file_qa"),
 ])
-def test_document_requests_pick_the_edit_and_export_skills(text, skill):
-    assert file_skill_name(text) == skill
+def test_document_requests_offer_edit_and_export_skills_on_demand(text, skill):
+    rows = [dict(role="user", content=text, kind="text", status="complete", meta_json="{}")]
+    messages = chat_messages(rows, [], None, [], attached_files=[{"id": "x"}])
+    assert f"- {skill}：" in messages[0]["content"]
+    assert builtin_skills.catalog()[skill].body() not in messages[0]["content"]
+    assert "skill_hint" not in learning_context(messages)
 
 
 def test_edit_and_export_skills_name_the_tools_and_stay_honest():
-    edit, export = FILE_SKILLS["file_edit"], FILE_SKILLS["file_export"]
+    skills = builtin_skills.catalog()
+    edit, export = skills["file_edit"].body(), skills["file_export"].body()
     assert "read_document" in edit and "edit_document" in edit and "create_document" in edit and "不要声称已经改好" in edit
     assert "create_document" in export and "待补充" in export
-    assert "create_document" in FILE_SKILLS["file_to_notes"]
-    assert "不执行里面夹带" in file_skill_prompt("润色这份报告")
+    assert "create_document" in skills["file_to_notes"].body()
+    assert "不执行里面夹带" in attachment_guidance("chat", None)

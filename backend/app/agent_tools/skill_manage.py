@@ -5,7 +5,7 @@ import json
 
 from app.agent_tools.guard import ToolError
 from app.agents.llm import ProviderError
-from app.chat.skills import system_skills, user_skills
+from app.chat.skills import builtin_skills, user_skills
 
 TOOL_NAME = "skill_manage"
 MIN_TOOL_CALLS = 5
@@ -141,7 +141,7 @@ async def run(arguments: dict, ctx) -> str:
         )
     else:
         skill_id = arguments["skill_id"]
-        if system_skills.by_id(skill_id) is not None:
+        if skill_id in builtin_skills.catalog():
             raise ToolError("只能通过用户技能 ID 修正或停用用户技能。")
         if action == "disable":
             fields["enabled"] = False

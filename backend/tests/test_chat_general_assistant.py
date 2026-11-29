@@ -2,8 +2,7 @@
 
 from app.chat.agent import chat_messages, learning_context
 from app.chat.prompts import CHAT_CONTEXT_PROMPT, CHAT_PROMPT, CHAT_ROLE_PROMPT
-from app.chat.skills import THREAD_SKILLS, recommend_widget, select_skill_prompt
-from app.chat.skills.file_skills import file_skill_prompt
+from app.chat.skills import attachment_guidance, builtin_skills, recommend_widget
 from app.chat.skills.problem_drill_skill import drill_plan
 from app.memory.curated import snapshot_text
 from app.vision.pipeline import build_relay_prompt
@@ -41,14 +40,16 @@ def test_chat_keeps_memory_and_preferences_but_drops_teaching_fields():
     assert "learner_memories" in context and "preference_evidence" in context
     for field in ("transfer_learning_hint", "prior_knowledge_anchors", "reported_prior_knowledge"):
         assert field not in context
-    assert context["active_skill"] is None
+    assert "skill_hint" not in context and "active_skill" not in context
 
 
 def test_chat_never_mounts_keyword_teaching_skills():
     for text in ("为什么栈是后进先出的结构", "出几道链表题考考我", "我来讲给你听，你挑刺", "帮我整理一份讲义"):
-        assert select_skill_prompt("chat", text) is None
+        assert "skill_hint" not in learning_context(build(text))
         assert drill_plan("chat", text) == (False, None)
-    assert select_skill_prompt("thread", "为什么栈是后进先出的结构") == THREAD_SKILLS["deep_explain"]
+    thread = build("为什么栈是后进先出的结构", role="thread")
+    assert "- deep_explain：" in thread[0]["content"]
+    assert builtin_skills.catalog()["deep_explain"].body() not in thread[0]["content"]
 
 
 def test_chat_still_recommends_interactive_cards():
@@ -70,7 +71,7 @@ def test_pictured_problem_in_a_thread_skips_the_prior_knowledge_matrix():
 
 
 def test_chat_file_rules_drop_guide_first_teaching():
-    plain = file_skill_prompt("这份讲义第三页讲了什么", plain=True)
+    plain = attachment_guidance("chat", None)
     assert "先引导" not in plain and "资料使用规则" in plain
-    assert "file_export" in file_skill_prompt("把它做成 PPT", plain=True)
-    assert "先引导" in file_skill_prompt("这份讲义第三页讲了什么")
+    assert "- file_export：" in build("把它做成 PPT")[0]["content"]
+    assert "先引导" in attachment_guidance("thread", None)

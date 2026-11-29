@@ -1,8 +1,9 @@
-from app.chat.skills import select_skill_prompt, ONBOARDING_TITLE
+from app.chat.agent import chat_messages, learning_context
 
 
-def test_title_does_not_select_skill():
-    assert select_skill_prompt('chat', '你好', conversation_title=ONBOARDING_TITLE) is None
+def test_only_active_onboarding_state_selects_the_skill_hint():
+    assert 'skill_hint' not in learning_context(chat_messages([], [], None, []))
+    assert learning_context(chat_messages([], [], None, [], onboarding_interview=True))['skill_hint'] == 'onboarding_interview'
 
 
 def test_user_profile_authority_and_transient_request():

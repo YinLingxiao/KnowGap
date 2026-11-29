@@ -2,19 +2,20 @@
 
 import re
 
+from app.chat.agent import chat_messages, learning_context
 from app.chat.skills import (
-    THREAD_SKILLS, WIDGET_SYSTEM_PROMPT, recommend_widget, refuses_widget, select_skill_prompt,
+    WIDGET_CAPABILITY, WIDGET_SCHEMA_GUIDE, builtin_skills, recommend_widget, refuses_widget, widget_prompt_for,
 )
-from app.chat.skills.thread_skills import WIDGET_CAPABILITY, WIDGET_SCHEMA_GUIDE
-from app.chat.skills.visual_guide import VISUAL_CARD_GUIDE
+
+VISUAL_CARD_GUIDE = builtin_skills.catalog()["knowgap-visual"].body()
 
 
 def test_card_guides_moved_out_of_skills_into_system_prompt():
     for key in ("deep_explain", "socratic_practice", "study_note_builder"):
-        assert VISUAL_CARD_GUIDE not in THREAD_SKILLS[key]
-        assert WIDGET_SCHEMA_GUIDE not in THREAD_SKILLS[key]
+        assert VISUAL_CARD_GUIDE not in builtin_skills.catalog()[key].body()
+        assert WIDGET_SCHEMA_GUIDE not in builtin_skills.catalog()[key].body()
     for part in (WIDGET_CAPABILITY, WIDGET_SCHEMA_GUIDE, VISUAL_CARD_GUIDE):
-        assert part in WIDGET_SYSTEM_PROMPT
+        assert part in widget_prompt_for(None)
 
 
 def test_visual_examples_are_two_offline_fragments():
@@ -34,21 +35,20 @@ def test_visual_examples_are_two_offline_fragments():
 
 def test_capability_no_longer_talks_the_model_out_of_widgets():
     assert "knowgap-visual" in WIDGET_CAPABILITY and "严禁" in WIDGET_CAPABILITY
-    for text in (WIDGET_SYSTEM_PROMPT, *THREAD_SKILLS.values()):
+    for text in (widget_prompt_for(None), *(skill.body() for skill in builtin_skills.catalog().values() if skill.kind == "thread")):
         assert "纯文字能说清时两者都不用" not in text and "不要用卡片" not in text
-    assert select_skill_prompt("chat", "我想自己点一遍，看编号怎么落到节点上") is None
+    rows = [dict(role="user", content="我想自己点一遍，看编号怎么落到节点上", status="complete", kind="text", meta_json="{}")]
+    assert "skill_hint" not in learning_context(chat_messages(rows, [], None, []))
 
 
 def test_system_prompt_carries_the_widget_guides_except_for_main():
-    from app.chat.agent import chat_messages
-
     def system(role):
         return chat_messages([{"id": "u1", "seq": 1, "role": "user", "content": "你好", "kind": "text",
                                "status": "complete", "meta_json": "{}", "reply_to": None}],
                              [], None, [], None, {"role": role})[0]["content"]
 
     for role in ("chat", "thread"):
-        assert WIDGET_SYSTEM_PROMPT in system(role)
+        assert widget_prompt_for(None) in system(role)
     assert WIDGET_CAPABILITY not in system("main")
 
 

@@ -12,7 +12,7 @@ from app.agent_tools import problem_search as ps
 from app.chat.skills import problem_drill_skill as drill
 from app.main import create_app
 from tests.test_acceptance_support import isolated_settings
-from tests.test_chat import context_of, parse
+from tests.test_chat import parse
 from tests.test_problem_search import KP, PAGE, PROBLEM_2
 
 ASK = "找几道定积分换元法的好题练手"
@@ -90,8 +90,8 @@ def test_drill_end_to_end_with_lecture_only(tmp_path):
     model = DrillChat()
     events, stored = run_chat(tmp_path, model)
 
-    # 路由：练习意图挂载 problem_drill，两个新工具都在可用列表里
-    assert "problem_drill" in context_of(model.calls[0])["active_skill"]
+    # 支线通过目录找到出题技能，两个出题工具仍可用。
+    assert "- problem_drill：" in model.calls[0][0]["content"]
     assert {ps.TOOL_NAME, drill.VERIFY_TOOL} <= set(model.tools[0])
 
     # 工具真的执行了：讲义被检索、送去抽题，返回了可溯源的候选题

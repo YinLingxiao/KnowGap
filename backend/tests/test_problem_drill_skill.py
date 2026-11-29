@@ -501,6 +501,10 @@ def test_wants_problems():
 
 
 def test_prompt_variants():
-    assert "search_good_problems" in drill.PROBLEM_DRILL_SKILL and "report_progress" in drill.problem_drill_prompt("thread")
-    assert drill._REPORT_STEP not in drill.problem_drill_prompt("chat")
+    from app.chat.skills import builtin_skills
+
+    skills = builtin_skills.catalog()
+    body = skills["problem_drill"].body()
+    assert "search_good_problems" in body and "加载 socratic_practice" in body
+    assert "report_progress" in skills["socratic_practice"].body() and "report_progress" not in body
     assert drill.VERIFY_DEFINITION["function"]["name"] == drill.VERIFY_TOOL

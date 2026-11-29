@@ -614,18 +614,8 @@ def test_event_wake_does_not_swallow_the_learners_plan_events(tmp_path, monkeypa
     asyncio.run(scenario())
 
 
-def test_wake_turn_ignores_skills_triggered_by_the_event_text(tmp_path, monkeypatch):
-    import app.chat.agent as agent_module
-
+def test_wake_turn_omits_the_skill_catalog_even_for_roadmap_wording(tmp_path, monkeypatch):
     monkeypatch.setattr(service_module, "WAKE_QUIET_SECONDS", 0)
-    skill_calls = []
-    real_select = agent_module.select_skill_prompt
-
-    def counting_select(*args, **kwargs):
-        skill_calls.append(args[1] if len(args) > 1 else kwargs.get("user_text"))
-        return real_select(*args, **kwargs)
-
-    monkeypatch.setattr(agent_module, "select_skill_prompt", counting_select)
     wording = "下一步的学习计划和路线。"
 
     async def scenario():
@@ -633,25 +623,25 @@ def test_wake_turn_ignores_skills_triggered_by_the_event_text(tmp_path, monkeypa
         store, service, sid, main = setup(tmp_path, model)
         _source, thread_id = delegated_thread(store, service, main)
         await settle(service)
-        skill_calls.clear()
         resolve(store, service, thread_id, summary=wording)
         await settle(service)
         wake_call = next(call for call in model.calls
                          if any(m["role"] == "user" and str(m["content"]).startswith(SYSTEM_PREFIX) for m in call))
         wake = context_of(wake_call)
-        assert wake["active_skill"] is None
+        assert "skill_hint" not in wake and "active_skill" not in wake
+        assert "【技能目录】" not in wake_call[0]["content"]
         assert wake["recommended_widget"] is None
         assert "reported_prior_knowledge" not in wake
         assert "transfer_learning_hint" not in wake
         assert wording in wake["latest_user_message"]
-        assert skill_calls == []
 
         user = store.add_user_message(main, wording, "skill-main-1")
         _ = [e async for e in service.events(service.begin(STUDENT, main, user, []))]
         await settle(service)
-        main_turn = context_of(model.calls[-1])
-        assert main_turn["active_skill"] and "roadmap_planner" in main_turn["active_skill"]
-        assert skill_calls and wording in skill_calls[-1]
+        main_call = model.calls[-1]
+        assert "【技能目录】" in main_call[0]["content"] and "- roadmap_planner：" in main_call[0]["content"]
+        assert "【当前挂载 Skill：roadmap_planner" not in main_call[0]["content"]
+        assert context_of(main_call)["latest_user_message"] == wording
         await service.close()
     asyncio.run(scenario())
 

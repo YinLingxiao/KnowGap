@@ -3,7 +3,7 @@ import json
 from fastapi.testclient import TestClient
 
 from app.chat.agent import MEMORY_INSTRUCT_PROMPT, REVIEW_PROMPT, chat_messages, learning_context
-from app.chat.skills import ONBOARDING_INTERVIEW_SKILL
+from app.chat.skills import builtin_skills
 from app.chat.store import ChatStore
 from app.main import create_app
 from app.memory.curated import LIMITS, SEP, snapshot_text, split_entries
@@ -130,7 +130,7 @@ def test_onboarding_profile_writes_stream_and_can_be_undone(tmp_path):
         assert client.put("/api/agent/settings", json={"memory_write_approval": True}).status_code == 200
         conversation = client.post("/api/onboarding/start", json={}).json()["conversation_id"]
         events = send(client, conversation, "讲新概念时请先举例", "req-onboarding-categories")
-        assert learning_context(model.calls[0])["active_skill"] == ONBOARDING_INTERVIEW_SKILL
+        assert learning_context(model.calls[0])["skill_hint"] == "onboarding_interview"
         items = [item for event, data in events if event == "memory_write" for item in data["items"]]
         assert len(items) == 1
         assert (items[0]["layer"], items[0]["content"]) == ("USER", "[学习偏好] 讲解偏好：先看例子")
@@ -163,7 +163,7 @@ def test_preference_confirmation_and_settings_write_to_the_learning_category(tmp
 
 
 def test_profile_prompts_and_context_use_the_new_prefixes():
-    for prompt in (REVIEW_PROMPT, MEMORY_INSTRUCT_PROMPT, ONBOARDING_INTERVIEW_SKILL):
+    for prompt in (REVIEW_PROMPT, MEMORY_INSTRUCT_PROMPT, builtin_skills.catalog()["onboarding_interview"].body()):
         for prefix in ("[关于我]", "[学习偏好]", "[目标与习惯]"):
             assert prefix in prompt
         assert "[Identity]" not in prompt and "[Preference]" not in prompt and "[Context]" not in prompt

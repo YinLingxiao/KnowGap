@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.agent_tools import DEFINITIONS, run as run_tool
 from app.agent_tools.documents import DEFINITIONS as DOCUMENT_DEFINITIONS
-from app.chat.skills import system_skills
+from app.chat.skills import builtin_skills, system_skills, user_skills
 from app.chat.store import ChatStore
 from app.main import create_app
 from app.memory.store import Store
@@ -43,8 +43,7 @@ def test_the_catalog_has_reading_and_making_skills_for_the_common_formats():
         assert item["category"] == ("read" if item["id"].startswith("read_") else "make")
         assert item["content"].startswith(f"【系统技能：{item['name']}】")
         assert item["name_en"] and item["summary_en"]
-    # 和 prompts 一样是 app 下的 YAML：桌面版打包规则 collect_data_files("app", includes=["**/*.yaml"]) 会带上
-    assert sorted(path.name for path in (APP_ROOT / "chat" / "skills" / "system").glob("*.yaml")) == sorted(f"{i}.yaml" for i in ids)
+    assert all((APP_ROOT / "chat" / "skills" / "builtin" / skill_id / "SKILL.md").is_file() for skill_id in ids)
 
 
 def test_making_skills_only_name_tool_options_that_exist():
@@ -72,10 +71,10 @@ def test_load_skill_returns_the_full_text_and_lists_skills_when_unknown(tmp_path
 
 def test_the_tool_lists_every_skill_with_what_it_is_for():
     assert "load_skill" in tool_names(DEFINITIONS)
-    assert skill_enum(DEFINITIONS) == [item["id"] for item in system_skills.catalog()]
-    description = next(t for t in DEFINITIONS if t["function"]["name"] == "load_skill")["function"]["description"]
+    assert set(skill_enum([user_skills.definition([])])) == set(builtin_skills.catalog())
+    description = user_skills.catalog_prompt([])
     for item in system_skills.catalog():
-        assert f"- {item['id']}：{item['name']}——{item['summary']}" in description
+        assert f"- {item['id']}：" in description and item["summary"] in description
 
 
 def test_settings_api_lists_system_skills_read_only(tmp_path):
