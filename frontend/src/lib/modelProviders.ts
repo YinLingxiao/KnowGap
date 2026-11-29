@@ -1,9 +1,9 @@
 /**
  * 模型接入卡片用的服务商预设。只包含公开的接口地址与示例模型名，不涉及任何密钥。
- * 通用服务走 OpenAI Chat Completions；Vertex Express 走原生 Gemini 接口。
+ * 通用服务走 OpenAI Chat Completions；Vertex Express 和 Google AI Studio 走原生 Gemini 接口。
  */
 
-export type ModelProviderId = "openai" | "deepseek" | "qwen" | "ark" | "moonshot" | "zhipu" | "opencode" | "vertex" | "chatgpt" | "custom";
+export type ModelProviderId = "openai" | "deepseek" | "qwen" | "moonshot" | "zhipu" | "opencode" | "vertex" | "gemini" | "chatgpt" | "custom";
 
 export interface ModelProvider {
   id: ModelProviderId;
@@ -20,7 +20,6 @@ export interface ModelProvider {
 export const MODEL_PROVIDERS: ModelProvider[] = [
   { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", modelHint: "deepseek-chat" },
   { id: "qwen", name: "通义千问", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", modelHint: "qwen-plus" },
-  { id: "ark", name: "火山方舟", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", modelHint: "接入点 ID 或模型 ID" },
   { id: "moonshot", name: "Kimi", baseUrl: "https://api.moonshot.cn/v1", modelHint: "moonshot-v1-8k" },
   { id: "zhipu", name: "智谱 GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", modelHint: "glm-4-flash" },
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", modelHint: "gpt-4o-mini" },
@@ -44,6 +43,14 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     urlHint: "Vertex Express 原生接口，无需填写项目 ID 或区域。不要追加模型名、:generateContent 或密钥参数。",
     keyLabel: "Vertex Express API Key",
     keyHint: "填写 Vertex Express 控制台生成的 API Key，不含 Bearer 前缀。不是 OAuth Access Token 或 AI Studio API Key；模型需在该账号下可用。密钥仅通过请求头发送。",
+  },
+  {
+    id: "gemini", name: "Google AI Studio",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/models",
+    modelHint: "gemini-4-argon",
+    urlHint: "Gemini API 原生接口。不要追加模型名、:generateContent 或 key 参数。",
+    keyLabel: "Gemini API Key",
+    keyHint: "填写 Google AI Studio 生成的 API Key，不含 Bearer 前缀。密钥仅通过请求头发送。",
   },
   { id: "custom", name: "自定义", baseUrl: "", modelHint: "模型名称" },
 ];
@@ -84,6 +91,14 @@ export function checkBaseUrl(url: string): string | null {
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "地址需以 http:// 或 https:// 开头。";
   if (/\/chat\/completions\/?$/.test(parsed.pathname)) return "去掉末尾的 /chat/completions，后端会自动拼接。";
+  // AI Studio 的 OpenAI 兼容接口（/v1beta/openai）仍可作为自定义地址使用；其余路径只认原生根地址。
+  if (parsed.hostname === GEMINI_HOST && !/^\/v1(?:beta)?\/openai\/?$/.test(parsed.pathname)) {
+    if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !GEMINI_PATH.test(parsed.pathname)
+      || parsed.search || parsed.hash || parsed.username || parsed.password) {
+      return "Google AI Studio 仅填写 https://generativelanguage.googleapis.com/v1beta/models 根地址，不含模型名、调用方法或 key 参数。";
+    }
+    return null;
+  }
   if (isVertexHost(parsed.hostname)) {
     const native = parsed.pathname.match(/^\/v1\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google\/models\/?$/);
     if (native) {
@@ -110,6 +125,9 @@ export function checkBaseUrl(url: string): string | null {
   }
   return null;
 }
+
+const GEMINI_HOST = "generativelanguage.googleapis.com";
+const GEMINI_PATH = /^\/v1(?:beta)?\/models\/?$/;
 
 function isVertexHost(hostname: string): boolean {
   return /^(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com$/.test(hostname);
@@ -148,6 +166,7 @@ export function matchProvider(baseUrl: string): ModelProvider {
     const url = new URL(value);
     if (isVertexHost(url.hostname) && (/^\/v1(?:beta1)?\/publishers\//.test(url.pathname)
       || /^\/v1\/projects\/[^/]+\/locations\/[^/]+\/publishers\/google\/models/.test(url.pathname))) return findProvider("vertex");
+    if (url.protocol === "https:" && url.hostname === GEMINI_HOST && GEMINI_PATH.test(url.pathname) && !url.search) return findProvider("gemini");
   } catch { /* 输入未完成时按普通预设匹配。 */ }
   return (
     MODEL_PROVIDERS.find((provider) => provider.baseUrl && provider.baseUrl === value) ??

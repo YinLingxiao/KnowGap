@@ -177,6 +177,24 @@ def test_http_errors_are_redacted_and_do_not_retry(tmp_path, status):
     assert KEY not in error.value.detail and len(requests) == 1
 
 
+def test_billing_denial_becomes_actionable_without_echoing_provider_text(tmp_path):
+    body = {"error": {"code": 403, "status": "PERMISSION_DENIED",
+                      "message": "Access requires an eligible paid billing account in a supported region, "
+                                 "subject to our terms and policies."}}
+    with pytest.raises(ProviderError) as error:
+        collect(tmp_path, lambda _: httpx.Response(403, json=body))
+    assert "结算账号" in error.value.detail and "Vertex AI API" in error.value.detail
+    assert "subject to our terms" not in error.value.detail
+
+
+def test_disabled_api_denial_becomes_actionable(tmp_path):
+    body = {"error": {"code": 403, "status": "PERMISSION_DENIED",
+                      "message": "Vertex AI API has not been used in project 123 before or it is disabled."}}
+    with pytest.raises(ProviderError) as error:
+        collect(tmp_path, lambda _: httpx.Response(403, json=body))
+    assert "aiplatform.googleapis.com" in error.value.detail
+
+
 def test_native_connect_failure_retries_only_before_output(tmp_path):
     attempts = []
     def handler(request):

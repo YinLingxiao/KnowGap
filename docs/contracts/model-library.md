@@ -39,7 +39,7 @@
 }
 ```
 
-- `preset`：`openai|deepseek|qwen|ark|moonshot|zhipu|vertex|chatgpt|custom`
+- `preset`：`openai|deepseek|qwen|moonshot|zhipu|opencode|vertex|gemini|chatgpt|custom`（已下线的 `ark` 读取时按 `custom` 处理）
 - `auth_mode`：`api_key|adc|chatgpt`
 - `tags.reasoning`：`none|low|medium|high`。`tags.label`：`null|"新"|"Pro"`
 - 拉取列表时按模型名保守猜测；猜不出就是 `none/false`，不乱标。拉取结果不直接写入。

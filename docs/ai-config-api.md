@@ -104,6 +104,28 @@ ADC 配置示例（不含密钥）：
 
 官方说明：https://cloud.google.com/docs/authentication/set-up-adc-local-dev-environment
 
+### 常见 Vertex 拒绝访问
+
+`Access requires an eligible paid billing account in a supported region` 是 Google 侧返回的账号/项目问题，不是应用配置错误：当前项目没有符合条件的有付费能力的结算账号，或所在区域不提供该模型。
+
+- 在 Google Cloud 控制台为该项目绑定有效结算账号（Vertex AI 无免费额度，ADC 与 Express 付费模型都需要结算）。
+- 确认已启用 `aiplatform.googleapis.com`，并确认所选模型在对应区域可用；不确定时先用 `global`。
+- 项目 ID 与结算账号属于同一组织且未被组织策略拦截；ADC 的 quota project 需与调用项目一致。
+- 应用会把这类错误翻译成中文提示，不会回显 Google 的原始响应内容。
+
+## Google AI Studio 预设（Gemini API）
+
+「模型接入」的 **Google AI Studio** 预设使用 Gemini API 原生接口，与 Vertex 共用同一条原生 Gemini 通道（流式输出、工具调用、思考签名回放、图片输入）。
+
+- 服务地址固定为 `https://generativelanguage.googleapis.com/v1beta/models`（也接受 `/v1/models`），不追加模型名、`:generateContent` 或 `key` 参数；不符合时保存返回 422。
+- 认证方式只有 API Key，填写 Google AI Studio 生成的 Gemini API Key。密钥只放在 `x-goog-api-key` 请求头里，不出现在地址中。
+- 「拉取模型」直接列出该 Key 可用的模型：只保留支持 `generateContent` 的模型，并去掉向量、语音、图片生成等非对话模型。
+- `https://generativelanguage.googleapis.com/v1beta/openai` 是 AI Studio 的 OpenAI 兼容接口，不属于本预设，可作为「自定义」地址使用。
+
+常见拒绝访问会翻译成中文提示，不回显 Google 的原始响应：免费层额度用完或请求过快（429）提示稍后重试或开通付费；Key 无效提示在 AI Studio 重新创建；模型需要付费层级时提示开通结算或换用免费层模型。
+
+火山方舟预设已下线。旧配置里预设为 `ark` 的服务商读取时按「自定义」处理，地址和密钥保持不变。
+
 ### ChatGPT 套餐（路线 A：SIWC OAuth + Responses API）
 
 「模型接入」新增 **ChatGPT 套餐** 预设。它不复用 API Key，也不修改 OpenAI API Key 预设。

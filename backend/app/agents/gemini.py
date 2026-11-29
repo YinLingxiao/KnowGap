@@ -1,4 +1,4 @@
-"""Native Gemini for Vertex Express/API keys and standard Vertex/ADC."""
+"""Native Gemini for Vertex Express/API keys, standard Vertex/ADC and Google AI Studio keys."""
 
 import copy
 import json
@@ -11,9 +11,61 @@ import httpx
 
 from app.agents.llm import (
     PROVIDER_FAILURES, TRANSIENT_FAILURES, ProviderError, _TransientStreamError,
-    provider_endpoint, request_error, shared_ssl_context, status_error,
+    is_gemini_api, provider_endpoint, request_error, shared_ssl_context, status_error,
 )
 from app.config import Settings
+
+
+BILLING_HINT = (
+    "Google 拒绝了 Vertex 请求：当前项目没有符合条件的有付费能力的结算账号，或所在区域不支持该模型。"
+    "请在 Google Cloud 控制台为项目绑定结算账号、确认已启用 Vertex AI API 后重试。"
+)
+INVALID_KEY_HINT = "Vertex Express API Key 无效或已失效，请在 Google Cloud 控制台重新创建 API Key 后重试。"
+DISABLED_API_HINT = "该项目尚未启用 Vertex AI API（aiplatform.googleapis.com），请先在 Google Cloud 控制台启用后重试。"
+
+# Known provider denials we can explain; the raw upstream text is never echoed (it may carry request details).
+GOOGLE_ERROR_HINTS = (
+    (("paid billing account", "billing account", "billing"), BILLING_HINT),
+    (("api key not valid", "api_key_invalid", "api key expired"), INVALID_KEY_HINT),
+    (("has not been used in project", "service_disabled", "api is not enabled"), DISABLED_API_HINT),
+)
+
+AI_STUDIO_QUOTA_HINT = (
+    "Google AI Studio 的额度已用完或请求过于频繁（免费层有每分钟和每日上限），"
+    "请稍后重试，或在 AI Studio 为该项目开通付费。"
+)
+AI_STUDIO_BILLING_HINT = "该模型或用量需要付费层级，请在 Google AI Studio 为项目开通结算后重试，或换用免费层可用的模型。"
+AI_STUDIO_INVALID_KEY_HINT = "Gemini API Key 无效或已失效，请在 Google AI Studio 重新创建 API Key 后重试。"
+AI_STUDIO_DISABLED_API_HINT = (
+    "该项目尚未启用 Generative Language API（generativelanguage.googleapis.com），"
+    "请在 Google Cloud 控制台启用，或改用 Google AI Studio 生成的 API Key。"
+)
+
+# AI Studio quota errors say "check your plan and billing details", so quota is matched before billing.
+AI_STUDIO_ERROR_HINTS = (
+    (("resource_exhausted", "exceeded your current quota"), AI_STUDIO_QUOTA_HINT),
+    (("api key not valid", "api_key_invalid", "api key expired"), AI_STUDIO_INVALID_KEY_HINT),
+    (("has not been used in project", "service_disabled", "api is not enabled"), AI_STUDIO_DISABLED_API_HINT),
+    (("billing",), AI_STUDIO_BILLING_HINT),
+)
+
+
+def google_error_hint(payload: bytes | str | None, hints=GOOGLE_ERROR_HINTS) -> str | None:
+    """Map a Vertex/Gemini error body to a fixed, actionable message without copying it."""
+    if payload is None:
+        return None
+    try:
+        text = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else str(payload)
+        detail = json.loads(text).get("error") or {}
+        message = str(detail.get("message") or "").lower()
+        status = str(detail.get("status") or "").lower()
+    except (ValueError, AttributeError, TypeError):
+        return None
+    haystack = f"{status} {message}"
+    for needles, hint in hints:
+        if any(needle in haystack for needle in needles):
+            return hint
+    return None
 
 
 def content_parts(content) -> list[dict]:
@@ -157,7 +209,10 @@ class GeminiNativeChat:
         self.settings = settings
         self.transport = transport
 
-    def status_error(self, status_code: int):
+    def status_error(self, status_code: int, body: bytes | str | None = None):
+        hints = AI_STUDIO_ERROR_HINTS if is_gemini_api(self.settings.llm_base_url) else GOOGLE_ERROR_HINTS
+        if hint := google_error_hint(body, hints):
+            return ProviderError(503 if status_code in {401, 403, 429} else 502, hint)
         if self.settings.llm_auth_mode == "adc" and status_code in {401, 403}:
             return ProviderError(503, "Google 拒绝了 ADC 请求，请检查登录账号、项目模型权限、配额项目及组织策略；不会自动改用 API Key。")
         return status_error(status_code)
@@ -185,10 +240,8 @@ class GeminiNativeChat:
             async with httpx.AsyncClient(timeout=self.settings.llm_timeout_seconds, transport=self.transport,
                                          verify=shared_ssl_context()) as client:
                 async with client.stream("POST", url, params={"alt": "sse"}, headers=headers, json=payload) as response:
-                    error = self.status_error(response.status_code)
-                    if error:
-                        await response.aread()
-                        raise error
+                    if not 200 <= response.status_code < 300:
+                        raise self.status_error(response.status_code, await response.aread())
                     if "text/event-stream" in response.headers.get("content-type", ""):
                         packets = stream_packets(response)
                     else:
@@ -238,7 +291,7 @@ class GeminiNativeChat:
                 response = await client.post(url, headers=headers, json=native_payload(messages, structured=True))
         except PROVIDER_FAILURES as exc:
             raise request_error(exc) from None
-        error = self.status_error(response.status_code)
+        error = self.status_error(response.status_code, response.content if response.status_code >= 300 else None)
         if error:
             raise error
         usage = None

@@ -13,7 +13,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.agents.llm import (
-    ChatCompletionsChat, PROVIDER_FAILURES, ProviderError, is_vertex_native, provider_headers, request_error,
+    ChatCompletionsChat, PROVIDER_FAILURES, ProviderError, is_gemini_native, provider_headers, request_error,
     shared_ssl_context, status_error,
 )
 from app.vision.settings import VisionConfig
@@ -263,8 +263,8 @@ async def extract(
             ]},
         ],
     }
-    if is_vertex_native(config.base_url) or config.auth_mode == "chatgpt":
-        # Vertex 原生接口和 ChatGPT 套餐都没有 /chat/completions，走和对话相同的通道（都支持图片）
+    if is_gemini_native(config.base_url) or config.auth_mode == "chatgpt":
+        # Gemini 原生接口（Vertex / AI Studio）和 ChatGPT 套餐都没有 /chat/completions，走和对话相同的通道（都支持图片）
         try:
             result = await ChatCompletionsChat(
                 config.llm_settings(), transport, chatgpt_auth=config.chatgpt,

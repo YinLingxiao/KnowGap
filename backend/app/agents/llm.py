@@ -74,7 +74,7 @@ class ChatCompletionsTutor:
                 raise ProviderError(502, "模型输出不符合诊断格式，请重试；本次作答尚未保存。", usage=usage) from None
             validate_evidence(output, context["current_answer"])
             return output
-        if is_vertex_native(settings.llm_base_url):
+        if is_gemini_native(settings.llm_base_url):
             from app.agents.gemini import GeminiNativeChat
             result, usage = await GeminiNativeChat(settings, self.transport).complete_json_with_usage([
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -159,6 +159,24 @@ def is_vertex_native(base_url: str) -> bool:
         return False
     except ValueError:
         return False
+
+
+def is_gemini_api(base_url: str) -> bool:
+    """Google AI Studio (Gemini API) native root; the key goes in x-goog-api-key, never in the URL."""
+    try:
+        url = urlsplit(base_url.strip().rstrip("/"))
+        return (
+            url.scheme == "https" and url.hostname == "generativelanguage.googleapis.com" and url.port in {None, 443}
+            and not (url.username or url.password or url.query or url.fragment)
+            and re.fullmatch(r"/v1(?:beta)?/models", url.path) is not None
+        )
+    except ValueError:
+        return False
+
+
+def is_gemini_native(base_url: str) -> bool:
+    """Roots served by GeminiNativeChat (Vertex or AI Studio) instead of /chat/completions."""
+    return is_vertex_native(base_url) or is_gemini_api(base_url)
 
 
 def openai_messages(messages: list[dict]) -> list[dict]:
@@ -330,7 +348,7 @@ class ChatCompletionsChat:
             async for item in OpenAIResponsesChat(settings, self.chatgpt_auth, self.transport).stream(messages, tools):
                 yield item
             return
-        if is_vertex_native(settings.llm_base_url):
+        if is_gemini_native(settings.llm_base_url):
             from app.agents.gemini import GeminiNativeChat
             async for item in GeminiNativeChat(settings, self.transport).stream(messages, tools):
                 yield item
@@ -447,7 +465,7 @@ class ChatCompletionsChat:
         if settings.llm_auth_mode == "chatgpt":
             from app.agents.openai_responses import OpenAIResponsesChat
             return await OpenAIResponsesChat(settings, self.chatgpt_auth, self.transport).complete_json_with_usage(messages)
-        if is_vertex_native(settings.llm_base_url):
+        if is_gemini_native(settings.llm_base_url):
             from app.agents.gemini import GeminiNativeChat
             return await GeminiNativeChat(settings, self.transport).complete_json_with_usage(messages)
         base_url, api_key = provider_endpoint(settings)
