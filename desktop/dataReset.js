@@ -20,10 +20,10 @@ const CHROMIUM_ENTRIES = new Set([
 
 const NOTICE = {
   type: "info",
-  title: "KnowGap 1.0.0",
+  title: "Aporia 1.0.0",
   buttons: ["好的"],
   defaultId: 0,
-  message: "KnowGap 1.0.0 会清空旧版本的全部数据",
+  message: "Aporia 1.0.0 会清空旧版本的全部数据",
   detail: "包括对话、学习空间、学习记忆、日程、资料，以及模型配置（含 API Key）。清空后会重新进入首次设置。",
 };
 
@@ -42,14 +42,14 @@ async function resetLegacyData({ dir, fs, dialog, session, version = RESET_VERSI
       try {
         fs.rmSync(path.join(dir, name), { recursive: true, force: true });
       } catch (error) {
-        console.warn(`[KnowGap] 清理旧数据失败：${name}`, error);
+        console.warn(`[Aporia] 清理旧数据失败：${name}`, error);
       }
     }
     try {
       await session.clearStorageData();
       await session.clearCache();
     } catch (error) {
-      console.warn("[KnowGap] 清理网页存储失败", error);
+      console.warn("[Aporia] 清理网页存储失败", error);
     }
   }
   fs.mkdirSync(dir, { recursive: true });

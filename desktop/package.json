@@ -1,8 +1,8 @@
 {
   "name": "knowgap-desktop",
   "version": "1.1.0",
-  "description": "KnowGap 桌面端：本地学习助手",
-  "author": "KnowGap",
+  "description": "Aporia 桌面端：本地学习助手",
+  "author": "Aporia",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "app.knowgap.desktop",
-    "productName": "KnowGap",
+    "productName": "Aporia",
     "directories": {
       "output": "dist"
     },
@@ -40,7 +40,7 @@
       {
         "provider": "github",
         "owner": "YinLingxiao",
-        "repo": "KnowGap"
+        "repo": "Aporia"
       }
     ],
     "extraResources": [
@@ -58,12 +58,12 @@
       "icon": "icon.ico"
     },
     "nsis": {
-      "artifactName": "KnowGap-Setup-${version}.exe",
+      "artifactName": "Aporia-Setup-${version}.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "KnowGap",
+      "shortcutName": "Aporia",
       "installerIcon": "icon.ico",
       "uninstallerIcon": "icon.ico",
       "installerLanguages": [

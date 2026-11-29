@@ -6,7 +6,7 @@
  * Placeholders use `{name}` and are replaced by `translate()`.
  */
 export const zh = {
-  "app.title": "KnowGap",
+  "app.title": "Aporia",
   "app.description": "以对话为核心的学习 Agent：解释、追问、举例与练习，并从有依据的对话中积累学习记忆。",
   "app.avatar": "学",
   "app.demoLearner": "学习者",
@@ -29,7 +29,7 @@ export const zh = {
   "common.processing": "处理中…",
 
   "sidebar.label": "侧栏",
-  "sidebar.brand": "KnowGap",
+  "sidebar.brand": "Aporia",
   "sidebar.collapse": "收起侧栏",
   "sidebar.expand": "展开侧栏",
   "sidebar.newChat": "新对话",
@@ -667,7 +667,7 @@ export type MessageKey = keyof typeof zh;
 export type Language = "zh" | "en";
 
 export const en: Record<MessageKey, string> = {
-  "app.title": "KnowGap",
+  "app.title": "Aporia",
   "app.description": "A conversation-first learning agent: explanations, follow-up questions, examples and practice, with learning memories built from evidence.",
   "app.avatar": "L",
   "app.demoLearner": "Learner",
@@ -690,7 +690,7 @@ export const en: Record<MessageKey, string> = {
   "common.processing": "Working…",
 
   "sidebar.label": "Sidebar",
-  "sidebar.brand": "KnowGap",
+  "sidebar.brand": "Aporia",
   "sidebar.collapse": "Collapse sidebar",
   "sidebar.expand": "Expand sidebar",
   "sidebar.newChat": "New chat",
@@ -1011,7 +1011,7 @@ export const en: Record<MessageKey, string> = {
   "space.mergedToMain": "Merged into the main line",
   "space.view": "View",
   "space.dismissNotice": "Dismiss notice",
-  "memory.notes.link": "What KnowGap remembers about you",
+  "memory.notes.link": "What Aporia remembers about you",
   "memory.notes.linkCount": "{count} items · View in settings",
   "memory.notes.linkEmpty": "View in settings",
   "memory.notes.pendingCount": "{count} pending",

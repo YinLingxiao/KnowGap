@@ -96,7 +96,7 @@ INTENT_TEMPLATES = {
     "经典母题": "{kp} 经典母题 解题方法",
     "竞赛原题": "{kp} 竞赛原题 解答",
 }
-USER_AGENT = "Mozilla/5.0 (compatible; KnowGapProblemSearch/0.1)"
+USER_AGENT = "Mozilla/5.0 (compatible; AporiaProblemSearch/0.1)"
 
 
 # ============================================================ 输入

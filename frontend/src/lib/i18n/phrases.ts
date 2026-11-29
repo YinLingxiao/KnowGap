@@ -504,7 +504,7 @@ const basePhrases: Record<string, string> = {
   "{days} 天前": "{days} d ago",
   "欢迎进入「{name}」": "Welcome to “{name}”",
   "{working}/{total} 执行中": "{working}/{total} running",
-  "当主线开始拆解问题时，KnowGap 会在这里追踪每个支线的实时状态：哪些正在执行、哪些等待你回应、哪些已解决。": "When the main line starts breaking down a problem, KnowGap tracks each Thread here: running, waiting for you, or resolved.",
+  "当主线开始拆解问题时，Aporia 会在这里追踪每个支线的实时状态：哪些正在执行、哪些等待你回应、哪些已解决。": "When the main line starts breaking down a problem, Aporia tracks each Thread here: running, waiting for you, or resolved.",
   "开始对话后，你的支线会显示在这里。": "Your Threads appear here once the conversation starts.",
   "空闲": "Idle",
   "执行中，完成后可归档": "Running; archive after it finishes",

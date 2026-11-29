@@ -238,7 +238,7 @@ def test_ics_utf8_crlf_escaping_folding_and_event_types(client):
     patch(client, done, status="done")
     response = client.get(BASE + "/export.ics")
     assert response.status_code == 200 and response.headers["content-type"] == "text/calendar; charset=utf-8"
-    assert 'filename="knowgap-agenda.ics"' in response.headers["content-disposition"]
+    assert 'filename="aporia-agenda.ics"' in response.headers["content-disposition"]
     content = response.content
     assert b"\n" not in content.replace(b"\r\n", b"")
     assert all(len(line) <= 75 for line in content.split(b"\r\n"))

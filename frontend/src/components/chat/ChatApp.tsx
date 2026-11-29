@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BrandMark, BrandWordmark } from "@/components/Brand";
+import { BrandLockup } from "@/components/Brand";
 import {
   ArrowLeftRight, Brain, ChevronRight, CircleAlert, Dumbbell, FileText, Folder,
   Mic, PanelLeftOpen, RotateCcw, X,
@@ -896,10 +896,7 @@ function AuthenticatedChat({ user, onRename, onUploadAvatar, onRemoveAvatar }: {
 
             <div className={cx(styles.homeInner, todayStyles.homeContent)}>
               <div className={styles.heroHead}>
-                <div className={styles.brandLine}>
-                  <BrandMark size={24} />
-                  <BrandWordmark width={116} />
-                </div>
+                <BrandLockup />
                 <h2 className={styles.greeting}>
                   <span>{greeting(t, user.displayName)}</span>
                 </h2>

@@ -9,8 +9,8 @@ const { releasePlan, publicationPlan, compareVersions } = require('../../scripts
 const sha = 'a'.repeat(40);
 const plan = { version: '0.7.3', tag: 'v0.7.3', notes: 'docs/release-notes-v0.7.3.md' };
 function remote(responses = {}) {
-  return { repository: 'YinLingxiao/KnowGap', sha, request: async (url) => {
-    const key = url.split('/YinLingxiao/KnowGap/')[1];
+  return { repository: 'YinLingxiao/Aporia', sha, request: async (url) => {
+    const key = url.split('/YinLingxiao/Aporia/')[1];
     const body = responses[key];
     const status = typeof body === 'number' ? body : body ? 200 : 404;
     return { status, ok: status === 200, json: async () => body };
@@ -47,7 +47,7 @@ test('draft retries and existing tags must belong to the exact workflow commit',
   await assert.rejects(publicationPlan(plan, remote({ [`releases/tags/${plan.tag}`]: { ...draft, target_commitish: 'main' } })), /different commit/);
   await assert.rejects(publicationPlan(plan, remote({ [`git/ref/tags/${plan.tag}`]: { object: { type: 'commit', sha: 'b'.repeat(40) } } })), /different commit/);
   assert.equal((await publicationPlan(plan, remote({ [`git/ref/tags/${plan.tag}`]: { object: { type: 'commit', sha } } }))).shouldPublish, true);
-  await assert.rejects(publicationPlan(plan, { ...remote(), repository: 'fork/KnowGap' }), /official/);
+  await assert.rejects(publicationPlan(plan, { ...remote(), repository: 'fork/Aporia' }), /official/);
 });
 
 test('Only a manual run can publish, and only the protected release job receives write permission', () => {
@@ -55,7 +55,7 @@ test('Only a manual run can publish, and only the protected release job receives
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.jobs.build.permissions, undefined);
   assert.equal(workflow.jobs.publish.needs, 'build');
-  assert.match(workflow.jobs.publish.if, /github\.repository == 'YinLingxiao\/KnowGap'/);
+  assert.match(workflow.jobs.publish.if, /github\.repository == 'YinLingxiao\/Aporia'/);
   assert.match(workflow.jobs.publish.if, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow.jobs.publish.if, /github\.event_name == 'workflow_dispatch'/);
   assert.equal(workflow.jobs.publish.permissions.contents, 'write');

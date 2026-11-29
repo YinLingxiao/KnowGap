@@ -325,7 +325,7 @@ export function MemorySettingsPane({ aboutExtra, preferencesExtra, goalsExtra, r
           ) : (
             <div key="overview" className={styles.stage}>
               <header className={styles.head}>
-                <p className={styles.subtitle}>{tx("KnowGap 记住的关于你的信息。点进去查看，不需要的可以删掉。")}</p>
+                <p className={styles.subtitle}>{tx("Aporia 记住的关于你的信息。点进去查看，不需要的可以删掉。")}</p>
                 {approval !== null && (
                   <label className={styles.approval}>
                     <span>{tx("写入前确认")}</span>
@@ -373,7 +373,7 @@ export function MemorySettingsPane({ aboutExtra, preferencesExtra, goalsExtra, r
               <input
                 value={instruction}
                 onChange={(event) => setInstruction(event.target.value)}
-                placeholder={tx("告诉 KnowGap 要记住、修改或忘掉什么…")}
+                placeholder={tx("告诉 Aporia 要记住、修改或忘掉什么…")}
                 aria-label={tx("用一句话修改记忆")}
                 maxLength={500}
                 disabled={instructing}

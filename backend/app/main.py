@@ -1,4 +1,4 @@
-"""KnowGap local-demo API. Run with uvicorn app.main:app --reload."""
+"""Aporia local-demo API. Run with uvicorn app.main:app --reload."""
 
 import asyncio
 import logging
@@ -89,7 +89,7 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
             await chat_service.close()
             chatgpt_auth.close()
 
-    app = FastAPI(title="KnowGap API", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Aporia API", version="0.2.0", lifespan=lifespan)
     app.state.store = store
     app.state.tutor = model
     app.state.materials = library

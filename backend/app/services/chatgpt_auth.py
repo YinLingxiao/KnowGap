@@ -25,7 +25,7 @@ DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration"
 RESOURCE = "https://api.openai.com/v1"
 PLAN_SCOPE = "chatgpt.tokens.use.direct"
 SCOPES = ("openid", "profile", "email", "offline_access", "resource.invoke", PLAN_SCOPE)
-AGENT_NAME = "KnowGap"
+AGENT_NAME = "Aporia"
 REFRESH_EARLY_SECONDS = 300
 
 

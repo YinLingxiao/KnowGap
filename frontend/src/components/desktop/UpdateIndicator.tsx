@@ -17,7 +17,7 @@ export function UpdateIndicator({ busy = false, className }: { busy?: boolean; c
   const state = useUpdaterState();
   const [installing, setInstalling] = useState(false);
   if (!state?.enabled || state.status !== "downloaded") return null;
-  const label = tx("KnowGap {version} 已下载，点击重启并安装", { version: state.version ?? "" });
+  const label = tx("Aporia {version} 已下载，点击重启并安装", { version: state.version ?? "" });
 
   const install = async () => {
     const api = desktopUpdateApi()?.updater;

@@ -42,15 +42,15 @@ _BAD_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 def render_oauth_page(ok: bool, message: str) -> bytes:
     title = "授权完成" if ok else "授权未完成"
-    hint = "现在可以关闭此页面，回到 KnowGap" if ok else "请回到 KnowGap 重新连接"
+    hint = "现在可以关闭此页面，回到 Aporia" if ok else "请回到 Aporia 重新连接"
     badge = "badge" if ok else "badge bad"
     icon = _OK_ICON if ok else _BAD_ICON
     return (
         "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='color-scheme' content='light dark'>"
-        f"<title>{title} · KnowGap</title><style>{_STYLE}</style></head><body>"
-        f"<main role='status'><div class='brand'>{_LOGO}<span>KnowGap</span></div>"
+        f"<title>{title} · Aporia</title><style>{_STYLE}</style></head><body>"
+        f"<main role='status'><div class='brand'>{_LOGO}<span>Aporia</span></div>"
         f"<div class='{badge}'>{icon}</div><h1>{title}</h1><p class='msg'>{html.escape(message)}</p>"
         f"<p class='hint'>{hint}</p></main></body></html>"
     ).encode("utf-8")

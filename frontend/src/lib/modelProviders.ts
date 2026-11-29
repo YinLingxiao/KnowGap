@@ -27,7 +27,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     id: "opencode", name: "OpenCode Go",
     baseUrl: "https://opencode.ai/inference/go/openai/v1",
     modelHint: "kimi-k3",
-    urlHint: "OpenCode Go 套餐的 OpenAI 兼容接口。KnowGap 会自动带上 OpenCode 要求的会话请求头；免费模型只能在 OpenCode 里用。",
+    urlHint: "OpenCode Go 套餐的 OpenAI 兼容接口。Aporia 会自动带上 OpenCode 要求的会话请求头；免费模型只能在 OpenCode 里用。",
     keyHint: "填写 OpenCode 控制台生成的 API Key（oc_sk_ 开头），不含 Bearer 前缀。",
   },
   {

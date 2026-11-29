@@ -17,7 +17,7 @@ function loadComponent(name) {
     if (resolveI18n(id)) return resolveI18n(id);
     if (id.endsWith('.css')) return new Proxy({}, { get: (_, key) => key });
     if (id === 'next/image') return { __esModule: true, default: (props) => React.createElement('img', props) };
-    if (id === '@/components/Brand') return { BrandMark: () => React.createElement('svg', { 'aria-hidden': true }), BrandWordmark: () => React.createElement('span', { role: 'img', 'aria-label': 'KnowGap' }), BrandLockup: () => React.createElement('span', { role: 'img', 'aria-label': 'KnowGap' }) };
+    if (id === '@/components/Brand') return { BrandMark: () => React.createElement('svg', { 'aria-hidden': true }), BrandWordmark: () => React.createElement('span', { role: 'img', 'aria-label': 'Aporia' }), BrandLockup: () => React.createElement('span', { role: 'img', 'aria-label': 'Aporia' }) };
     if (id === '@/lib/chat/api') return { chatApi: {} };
     if (id === '@/lib/chat/attachments') return { DOCUMENT_EXTENSIONS: ['.pdf', '.docx'], MAX_UPLOAD_BYTES: 100 * 1024 * 1024 };
     if (id === '@/lib/cx') return { cx: (...values) => values.filter(Boolean).join(' ') };
@@ -69,7 +69,7 @@ test('first-time user sees step 1 profile setup with avatar, name, demo and skip
     onDemo: noop,
     onSkip: noop,
   }));
-  assert.match(html, /欢迎来到 KnowGap/);
+  assert.match(html, /欢迎来到 Aporia/);
   assert.match(html, /认识你/);
   assert.match(html, /接入模型/);
   assert.match(html, /怎么称呼你/);

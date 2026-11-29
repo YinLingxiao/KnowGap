@@ -102,6 +102,6 @@ def agenda_router(chat_store, model):
             persistence.references(db, student, {"subject_id": subject_id})
             content = calendar(persistence.tasks(db, student, status, subject_id))
         return Response(content, media_type="text/calendar; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="knowgap-agenda.ics"'})
+                        headers={"Content-Disposition": 'attachment; filename="aporia-agenda.ics"'})
 
     return router

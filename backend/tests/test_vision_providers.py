@@ -42,7 +42,7 @@ def test_opencode_vision_and_ocr_requests_carry_the_session_header():
 
     assert result.transcript == "1+1=?" and text == "第一页的文字"
     assert len(seen) == 2
-    assert all(h["x-opencode-session"].startswith("ses_") and h["user-agent"].startswith("KnowGap/") for h in seen)
+    assert all(h["x-opencode-session"].startswith("ses_") and h["user-agent"].startswith("Aporia/") for h in seen)
 
 
 def test_chatgpt_plan_vision_goes_through_the_responses_channel(monkeypatch):

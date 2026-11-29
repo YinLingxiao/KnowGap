@@ -24,9 +24,9 @@ MODES = ("explain", "solve", "practice", "plan", "research", "organize", "review
 ROWS = [{"role": "user", "content": "你好", "kind": "text", "status": "complete", "meta_json": "{}"}]
 
 MODE_NONE_BASELINE = {
-    "main": (7718, "e903e95bbccd39de"),
-    "thread": (15936, "cf2e18b9db794797"),
-    "chat": (14482, "5a1bf962ade4a6a2"),
+    "main": (7717, "2f784499fed1abef"),
+    "thread": (15934, "e00bc10e40ac2b84"),
+    "chat": (14480, "adde86e35cb36c75"),
 }
 
 
@@ -141,7 +141,7 @@ def test_mode_none_keeps_the_exact_baseline(role, length, digest):
 
     assert len(system) == length
     assert hashlib.sha256(system.encode()).hexdigest()[:16] == digest
-    assert len(WIDGET_SYSTEM_PROMPT) == 9860
+    assert len(WIDGET_SYSTEM_PROMPT) == 9859
 
 
 def test_invalid_mode_is_rejected_by_the_api(tmp_path):
