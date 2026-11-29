@@ -258,78 +258,60 @@
   animation: global(kg-slide-in-right) var(--t-ui) var(--ease-out);
 }
 
-.stepLine {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.stepNum {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
 .stepText {
   min-width: 0;
-  padding-top: 2px;
 }
 
-.stateGrid {
+/* 卡片放在正文里，正文段落的 14px 下边距会把标题和说明撑开；这里两条选择器更具体，压回紧凑间距 */
+.stepText .stepLabel {
+  margin: 0;
+}
+
+.stepText .stepDetail {
+  margin: 4px 0 0;
+}
+
+/* 状态是一张三线表：每行格子顶上一条实线，整张表底下一条实线，键和值之间一条细线。
+   格子之间不加框；放不下换行时，下一行自带顶线 */
+.stateTable {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  margin: 0;
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .stateCell {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-subtle);
-  transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
-}
-
-.stateCellActive {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  background: var(--accent-soft);
-}
-
-.stateValRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-}
-
-/* 上一步的值：划掉放在新值前面，一眼看出这一步改了什么 */
-.statePrev {
-  color: var(--text-tertiary);
-  font-family: var(--font-mono-cjk);
-  font-size: var(--text-xs);
+  min-width: 0;
+  border-top: 1px solid var(--border-strong);
 }
 
 .stateKey {
+  padding: 6px 10px 5px;
+  border-bottom: 1px solid var(--border-subtle);
   color: var(--text-tertiary);
   font-size: var(--text-xs);
+  line-height: var(--leading-ui);
 }
 
 .stateVal {
+  flex: 1;
+  margin: 0;
+  padding: 7px 10px 8px;
   color: var(--text);
-  font-family: var(--font-mono-cjk);
-  font-size: var(--text-md);
-  font-weight: 500;
+  font-size: var(--text-read);
   font-variant-numeric: tabular-nums;
+  line-height: var(--leading-ui);
+  overflow-wrap: anywhere;
+  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+}
+
+/* 这一步变了的格子：值底下铺一层淡强调色，字用强调色 */
+.stateCellActive .stateVal {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
 }
 
 .stepLabel {
@@ -1358,7 +1340,7 @@
   .dimPill,
   .quizOptionBtn,
   .netPick,
-  .stateCell,
+  .stateVal,
   .railSeg::before,
   .quizOptionLetter,
   .colHead,

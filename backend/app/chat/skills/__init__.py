@@ -9,18 +9,18 @@ _WIDGET_PROMPTS = get_prompt_manager().load_prompts("chat", "widgets")
 WIDGET_CAPABILITY = prompt_text(_WIDGET_PROMPTS, "capability")
 WIDGET_SCHEMA_GUIDE = prompt_text(_WIDGET_PROMPTS, "schema")
 WIDGET_CRAFT_GUIDE = prompt_text(_WIDGET_PROMPTS, "craft")
-_CARD_SELECTION = {
-    "step_simulator": "分步推演用 step_simulator",
-    "comparison_matrix": "概念对比用 comparison_matrix",
-    "micro_quiz": "随堂小测用 micro_quiz",
-    "code_playground": "编程动手用 code_playground",
-    "gap": "已记录的误区用 gap",
-    VISUAL_KEY: "结构图、动画和滑块用 knowgap-visual",
-}
 
 
 def mode_widgets(mode: str) -> list[str]:
     return list(get_mode(mode).widgets)
+
+
+def _card_decision(widgets: list[str]) -> list[str]:
+    """放不放卡片的唯一约定：有哪些卡、本模式允许的卡各适合什么场合、哪些不放、拿不准时末尾问一句、张数。"""
+    capability = _WIDGET_PROMPTS["capability"]
+    when = capability["when"]
+    cases = [text for key, text in when.items() if key != "heading" and key in widgets]
+    return [capability["decide"], when["heading"], *cases, capability["skip"], capability["ask"], capability["limits"]]
 
 
 def widget_prompt_for(mode: str | None) -> str:
@@ -35,11 +35,10 @@ def widget_prompt_for(mode: str | None) -> str:
     rendering = capability["rendering"] if allow_visual else (
         "你的回复由 Aporia 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）代码块，就会直接变成可点击、可操作的卡片。"
     )
-    use_widgets = [capability["on_request"], capability["default_use"]] if allow_visual else []
+    on_request = [capability["on_request"]] if allow_visual else []
     parts = ["\n".join([
-        capability["heading"], rendering, capability["never_refuse"], *use_widgets,
-        "- 按本轮允许的卡片选型：" + "；".join(_CARD_SELECTION[key] for key in widgets) + "。",
-        capability["recommended"], capability["when_not"],
+        capability["heading"], rendering, capability["never_refuse"], *on_request,
+        *_card_decision(widgets), capability["recommended"],
     ])]
     if cards:
         schema = [
@@ -69,15 +68,14 @@ def widget_prompt_for(mode: str | None) -> str:
     return "\n\n".join(parts)
 
 
-_PRACTICE_RE = re.compile(r"练习|做题|考我|出.*题|测验|刷题|来看看我的解答|对不对|练手|好题|真题|母题")
-_EXPLAIN_RE = re.compile(r"讲解|原理|为什么|怎么理解|区别|对比|深入|映射|机制|过程|推导")
-_COMPARE_RE = re.compile(r"区别|对比|异同|不同|优缺点|还是|哪几种")
+# 下面只认用户明确要控件的说法。话题词（树、栈、区别、原理……）不再触发推荐：
+# 用户一般不会开口要卡片，放不放由模型按 widgets.yaml 的 capability 规则自己判断。
+# 「再出…题」是前端「再来一道同型好题」按钮发的消息，必须命中这里。
+_PRACTICE_RE = re.compile(r"练习|做题|考我|考考|出题|再出|出[一两三几些]道|来[一两三几]道|测验|刷题|练手|好题|真题|母题")
 _CODE_RE = re.compile(r"代码实验|写代码|代码填空|脚手架|补全.*代码|编译运行|code_playground", re.I)
-# 用户明说要可点、可看的东西：优先于出题和对比。
-_VISUAL_INTENT_RE = re.compile(r"可交互|交互|可点|点一下|动画|演示|可视化|画.{0,4}图|模拟|滑块|拖动")
-# 只是在讲结构或过程的话题词：出题、对比的需求优先，其余讲解默认配图示。
-_VISUAL_TOPIC_RE = re.compile(r"树|链表|图论|遍历|排序|堆|栈|队列|指针|状态变化")
-_VISUAL_RECOMMENDATION = "knowgap-visual（必须在回复中嵌入 ```knowgap-visual 可点击的 SVG 图示或动画，不要让用户保存 HTML 文件）"
+# 用户明说要可点、可看的东西：优先于出题。「模拟题」「模拟考」说的是考试，不算。
+_VISUAL_INTENT_RE = re.compile(r"可交互|交互|可点|点一下|动画|演示|可视化|画.{0,4}图|模拟(?![题卷考试])|滑块|拖动")
+_VISUAL_RECOMMENDATION = "knowgap-visual（用户要看图示或演示：在回复中嵌入 ```knowgap-visual 可点击的 SVG 图示或动画，不要让用户保存 HTML 文件）"
 
 # 模型说「嵌不了」或把整页 HTML 当文件贴给用户，都是没用上控件的表现。
 _WIDGET_REFUSAL_RE = re.compile(
@@ -100,7 +98,7 @@ WIDGET_RETRY_NOTICE = (
 def recommend_widget(
     role: str, user_text: str, delegated_task: str | None = None, mode: str | None = None,
 ) -> str | None:
-    """Return a proactive widget recommendation for `turn_context.recommended_widget`."""
+    """`turn_context.recommended_widget`: only when the user's own words ask for a control."""
     if role == "main":
         return None
     allowed = set(mode_widgets(mode)) if mode is not None else None
@@ -110,12 +108,9 @@ def recommend_widget(
     if not sample or len(sample) < 4:
         return None
     candidates = (
-        ("code_playground", _CODE_RE.search(sample), "code_playground（必须在回复中嵌入 ```knowgap-widget 的 code_playground 代码实验台）"),
+        ("code_playground", _CODE_RE.search(sample), "code_playground（用户要动手写代码：在回复中嵌入 ```knowgap-widget 的 code_playground 代码实验台）"),
         (VISUAL_KEY, _VISUAL_INTENT_RE.search(sample), _VISUAL_RECOMMENDATION),
-        ("micro_quiz", _PRACTICE_RE.search(sample), "micro_quiz（必须在回复中嵌入 ```knowgap-widget 的 micro_quiz 随堂微测卡）"),
-        ("comparison_matrix", _COMPARE_RE.search(sample), "comparison_matrix（必须在回复中嵌入 ```knowgap-widget 交互对比卡）"),
-        (VISUAL_KEY, _VISUAL_TOPIC_RE.search(sample), _VISUAL_RECOMMENDATION),
-        ("step_simulator", _EXPLAIN_RE.search(sample) or role == "thread", "step_simulator（必须在回复中嵌入 ```knowgap-widget 单步推演器展示核心过程）"),
+        ("micro_quiz", _PRACTICE_RE.search(sample), "micro_quiz（用户要做题：在回复中嵌入 ```knowgap-widget 的 micro_quiz 随堂微测卡）"),
     )
     for key, matched, text in candidates:
         if matched and (allowed is None or key in allowed):

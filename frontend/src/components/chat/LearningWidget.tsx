@@ -299,7 +299,7 @@ function StepSimulatorWidget({ data, previewing = false }: { data: Record<string
   if (steps.length === 0) return null;
   const current = steps[safeIdx];
   const stateItems = Array.isArray(current?.state) ? current.state : [];
-  // 和上一步同名的格子比：值变了就标出来并带上旧值，不依赖模型有没有写 highlight
+  // 和上一步同名的格子比：值变了就标出来，不依赖模型有没有写 highlight
   const previous = new Map<string, string>();
   const earlier = safeIdx > 0 ? steps[safeIdx - 1]?.state : null;
   if (Array.isArray(earlier)) for (const item of earlier) previous.set(String(item?.key), String(item?.value));
@@ -353,30 +353,26 @@ function StepSimulatorWidget({ data, previewing = false }: { data: Record<string
 
       {/* key 随步骤变：切步时这一块重新入场，读的人能看出内容换了 */}
       <div key={safeIdx} className={styles.stepStage}>
-        <div className={styles.stepLine} data-widget-block="">
-          <span className={styles.stepNum} aria-hidden>{safeIdx + 1}</span>
-          <div className={styles.stepText}>
-            <p className={styles.stepLabel}><MathText text={String(current?.label ?? "")} /></p>
-            <p className={styles.stepDetail}><MathText text={String(current?.detail ?? "")} /></p>
-          </div>
+        {/* 序号已经在抬头的「步骤 n / m」和进度轨上，这里不再画编号圆点 */}
+        <div className={styles.stepText} data-widget-block="">
+          <p className={styles.stepLabel}><MathText text={String(current?.label ?? "")} /></p>
+          <p className={styles.stepDetail}><MathText text={String(current?.detail ?? "")} /></p>
         </div>
 
+        {/* 状态是一张三线表：键在上、值在下，格子之间不加框；值按公式渲染 */}
         {stateItems.length > 0 && (
-          <div className={styles.stateGrid}>
+          <dl className={styles.stateTable}>
             {stateItems.map((item, i) => {
               const before = previous.get(String(item.key));
               const changed = before !== undefined && before !== String(item.value);
               return (
                 <div key={i} className={cx(styles.stateCell, (item.highlight || changed) && styles.stateCellActive)} data-widget-block="">
-                  <span className={styles.stateKey}>{item.key}</span>
-                  <span className={styles.stateValRow}>
-                    {changed && <s className={styles.statePrev}>{before}</s>}
-                    <code className={styles.stateVal}>{String(item.value)}</code>
-                  </span>
+                  <dt className={styles.stateKey}><MathText text={String(item.key)} /></dt>
+                  <dd className={styles.stateVal}><MathText text={String(item.value)} /></dd>
                 </div>
               );
             })}
-          </div>
+          </dl>
         )}
       </div>
 

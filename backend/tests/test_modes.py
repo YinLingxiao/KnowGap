@@ -79,7 +79,7 @@ def test_recommended_widget_respects_mode_allowlist():
     assert recommend_widget("chat", "练习一下栈和队列的区别", mode="practice").startswith("micro_quiz")
     assert recommend_widget("chat", "栈和队列的区别是什么", mode="practice") is None
     assert recommend_widget("chat", "给我制定一下这周复习算法和链表的计划", mode="plan") is None
-    assert recommend_widget("chat", "调研一下 React 和 Vue 的区别", mode="research").startswith("comparison_matrix")
+    assert recommend_widget("chat", "调研一下 React 和 Vue 的区别", mode="research") is None
     assert recommend_widget("chat", "画个二叉树遍历动画", mode="research") is None
     ctx = learning_context(chat_messages(
         [{"role": "user", "content": "栈和队列有什么区别", "kind": "text", "status": "complete", "meta_json": "{}"}],
