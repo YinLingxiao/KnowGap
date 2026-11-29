@@ -8,7 +8,7 @@ const yaml = require(require.resolve('js-yaml', { paths: [path.join(__dirname, '
 function verifyArtifacts({ packageFile, dist, tag, expectedSha256 }) {
   const { version } = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
   if (!/^\d+\.\d+\.\d+$/.test(version) || tag !== `v${version}`) throw new Error('标签必须为 v<desktop/package.json 版本>，且必须是正式版本。');
-  const name = `KnowGap-Setup-${version}.exe`;
+  const name = `Aporia-Setup-${version}.exe`;
   const manifest = path.resolve(dist, 'latest.yml');
   const installer = path.resolve(dist, name);
   const blockmap = `${installer}.blockmap`;

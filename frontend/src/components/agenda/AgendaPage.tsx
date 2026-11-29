@@ -267,8 +267,8 @@ export function AgendaPage(props: AgendaPageProps) {
     setExporting(true);
     try {
       const blob = await agendaApi.exportIcs({ status: "open", subjectId: spaceId });
-      download(blob, "knowgap-agenda.ics");
-      onNotify({ tone: "success", title: tx("已导出 {name}", { name: "knowgap-agenda.ics" }) });
+      download(blob, "aporia-agenda.ics");
+      onNotify({ tone: "success", title: tx("已导出 {name}", { name: "aporia-agenda.ics" }) });
     } catch (cause) {
       onNotify({ tone: "error", title: cause instanceof Error ? cause.message : tx("导出失败") });
     } finally {

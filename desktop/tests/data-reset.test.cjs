@@ -25,7 +25,7 @@ test('old data is cleared once after a notice, keeping Chromium runtime entries'
   ]);
   assert.equal(await run(), 'reset');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['Cache', 'Local Storage', MARKER, 'Preferences'].sort());
-  assert.deepEqual(calls, [['dialog', 'KnowGap 1.0.0 会清空旧版本的全部数据'], 'storage', 'cache']);
+  assert.deepEqual(calls, [['dialog', 'Aporia 1.0.0 会清空旧版本的全部数据'], 'storage', 'cache']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, MARKER), 'utf8')), { version: '1.0.0' });
 
   fs.writeFileSync(path.join(dir, 'knowgap.sqlite3'), 'new data after reset');

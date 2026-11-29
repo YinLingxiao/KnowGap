@@ -22,7 +22,7 @@ _ALLOWED_MODE_WIDGETS = frozenset(_CARD_KEYS) | {_VISUAL_KEY}
 _WIDGET_SYSTEM_PROMPT = f"{WIDGET_CAPABILITY}\n\n{WIDGET_SCHEMA_GUIDE}\n\n{WIDGET_CRAFT_GUIDE}\n\n{VISUAL_CARD_GUIDE}"
 _CARD_ONLY_CAPABILITY = "\n".join([
     prompt_text(_WIDGET_PROMPTS, "capability", "heading"),
-    "你的回复由 KnowGap 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）代码块，就会直接变成可点击、可操作的卡片。",
+    "你的回复由 Aporia 前端渲染，在聊天正文里写 ```knowgap-widget（JSON 微件）代码块，就会直接变成可点击、可操作的卡片。",
     prompt_text(_WIDGET_PROMPTS, "capability", "never_refuse"),
     prompt_text(_WIDGET_PROMPTS, "capability", "recommended"),
     prompt_text(_WIDGET_PROMPTS, "capability", "when_not"),

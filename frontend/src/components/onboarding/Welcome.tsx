@@ -98,7 +98,7 @@ export function Welcome({
     <div className={styles.wrap}>
       <div className={cx(styles.shell, step === 2 && styles.shellWide)}>
         <div className={styles.topBar}>
-          <BrandLockup size={32} />
+          <BrandLockup size={28} />
           <ol className={styles.steps} aria-label={tx("初次引导步骤")}>
             <li className={cx(styles.stepItem, step === 1 && styles.stepActive, step > 1 && styles.stepDone)}>
               <span className={styles.stepNum} aria-hidden>{step > 1 ? <Check size={11} /> : "1"}</span>
@@ -115,7 +115,7 @@ export function Welcome({
         {step === 1 ? (
           <form key="step-1" className={styles.pane} onSubmit={(event) => void nextStep(event)}>
             <div className={styles.heading}>
-              <h1>{tx("欢迎来到 KnowGap")}</h1>
+              <h1>{tx("欢迎来到 Aporia")}</h1>
               <p className={styles.lead}>
                 {tx("先填个称呼和头像，连上模型后 AI 会通过一次简短对话记住你在学什么与喜欢的讲法。")}
               </p>

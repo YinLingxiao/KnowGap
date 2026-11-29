@@ -46,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $flags = @()
-          if ($env:GITHUB_REPOSITORY -eq 'YinLingxiao/KnowGap' -and $env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -ne 'pull_request') { $flags += '--github' }
+          if ($env:GITHUB_REPOSITORY -eq 'YinLingxiao/Aporia' -and $env:GITHUB_REF -eq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -ne 'pull_request') { $flags += '--github' }
           $json = & node scripts/release-plan.cjs @flags
           if ($LASTEXITCODE -ne 0) { throw 'Release preflight failed' }
           $plan = $json | ConvertFrom-Json
@@ -81,17 +81,17 @@ jobs:
         run: backend/.venv/Scripts/python.exe scripts/smoke-desktop.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: knowgap-windows-${{ steps.plan.outputs.version }}
+          name: aporia-windows-${{ steps.plan.outputs.version }}
           if-no-files-found: error
           retention-days: 14
           path: |
-            desktop/dist/KnowGap-Setup-${{ steps.plan.outputs.version }}.exe
-            desktop/dist/KnowGap-Setup-${{ steps.plan.outputs.version }}.exe.blockmap
+            desktop/dist/Aporia-Setup-${{ steps.plan.outputs.version }}.exe
+            desktop/dist/Aporia-Setup-${{ steps.plan.outputs.version }}.exe.blockmap
             desktop/dist/latest.yml
 
   publish:
     needs: build
-    if: github.repository == 'YinLingxiao/KnowGap' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.build.outputs.should-publish == 'true'
+    if: github.repository == 'YinLingxiao/Aporia' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.build.outputs.should-publish == 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -105,7 +105,7 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: knowgap-windows-${{ needs.build.outputs.version }}
+          name: aporia-windows-${{ needs.build.outputs.version }}
           path: desktop/dist
       - name: Install release verifier dependencies
         shell: pwsh

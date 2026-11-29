@@ -7,7 +7,7 @@ const UPDATE_DEFAULTS = Object.freeze({
 });
 // 像 ChatGPT 桌面端一样勤快：每小时查一次，下载好后由主界面的「更新」按钮安装
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-const GITHUB = Object.freeze({ provider: "github", owner: "YinLingxiao", repo: "KnowGap" });
+const GITHUB = Object.freeze({ provider: "github", owner: "YinLingxiao", repo: "Aporia" });
 const CHANNELS = Object.freeze({ state: "updater:state", get: "updater:get-state", check: "updater:check", install: "updater:install" });
 const URL_ERROR = "更新地址必须是 HTTPS 目录地址（本机测试仅允许 http://127.0.0.1），不能含用户名、密码、查询参数或片段。";
 

@@ -37,9 +37,9 @@ def run(tmp_path, base_url, conversations):
 
 
 def test_opencode_requests_carry_a_stable_session_per_conversation(tmp_path):
-    first = [{"role": "system", "content": "你是 KnowGap"}, {"role": "user", "content": "栈是什么"}]
+    first = [{"role": "system", "content": "你是 Aporia"}, {"role": "user", "content": "栈是什么"}]
     later = [*first, {"role": "assistant", "content": "后进先出"}, {"role": "user", "content": "那队列呢"}]
-    other = [{"role": "system", "content": "你是 KnowGap"}, {"role": "user", "content": "讲讲哈希"}]
+    other = [{"role": "system", "content": "你是 Aporia"}, {"role": "user", "content": "讲讲哈希"}]
     seen = run(tmp_path, OPENCODE, [first, later, other])
 
     assert {path for path, _ in seen} == {"/inference/go/openai/v1/chat/completions"}
@@ -47,7 +47,7 @@ def test_opencode_requests_carry_a_stable_session_per_conversation(tmp_path):
     assert all(s.startswith("ses_") for s in sessions)
     assert len(set(sessions[:4])) == 1, "the same conversation keeps one session id across turns and calls"
     assert sessions[4] != sessions[0], "a different conversation gets its own session id"
-    assert all(headers["user-agent"].startswith("KnowGap/") for _, headers in seen)
+    assert all(headers["user-agent"].startswith("Aporia/") for _, headers in seen)
     assert all(headers["authorization"] == "Bearer oc_sk_test" for _, headers in seen)
 
 

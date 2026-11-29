@@ -123,9 +123,9 @@ test('release configuration fixes space renaming, bundles updater and disables a
   const pkg = JSON.parse(read('../desktop/package.json'));
   assert.equal(pkg.dependencies['electron-updater'], '6.8.11');
   assert.ok(pkg.build.files.includes('updater.js'));
-  assert.equal(pkg.build.nsis.artifactName, 'KnowGap-Setup-${version}.exe');
+  assert.equal(pkg.build.nsis.artifactName, 'Aporia-Setup-${version}.exe');
   assert.equal(pkg.build.nsis.oneClick, false);
   assert.equal(pkg.build.nsis.allowToChangeInstallationDirectory, true);
-  assert.deepEqual(pkg.build.publish, [{ provider: 'github', owner: 'YinLingxiao', repo: 'KnowGap' }]);
+  assert.deepEqual(pkg.build.publish, [{ provider: 'github', owner: 'YinLingxiao', repo: 'Aporia' }]);
   assert.match(pkg.scripts.dist, /--publish never/);
 });

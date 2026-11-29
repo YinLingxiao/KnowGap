@@ -161,7 +161,7 @@ def test_role_prompts_stay_within_their_length_budget():
 
 def test_widget_prompt_for_none_keeps_the_existing_constant():
     assert widget_prompt_for(None) == WIDGET_SYSTEM_PROMPT
-    assert len(WIDGET_SYSTEM_PROMPT) == 9860
+    assert len(WIDGET_SYSTEM_PROMPT) == 9859
 
 
 def test_widget_prompt_for_practice_keeps_only_the_quiz_spec():

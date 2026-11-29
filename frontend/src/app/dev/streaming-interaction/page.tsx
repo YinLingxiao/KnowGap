@@ -17,7 +17,7 @@ function StreamingPreviewBody() {
   const chat = useChat(notify, "streaming-preview");
   return <main style={{ height: "100dvh", display: "flex", flexDirection: "column", maxWidth: 1100, margin: "0 auto", padding: "20px 16px" }}>
     <header style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", paddingBottom: 14 }}>
-      <strong>KnowGap · 流式交互验收</strong>
+      <strong>Aporia · 流式交互验收</strong>
       <button onClick={() => chat.setDraft("用生活中的例子解释栈，详细展示操作步骤。")}>填入测试问题</button>
       <button onClick={() => chat.newChat()}>新建对话</button>
       <span style={{ color: "var(--text-secondary)", fontSize: 12 }}>请连接本地模拟后端，不消耗 API 额度</span>

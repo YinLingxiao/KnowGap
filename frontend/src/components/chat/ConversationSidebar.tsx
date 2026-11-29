@@ -4,7 +4,7 @@ import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { BrandMark, BrandWordmark } from "@/components/Brand";
+import { BrandLockup } from "@/components/Brand";
 import { createPortal } from "react-dom";
 import {
   ArrowUpDown, BookOpen, Brain, CalendarCheck, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, FolderKanban, LayoutGrid,
@@ -820,8 +820,7 @@ export function ConversationSidebar(props: SidebarProps) {
   return (
     <nav className={styles.sidebar} aria-label={t("sidebar.label")}>
       <header className={styles.brand}>
-        <BrandMark size={24} />
-        <span className={styles.brandName}><BrandWordmark width={112} /></span>
+        <BrandLockup className={styles.brandLockup} />
         <UpdateIndicator busy={generatingIds.length > 0} />
         <button className={styles.iconButton} onClick={props.onCollapse} aria-label={t("sidebar.collapse")} title={t("sidebar.collapse")}>
           <PanelLeftClose size={16} />

@@ -13,7 +13,7 @@ $verifiedJson = & node $verify $package $dist $plan.tag
 if ($LASTEXITCODE -ne 0) { throw 'Artifact validation failed; nothing was published.' }
 $verified = $verifiedJson | ConvertFrom-Json
 if ($CheckOnly) { $verified; return }
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REPOSITORY -ne 'YinLingxiao/KnowGap' -or
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:GITHUB_REPOSITORY -ne 'YinLingxiao/Aporia' -or
     $env:GITHUB_REF -ne 'refs/heads/main' -or $env:GITHUB_EVENT_NAME -notin @('push', 'workflow_dispatch')) {
     throw 'Automated publication is only allowed from the official main-branch workflow.'
 }
@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Remote release preflight failed.' }
 $remote = $remoteJson | ConvertFrom-Json
 if (-not $remote.shouldPublish) { Write-Host 'This version is already published; left unchanged.'; return }
 if (-not $remote.draftExists) {
-    & gh release create $plan.tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "KnowGap $($plan.tag)" --notes-file (Join-Path $root $plan.notes)
+    & gh release create $plan.tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --draft --title "Aporia $($plan.tag)" --notes-file (Join-Path $root $plan.notes)
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release.' }
 }
 # A draft stays invisible to installed clients until every required asset exists.
