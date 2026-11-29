@@ -352,7 +352,7 @@ async def run(name: str, arguments: dict, ctx) -> str:
                 raise ToolError("当前回合不能保持沉默。")
             text = ctx.stay_silent(arguments)
         elif name == "update_plan":
-            from app.chat.plan import PlanStore
+            from app.chat.plan import PlanStore, is_research_step
 
             try:
                 result = PlanStore(ctx.store).update(
@@ -361,10 +361,12 @@ async def run(name: str, arguments: dict, ctx) -> str:
                 )
             except (LookupError, ValueError) as exc:
                 raise ToolError(str(exc)) from exc
-            if result["plan_changes"] or result["plan"]["version"] != getattr(ctx, "plan_version", 0):
+            plan = result["plan"]
+            if result["plan_changes"] or plan["version"] != getattr(ctx, "plan_version", 0):
                 if getattr(ctx, "on_plan", None):
-                    ctx.on_plan(result["plan"])
-            ctx.plan_version = result["plan"]["version"]
+                    ctx.on_plan(plan)
+            ctx.plan_version = plan["version"]
+            result["plan"] = {**plan, "steps": [step for step in plan["steps"] if not is_research_step(step)]}
             text = json.dumps(result, ensure_ascii=False)
         elif name == "plan_steps":
             steps = arguments.get("steps")
@@ -404,6 +406,10 @@ async def run(name: str, arguments: dict, ctx) -> str:
             if events and getattr(ctx, "on_memory_write", None):
                 ctx.on_memory_write(events)
         elif name == problem_search.WEB_FETCH_TOOL_NAME:
+            if getattr(ctx, "research", False):
+                return await problem_search.run_web_fetch(
+                    arguments, fetcher=getattr(ctx, "web_fetcher", None), research=True,
+                )
             return await problem_search.run_web_fetch(arguments)
         elif name == problem_search.TOOL_NAME:
             # 两个工具内部兜住所有异常、自己控制输出长度，永远返回 JSON 文本

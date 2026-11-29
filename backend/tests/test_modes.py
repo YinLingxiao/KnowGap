@@ -6,6 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent_tools import problem_search, web_search
 from app.chat.agent import chat_messages, learning_context
 from app.chat.service import ChatService
 from app.chat.prompts import CONTEXT_PROMPTS, ROLE_PROMPTS
@@ -15,7 +16,8 @@ from app.main import create_app
 from app.memory.store import Store
 from app.services.materials import MaterialStore
 from tests.test_acceptance_support import isolated_settings
-from tests.test_chat import FakeChat
+from tests.test_chat import FakeChat, parse
+from tests.test_research_mode import Fetcher, SearchClient
 
 
 STUDENT = "demo-student-001"
@@ -106,7 +108,7 @@ def test_review_schema_keeps_contrasts_quiz_and_gap_only():
     assert "read_document" in system and "gap 卡" in system
 
 
-def test_research_mode_enables_web_search_in_chat(tmp_path):
+def test_research_mode_enables_web_search_in_chat(tmp_path, monkeypatch):
     class Capture(FakeChat):
         async def stream(self, messages, tools=None):
             self.calls.append((messages, {tool["function"]["name"] for tool in (tools or [])}))
@@ -114,6 +116,9 @@ def test_research_mode_enables_web_search_in_chat(tmp_path):
             yield "finish", "stop"
 
     model = Capture()
+    link = "https://standards.example/http3"
+    monkeypatch.setattr(web_search, "_client", lambda _ctx: SearchClient([], [link]))
+    monkeypatch.setattr(problem_search, "_fetcher", lambda: Fetcher([], {link: "HTTP/3 uses QUIC."}))
     with TestClient(create_app(isolated_settings(tmp_path), chat_model=model)) as client:
         cid = client.post("/api/conversations", json={}).json()["id"]
         r1 = client.post(
@@ -121,6 +126,7 @@ def test_research_mode_enables_web_search_in_chat(tmp_path):
             json={"content": "查一下 HTTP/3 的差异", "client_request_id": "req-res-1", "mode": "research"},
         )
         assert r1.status_code == 200
+        assert {"web_search", "web_fetch"} <= {data["name"] for kind, data in parse(r1.text) if kind == "tool_start"}
         r2 = client.post(
             f"/api/conversations/{cid}/messages",
             json={"content": "讲一下快速排序", "client_request_id": "req-exp-1", "mode": "explain"},
@@ -129,7 +135,7 @@ def test_research_mode_enables_web_search_in_chat(tmp_path):
 
     _, research_tools = model.calls[0]
     _, explain_tools = model.calls[1]
-    assert {"web_search", "web_fetch"} <= research_tools
+    assert not research_tools
     assert not ({"web_search", "web_fetch"} & explain_tools)
 
 

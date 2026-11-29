@@ -20,8 +20,8 @@ from app.config import Settings
 from app.evals import compare, run
 from app.evals.cases import Checks, EvalCase, EvalContext, load_cases, reply_widgets
 from app.evals.runtime import LIBRARY_ENV, ModelConfigError, resolve_model
-from app.models.schemas import WebSearchResponse
 from tests.test_chat import FakeChat
+from tests.test_research_mode import Fetcher, SearchClient
 
 
 def case(case_id, **fields):
@@ -214,29 +214,17 @@ def test_runner_uses_temporary_data_and_real_space_history(tmp_path, monkeypatch
 
 
 def test_runner_records_web_sources_for_manual_review(tmp_path, monkeypatch):
-    class Search:
-        async def search(self, query, limit):
-            return WebSearchResponse(query=query, results=[{
-                "id": "web-1", "label": "网页1", "title": "无权图讲义",
-                "url": "https://example.test/graphs", "snippet": "按层探索。",
-            }])
-
-    class ResearchChat(FakeChat):
-        async def stream(self, messages, tools=None):
-            if messages[-1]["role"] == "tool":
-                yield "text", "无权图可以按层探索 [网1]。"
-            else:
-                yield "tool_calls", [{"id": "web", "name": "web_search",
-                                      "arguments": '{"query":"无权图层序"}'}]
-            yield "finish", "stop"
-
-    monkeypatch.setattr(web_search, "_client", lambda ctx: Search())
+    read = "https://example.test/graphs"
+    unread = "https://unread.example/graphs"
+    monkeypatch.setattr(web_search, "_client", lambda _ctx: SearchClient([], [read, unread]))
+    monkeypatch.setattr(problem_search, "_fetcher", lambda: Fetcher([], {read: "无权图可以按层探索。"}))
     target = case("research-source", mode="research", checks={"expect_tools": ["web_search"]})
-    rows = asyncio.run(run.run_cases([target], tmp_path / "research.jsonl", chat_model=ResearchChat()))
+    model = FakeChat(replies=["无权图可以按层探索 [网页1]。"])
+    rows = asyncio.run(run.run_cases([target], tmp_path / "research.jsonl", chat_model=model))
     assert rows[0]["passed"]
-    assert rows[0]["sources"] == [{"label": "网1", "title": "无权图讲义", "url": "https://example.test/graphs"}]
+    assert rows[0]["sources"] == [{"label": "网页1", "title": "测试原文", "url": read}]
     report = compare.render_report({}, {(target.mode, target.id): rows[0]})
-    assert "来源 [网1] 无权图讲义 https://example.test/graphs" in report
+    assert "来源 [网页1] 测试原文 https://example.test/graphs" in report
 
 
 def test_timeout_and_provider_error_do_not_stop_other_cases(tmp_path, monkeypatch):
