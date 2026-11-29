@@ -11,7 +11,7 @@ from app.chat.prompts import MAIN_ROLE_PROMPT, THREAD_ROLE_PROMPT
 from app.chat.prompts.common import COMMON_CONTEXT_PROMPT, LEARNING_PROMPTS, _LEARNING_CONTEXT
 from app.chat.prompts.main_coordinator import MAIN_PROMPTS
 from app.chat.prompts.thread_worker import THREAD_PROMPTS
-from app.chat.skills import WIDGET_SYSTEM_PROMPT, widget_prompt_for
+from app.chat.skills import widget_prompt_for
 from app.services.prompt import PromptError, PromptManager, get_prompt_manager, prompt_text
 from app.services.prompt.manager import APP_ROOT, language_chain
 
@@ -90,7 +90,8 @@ def test_each_context_field_rule_is_keyed_by_the_field_it_describes():
             assert text.startswith(f"- {key}："), key
     rows = [{"role": "user", "content": "你好", "kind": "text", "status": "complete", "meta_json": "{}"}]
     sent = set(learning_context(chat_messages(rows, [], None, [], conversation_role={"role": "chat"})))
-    always_sent = set(fields) - {"long_term_notes", "learning_plan", "quiz_attempts", "code_runs", "recent_conversations"}  # optional per-turn context
+    always_sent = set(fields) - {"long_term_notes", "learning_plan", "quiz_attempts", "code_runs",
+                                 "recent_conversations", "skill_hint", "attachment_guidance"}
     assert always_sent <= sent, always_sent - sent
 
 
@@ -135,7 +136,8 @@ def test_learning_roles_get_the_fields_their_contract_describes():
     for role in ("main", "thread"):
         sent = set(learning_context(chat_messages(rows, [], None, [], conversation_role={"role": role})))
         # the plan, the hint and prior-knowledge fields are only sent when they apply to the turn
-        optional = {"long_term_notes", "learning_plan", "transfer_learning_hint", "quiz_attempts", "code_runs", "recent_conversations"}
+        optional = {"long_term_notes", "learning_plan", "transfer_learning_hint", "quiz_attempts", "code_runs",
+                    "recent_conversations", "skill_hint", "attachment_guidance"}
         always_sent = set(fields) - optional
         assert always_sent <= sent, (role, always_sent - sent)
 
@@ -159,9 +161,8 @@ def test_role_prompts_stay_within_their_length_budget():
     assert len(MAIN_ROLE_PROMPT) <= 2870
     assert len(THREAD_ROLE_PROMPT) <= 1200
 
-def test_widget_prompt_for_none_keeps_the_existing_constant():
-    assert widget_prompt_for(None) == WIDGET_SYSTEM_PROMPT
-    assert len(WIDGET_SYSTEM_PROMPT) == 9860
+def test_widget_prompt_for_none_keeps_the_existing_full_guide():
+    assert len(widget_prompt_for(None)) == 9860
 
 
 def test_widget_prompt_for_practice_keeps_only_the_quiz_spec():

@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.agent_tools import guard
-from app.chat.skills.thread_skills import WIDGET_SCHEMA_GUIDE
+from app.chat.skills import WIDGET_SCHEMA_GUIDE
 from app.code_sandbox import blacklist, router as router_module, runner
 from app.code_sandbox.blacklist import DEFAULT_SECURITY_BLACKLIST, check_security_blacklist
 from app.code_sandbox.router import sandbox_router

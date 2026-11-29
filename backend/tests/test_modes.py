@@ -1,7 +1,6 @@
-"""B3 mode prompts: per-mode behavior, narrowed schema, and a byte-identical default path."""
+"""Per-mode behavior, narrowed schema, and the general default path."""
 
 import asyncio
-import hashlib
 import json
 
 import pytest
@@ -9,12 +8,12 @@ from fastapi.testclient import TestClient
 
 from app.chat.agent import chat_messages, learning_context
 from app.chat.service import ChatService
-from app.chat.skills import WIDGET_SYSTEM_PROMPT, mode_widgets, recommend_widget, select_skill_prompt
+from app.chat.prompts import CONTEXT_PROMPTS, ROLE_PROMPTS
+from app.chat.skills import attachment_guidance, builtin_skills, mode_widgets, recommend_widget, widget_prompt_for
 from app.chat.store import ChatStore
 from app.main import create_app
 from app.memory.store import Store
 from app.services.materials import MaterialStore
-from app.services.prompt import get_prompt_manager, prompt_text
 from tests.test_acceptance_support import isolated_settings
 from tests.test_chat import FakeChat
 
@@ -22,17 +21,6 @@ from tests.test_chat import FakeChat
 STUDENT = "demo-student-001"
 MODES = ("explain", "solve", "practice", "plan", "research", "organize", "review")
 ROWS = [{"role": "user", "content": "你好", "kind": "text", "status": "complete", "meta_json": "{}"}]
-
-MODE_NONE_BASELINE = {
-    "main": (7718, "e903e95bbccd39de"),
-    "thread": (15936, "cf2e18b9db794797"),
-    "chat": (14482, "5a1bf962ade4a6a2"),
-}
-
-
-def modes_yaml():
-    return get_prompt_manager().load_prompts("chat", "modes")
-
 
 def system_for(role: str = "chat", mode: str | None = None) -> str:
     messages = chat_messages(ROWS, [], None, [], conversation_role={"role": role}, mode=mode)
@@ -45,18 +33,32 @@ def schema_section(prompt: str) -> str:
 
 @pytest.mark.parametrize("mode", MODES)
 def test_mode_injects_label_prompt_and_hard_card_limit(mode):
-    data = modes_yaml()[mode]
+    skill = builtin_skills.get_mode(mode)
     system = system_for("chat", mode)
 
-    assert data["label"] in system
-    assert prompt_text(modes_yaml(), mode, "prompt") in system
+    assert f"【本模式：{skill.title}】\n{skill.body()}" in system
     assert "回答原则：" not in system
     if mode_widgets(mode):
-        assert f"本模式只使用以下卡片：{data['widgets']}；其它类型一律不要输出。" in system
+        assert f"本模式只使用以下卡片：{','.join(skill.widgets)}；其它类型一律不要输出。" in system
     else:
         assert "本模式不使用交互卡片" in system
         assert "【内联可交互学习微件规范（" not in system
     assert ("【沙箱可视化卡规范（" in system) == (mode in {"explain", "solve"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_main_mode_preserves_body_and_card_rule_without_widget_guides(mode):
+    skill = builtin_skills.get_mode(mode)
+    system = system_for("main", mode)
+
+    card_rule = (
+        f"本模式只使用以下卡片：{','.join(skill.widgets)}；其它类型一律不要输出。"
+        if skill.widgets else "本模式不使用交互卡片，直接用文字或计划工具回复。"
+    )
+    assert f"【本模式：{skill.title}】\n{skill.body()}\n{card_rule}" in system
+    assert "【内联可交互学习微件规范（" not in system
+    assert "【卡片写作与流式输出约定】" not in system
+    assert "【沙箱可视化卡规范（" not in system
 
 
 def test_practice_schema_keeps_only_micro_quiz():
@@ -86,9 +88,9 @@ def test_recommended_widget_respects_mode_allowlist():
 
 def test_organize_mode_with_blank_file_turn_goes_straight_to_notes():
     for mode in ("organize", "review"):
-        skill = select_skill_prompt("chat", "", attached_files=[{"id": "f1", "name": "notes.pdf"}], mode=mode)
-        assert "file_to_notes" in skill
-        assert "再问用户想怎么处理" not in skill
+        guidance = attachment_guidance("chat", mode)
+        assert "直接按当前模式整理材料" in guidance and "加载 file_to_notes" in guidance
+        assert "再问用户想怎么处理" not in guidance
 
 
 def test_review_schema_keeps_contrasts_quiz_and_gap_only():
@@ -131,17 +133,14 @@ def test_research_mode_enables_web_search_in_chat(tmp_path):
     assert not ({"web_search", "web_fetch"} & explain_tools)
 
 
-@pytest.mark.parametrize("role, length, digest", [
-    ("main", *MODE_NONE_BASELINE["main"]),
-    ("thread", *MODE_NONE_BASELINE["thread"]),
-    ("chat", *MODE_NONE_BASELINE["chat"]),
-])
-def test_mode_none_keeps_the_exact_baseline(role, length, digest):
+@pytest.mark.parametrize("role", ["main", "thread", "chat"])
+def test_mode_none_keeps_the_role_base_and_default_card_contract(role):
     system = system_for(role, None)
 
-    assert len(system) == length
-    assert hashlib.sha256(system.encode()).hexdigest()[:16] == digest
-    assert len(WIDGET_SYSTEM_PROMPT) == 9860
+    assert system.startswith(f"{ROLE_PROMPTS[role]}\n\n{CONTEXT_PROMPTS[role]}")
+    assert "【技能目录】" in system and "【本模式：" not in system
+    assert all(builtin_skills.get_mode(mode).body() not in system for mode in MODES)
+    assert (widget_prompt_for(None) in system) == (role != "main")
 
 
 def test_invalid_mode_is_rejected_by_the_api(tmp_path):

@@ -14,7 +14,7 @@ from app.agent_tools.guard import ToolError, check_content_security_blacklist, c
 from app.agents.llm import ChatCompletionsChat, _tool_calls_from
 from app.chat.agent import chat_messages, learning_context
 from app.chat.service import ChatService, Generation
-from app.chat.skills import THREAD_SKILLS, infer_thread_skill, recommend_widget, select_skill_prompt
+from app.chat.skills import builtin_skills, recommend_widget
 from app.chat.skills.problem_drill_skill import drill_plan
 from app.config import Settings
 from app.main import create_app
@@ -175,24 +175,22 @@ def test_blacklisted_calls_are_blocked_before_any_approval_card(tmp_path):
     assert preflight_blacklist("bash", '{"command":"echo hello"}') is None
 
 
-# 7. A Feynman self-test keeps its skill on later turns.
-def test_feynman_challenge_sticks_after_the_first_turn():
-    feynman = THREAD_SKILLS["feynman_challenge"]
-    assert select_skill_prompt("thread", "栈就是一摞盘子", earlier_user_texts=["我来讲讲栈，你当考官挑刺"]) == feynman
-    assert select_skill_prompt("thread", "栈就是一摞盘子", conversation_title="费曼自测：栈") == feynman
-    # 普通对话是通用助手，不挂费曼流程
-    assert select_skill_prompt("chat", "为什么栈顶先出？我的理解是这样", earlier_user_texts=["听我讲一遍栈"]) is None
-    assert select_skill_prompt("thread", "为什么栈顶先出", earlier_user_texts=["讲讲栈"]) != feynman
+# 7. Old self-test history does not mount the removed Feynman skill.
+def test_feynman_skill_does_not_reappear_from_history():
+    assert "feynman_challenge" not in builtin_skills.catalog()
+    rows = [dict(role="user", content=text, status="complete", kind="text", meta_json="{}")
+            for text in ("我来讲讲栈，你当考官挑刺", "栈就是一摞盘子")]
+    messages = chat_messages(rows, [], None, [], conversation_role={"role": "thread"})
+    assert "skill_hint" not in learning_context(messages)
+    assert all("费曼反转" not in message["content"] for message in messages if message["role"] == "system")
 
 
-# 「你当考官考我」命中 _FEYNMAN_RE 的「考官」，技能与出题路由保持费曼，不因「考我」改走练习。
-def test_examiner_phrase_stays_on_feynman_route():
+def test_examiner_phrase_keeps_widget_recommendations_without_a_skill_route():
     text = "你当考官考我"
-    feynman = THREAD_SKILLS["feynman_challenge"]
-    assert infer_thread_skill(text) == "feynman_challenge"
-    assert select_skill_prompt("chat", text) is None
-    assert select_skill_prompt("thread", text) == feynman
-    assert select_skill_prompt("main", text) is None
+    rows = [dict(role="user", content=text, status="complete", kind="text", meta_json="{}")]
+    for role in ("chat", "thread", "main"):
+        messages = chat_messages(rows, [], None, [], conversation_role={"role": role})
+        assert "skill_hint" not in learning_context(messages)
     assert drill_plan("chat", text) == (False, None)
     assert drill_plan("thread", text) == (False, None)
     assert drill_plan("main", text) == (False, None)

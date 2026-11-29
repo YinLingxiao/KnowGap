@@ -102,7 +102,7 @@ def test_catalog_loads_system_and_same_named_user_skill_without_keyword_injectio
     assert system["id"] in loader["parameters"]["properties"]["skill"]["enum"]
     assert skill["id"] in loader["parameters"]["properties"]["skill"]["enum"]
     assert {disabled["id"], other_role["id"]}.isdisjoint(loader["parameters"]["properties"]["skill"]["enum"])
-    assert f"{skill['id']}：{system['name']}——先定位页码。（关键词：命中关键词）" in loader["description"]
+    assert f"{skill['id']}：{system['name']}——先定位页码。（关键词：命中关键词）" in messages[0]["content"]
     assert "正文定位标记" not in json.dumps([messages, tools], ensure_ascii=False)
     outputs = [payload["output"] for event, payload in events if event == "tool_end"]
     assert outputs == [system["content"], body]

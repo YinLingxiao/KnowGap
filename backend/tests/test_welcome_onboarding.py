@@ -79,7 +79,7 @@ def test_demo_seed_api_only_touches_the_current_student(tmp_path):
 
 def test_onboarding_start_creates_greeting_mounts_skill_and_completes_on_memory_write(tmp_path):
     from app.chat.agent import learning_context
-    from app.chat.skills import ONBOARDING_INTERVIEW_SKILL
+    from app.chat.skills import builtin_skills
     from tests.test_chat import send
 
     class MemoryWritingChat(FakeChat):
@@ -112,7 +112,8 @@ def test_onboarding_start_creates_greeting_mounts_skill_and_completes_on_memory_
 
         send(client, cid, "我最近在学计算机组成原理，喜欢先看例子再看定义", "req-onb-1")
         ctx = learning_context(model.calls[0])
-        assert ctx["active_skill"] == ONBOARDING_INTERVIEW_SKILL
+        assert ctx["skill_hint"] == "onboarding_interview"
+        assert builtin_skills.catalog()["onboarding_interview"].body() not in model.calls[0][0]["content"]
         assert ctx["recommended_widget"] is None
         assert "先看直观例子再看定义" in client.get("/api/agent-memory").json()["user"]
         assert client.get("/api/onboarding").json()["status"] == "completed"

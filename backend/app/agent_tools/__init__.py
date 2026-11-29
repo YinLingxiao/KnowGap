@@ -3,6 +3,7 @@
 import asyncio
 import json
 from pathlib import Path
+from typing import get_args
 
 from app.agent_tools import agenda as agenda_tools
 from app.agent_tools import bash as bash_tool
@@ -13,6 +14,7 @@ from app.agent_tools import material_search
 from app.agent_tools import run_code
 from app.agent_tools import skill_manage
 from app.chat import history as conversation_history
+from app.chat.schemas import ChatMode
 from app.chat.skills import system_skills, user_skills
 from app.agent_tools import problem_search
 from app.agent_tools import web_search
@@ -42,10 +44,10 @@ DEFINITIONS = [
                 "title": {"type": "string", "description": "60 字以内的具体任务标题"},
                 "task": {"type": "string", "description": "自包含的任务说明：主题、目标、必要的前文/练习背景和下一步，保持用户原意；不能只写「可以」「继续」"},
                 "thread_id": {"type": "string", "description": "用户要继续已有支线或补充相关任务时必须填 conversation_role.threads 对应项的真实 id；省略会新建，只有独立新任务才省略"},
-                "skill": {
+                "mode": {
                     "type": "string",
-                    "enum": ["deep_explain", "socratic_practice", "study_note_builder", "general"],
-                    "description": "推荐挂载给支线的教学技能：原理精讲用 deep_explain，做题带练用 socratic_practice，整理讲义/实验用 study_note_builder",
+                    "enum": list(get_args(ChatMode)),
+                    "description": "支线本轮使用的模式。原理讲解用 explain，解答已有题用 solve，出题带练用 practice，路线规划用 plan，查资料用 research，整理笔记用 organize，复习备考用 review。",
                 },
             }, "required": ["title", "task"], "additionalProperties": False},
         },

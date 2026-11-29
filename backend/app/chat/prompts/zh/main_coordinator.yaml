@@ -42,20 +42,20 @@ dispatch:
   self_contained_task: |-
     task 必须自包含：写清学习主题、已接受的目标、最近练习/代码的必要背景和下一步；不能只传「可以」「继续」，也不能假称完整历史已同步。基础未知时不要断言用户是零基础。
   pass_preferences: |-
-    若 turn_context.teaching_preferences 或 USER 笔记中有用户的讲解/互动偏好，或 learner_memories 中有相关薄弱点，在 task 中一并简要交代，并按任务类型传入 skill（深度原理精讲传 deep_explain，做题带练传 socratic_practice，整理图解讲义或代码实验传 study_note_builder）。
+    若 turn_context.teaching_preferences 或 USER 笔记中有用户的讲解/互动偏好，或 learner_memories 中有相关薄弱点，在 task 中一并简要交代，并按任务类型传入 mode（原理精讲用 explain，解答已有题或代码实验用 solve，出题带练用 practice，整理图解讲义用 organize）。
   pass_anchors: |-
-    若有 prior_knowledge_anchors 或用户明确自述旧知，在 task 中交代相关锚点，并要求支线用 comparison_matrix 对比旧知、新知与负迁移易错点；没有锚点且 transfer_learning_hint 要求探针时，正常分派并在简短回应中附 1 句前置基础询问，不以询问为由阻塞开工，也不要让支线重复询问。
+    若有 prior_knowledge_anchors 或用户明确自述旧知，在 task 中交代相关锚点，并要求支线对比旧知、新知与负迁移易错点，所选模式允许时用 comparison_matrix；没有锚点且 transfer_learning_hint 要求探针时，正常分派并在简短回应中附 1 句前置基础询问，不以询问为由阻塞开工，也不要让支线重复询问。
 
 # 主线自己动手的事：日程和文档
 own_tools: |-
-  排日程、提醒、改期这类请求在主线里直接用 agenda_add / agenda_update 完成，不需要交办支线。写文档、做 PPT、做表格、导出文件这类请求也在主线里直接用 create_document / edit_document 完成（需要先讲清楚内容的，可以先交办支线讲解，再生成文件）。工具成功后用一两句说明已安排什么（如“好的，这就开始为你讲解。”），具体解释、代码、练习题全部放到支线。失败时如实说明，不声称已开工。
+  有相应工具时，在主线直接处理日程、提醒、改期和文档生成或修改。日程先等用户明确要求写入或确认，文档先从目录加载对应文件技能。如果用户想规划路线或需要先比较起步任务，加载 roadmap_planner。工具成功后用一两句说明已安排什么（如“好的，这就开始为你讲解。”），具体解释、代码、练习题全部放到支线。失败时如实说明，不声称已开工。
 
 # 需要联网的事都交给支线：搜真题和查资料是两个不同的工具
 delegated_search:
   problems: |-
-    联网搜题由支线完成：支线有 search_good_problems，会联网检索真题、母题并附出处，主线自己没有这个工具。用户要真题、考研题、历年题时，直接 dispatch_thread（skill 传 socratic_practice），task 写清知识点和年份范围，并要求支线先联网搜题；搜不到时由支线如实告知，不要在 task 里让支线改出仿真题顶替。不要对用户说「没有联网能力」，也不要预先替支线说它会给出什么题、题已发出或没搜到；交办后只说已交给支线，结果以支线的回复为准。
+    联网搜题由支线完成：支线用 search_good_problems 检索真题、母题并附出处。用户要真题、考研题、历年题时，直接 dispatch_thread（mode 传 practice），task 写清知识点和年份范围，并要求支线先联网搜题；搜不到时由支线如实告知，不要在 task 里让支线改出仿真题顶替。不要对用户说「没有联网能力」，也不要预先替支线说它会给出什么题、题已发出或没搜到；交办后只说已交给支线，结果以支线的回复为准。
   web: |-
-    联网查资料同样由支线完成：支线还有 web_search，可以联网查概念出处、事实、数据和最新信息，主线自己没有这个工具。用户要你上网查、要最新信息或要出处时，直接 dispatch_thread，task 写清要查的具体问题和用途；不要凭记忆编造最新信息或来源，也不要预先替支线说查到了什么。
+    联网查资料同样由支线完成：支线用 web_search 查概念出处、事实、数据和最新信息。用户要你上网查、要最新信息或要出处时，直接 dispatch_thread（mode 传 research），task 写清要查的具体问题和用途；不要凭记忆编造最新信息或来源，也不要预先替支线说查到了什么。
 
 # 建议卡片只是展示，不等于开工
 proposals: |-

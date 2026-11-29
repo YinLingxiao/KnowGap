@@ -14,7 +14,7 @@ from pypdf import PdfWriter
 from app.agents.llm import ProviderError
 from app.chat.agent import chat_messages, learning_context
 from app.chat.attachments import prepare_attachment_history
-from app.chat.skills import select_skill_prompt
+from app.chat.skills import attachment_guidance, builtin_skills
 from app.main import create_app
 from app.memory.store import Store
 from app.models.schemas import DEMO_STUDENT
@@ -268,7 +268,8 @@ def test_marker_context_first_excerpt_then_outline_and_scoped_retrieval(tmp_path
         assert item['name'] == '课件.pptx' and item['kind'] == 'pptx'
         assert '讲者备注1' in item['excerpt'] and len(item['excerpt']) <= 3000
         # 普通对话是通用助手：附件按要求直接处理，不套精读带学流程
-        assert '【文件处理】' in first['active_skill'] and 'file_close_read' not in first['active_skill']
+        assert '【文件处理】' in first['attachment_guidance'] and '先引导' not in first['attachment_guidance']
+        assert builtin_skills.catalog()['file_close_read'].body() not in model.calls[0][0]['content']
         assert {s['document_id'] for s in first['course_sources']} == {info['id']}
         assert {s['page'] for s in first['course_sources']} == {1, 2}
         assert all(s['unit_label'] == '张幻灯片' for s in first['course_sources'])
@@ -277,7 +278,7 @@ def test_marker_context_first_excerpt_then_outline_and_scoped_retrieval(tmp_path
         second = learning_context(model.calls[1])
         assert 'excerpt' not in second['attached_files'][0]
         assert second['attached_files'][0]['outline'] == info['outline']
-        assert 'file_to_notes' in second['active_skill']
+        assert '- file_to_notes：' in model.calls[1][0]['content'] and 'active_skill' not in second
         send(client, cid, '再说说 FCFS', 'file-round-03')
         assert 'attached_files' not in learning_context(model.calls[2])
         assert 'unrelated.md' in {s['title'] for s in learning_context(model.calls[2])['course_sources']}
@@ -343,9 +344,14 @@ def test_excerpt_retry_and_compressed_history_are_deterministic(tmp_path):
     ('帮我看懂这张表格', 'file_data_explain'),
 ])
 @pytest.mark.parametrize('role', ['main', 'thread'])
-def test_file_skill_intent_overrides_role_and_earlier_intents(text, key, role):
-    prompt = select_skill_prompt(role, text, earlier_user_texts=['帮我精读材料'], attached_files=[{'id': 'x'}])
-    assert key in prompt
+def test_file_skill_is_available_without_automatic_injection(text, key, role):
+    history = [dict(role='user', content=content, status='complete', kind='text', meta_json='{}')
+               for content in ('帮我精读材料', text)]
+    messages = chat_messages(history, [], None, [], conversation_role={'role': role}, attached_files=[{'id': 'x'}])
+    assert f'- {key}：' in messages[0]['content']
+    assert 'active_skill' not in learning_context(messages)
+    prompt = builtin_skills.catalog()[key].body()
+    assert all(prompt not in message['content'] for message in messages if message['role'] == 'system')
     if key == 'file_check_work':
         assert '先逐题转写' in prompt and '不直接给完整答案' in prompt and '依据' in prompt
     if key == 'file_data_explain':
@@ -353,14 +359,14 @@ def test_file_skill_intent_overrides_role_and_earlier_intents(text, key, role):
 
 
 def test_file_skill_fallback_and_no_attachment_preserves_legacy_behavior():
-    prompt = select_skill_prompt('main', '', attached_files=[{'id': 'x'}])
+    prompt = attachment_guidance('main', None)
     assert '3–5 句' in prompt and '问学生想做哪一种' in prompt
-    assert select_skill_prompt('main', '') is None
-    # Filename cannot trigger the notes skill; chat_messages strips the readable file line.
+    assert 'attachment_guidance' not in learning_context(chat_messages([], [], None, [], conversation_role={'role': 'main'}))
+    # A suggestive filename does not automatically select a skill.
     history = [{'role': 'user', 'content': '（附件：复习笔记.xlsx，1 个工作表）\n',
                 'status': 'complete', 'kind': 'text', 'meta_json': '{}'}]
     context = learning_context(chat_messages(history, [], None, [], attached_files=[{'id': 'x', 'name': '复习笔记.xlsx'}]))
-    assert '3–5 句' in context['active_skill']
+    assert '3–5 句' in context['attachment_guidance'] and 'skill_hint' not in context
 
 
 def test_attachment_search_filters_owner_and_document_ids(library):

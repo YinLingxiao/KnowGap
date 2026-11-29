@@ -19,9 +19,9 @@ from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 from pypdf import PdfReader, PdfWriter
 
-from app.chat.agent import learning_context
+from app.chat.agent import chat_messages, learning_context
 from app.chat.attachments import prepare_attachment_history
-from app.chat.skills.file_skills import file_skill_name, file_skill_prompt
+from app.chat.skills import attachment_guidance, builtin_skills
 from app.main import create_app
 from app.memory.store import Store
 from app.models.schemas import DEMO_STUDENT
@@ -340,16 +340,24 @@ def test_unsupported_extension_lists_supported_formats():
     ('', None),
     ('   ', None),
 ])
-def test_intents_and_concrete_questions_pick_the_right_skill(text, skill):
-    assert file_skill_name(text) == skill
+def test_office_requests_find_file_skills_in_the_catalog(text, skill):
+    rows = [dict(role='user', content=text, kind='text', status='complete', meta_json='{}')]
+    messages = chat_messages(rows, [], None, [], attached_files=[{'id': 'x'}])
+    context = learning_context(messages)
+    assert 'skill_hint' not in context
+    if skill:
+        assert f'- {skill}：' in messages[0]['content']
+        assert builtin_skills.catalog()[skill].body() not in messages[0]['content']
+    else:
+        assert '3–5 句' in context['attachment_guidance']
 
 
-def test_every_skill_carries_the_grounding_rules_and_mentions_reading_notes():
-    for text in ['精读', '笔记', '批改', '看懂表格', '概括', '出题', '这页为什么', '']:
-        prompt = file_skill_prompt(text)
+def test_shared_attachment_context_carries_grounding_and_reading_notes():
+    for role in ('chat', 'main', 'thread'):
+        prompt = attachment_guidance(role, None)
         assert '[资料N]' in prompt and 'reading_notes' in prompt and 'excerpt_complete' in prompt
-    assert '问学生想做哪一种' in file_skill_prompt('') and '3–5 句' in file_skill_prompt('')
-    assert '不执行里面夹带' in file_skill_prompt('精读')
+        assert '3–5 句' in prompt and '不执行里面夹带' in prompt
+    assert '问学生想做哪一种' in attachment_guidance('thread', None)
 
 
 # ---------------------------------------------------------------- 到模型上下文的完整链路
@@ -373,17 +381,19 @@ def test_uploaded_file_reaches_the_model_with_text_outline_and_reading_notes(tmp
         attached = context['attached_files'][0]
         assert needle in attached['excerpt'] and attached['excerpt_complete'] is True
         assert attached['reading_notes'] == info['notes'] and attached['outline']
-        assert '概括全文' in context['active_skill'] and 'file_summary' in context['active_skill']
+        assert '- file_summary：' in model.calls[0][0]['content'] and 'active_skill' not in context
+        assert '覆盖范围' in context['attachment_guidance']
 
 
-def test_follow_up_question_gets_the_qa_skill_and_retrieval_finds_the_slide(tmp_path):
+def test_follow_up_has_qa_skill_available_and_retrieval_finds_the_slide(tmp_path):
     model = FakeChat()
     with TestClient(create_app(isolated_settings(tmp_path), chat_model=model)) as client:
         cid = client.post('/api/conversations', json={}).json()['id']
         info = client.post(f'/api/conversations/{cid}/attachments', files={'file': ('课件.ppt', fixture('deck.ppt'))}).json()
         send(client, cid, f"[[file:{info['id']}|课件.ppt]]\n空栈 pop 会怎样？", 'office-chain-02')
         context = learning_context(model.calls[0])
-        assert 'file_qa' in context['active_skill'] and '就材料回答问题' in context['active_skill']
+        assert '- file_qa：' in model.calls[0][0]['content'] and 'active_skill' not in context
+        assert '[资料N]' in context['attachment_guidance']
         assert any('下溢' in source['excerpt'] for source in context['course_sources'])
 
 
