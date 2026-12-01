@@ -46,3 +46,105 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.quota,
+.providerInfo p {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+}
+
+.providers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.provider {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.provider:last-child {
+  padding-bottom: 0;
+}
+
+.rowHead,
+.providerTitle,
+.rowControls,
+.providerConfig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rowHead {
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.providerInfo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.providerTitle h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.providerStatus {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.rowControls {
+  margin-inline-start: auto;
+}
+
+.rowControls [role="switch"] {
+  margin-inline-end: 4px;
+}
+
+.rowControls [role="switch"]:disabled {
+  opacity: 0.55;
+}
+
+.testAction {
+  position: relative;
+}
+
+.testAction[aria-busy="true"] > span {
+  visibility: hidden;
+}
+
+.testAction[aria-busy="true"] > svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.providerConfig {
+  align-items: flex-end;
+  gap: 6px 8px;
+}
+
+.providerConfig > label {
+  inline-size: min(100%, 320px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rowControls [role="switch"] > span {
+    transition: none;
+  }
+
+  .testAction[aria-busy="true"] > svg {
+    animation: none;
+  }
+}
