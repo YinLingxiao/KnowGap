@@ -794,3 +794,41 @@ def test_resolve_endpoint_keeps_the_summary_when_the_report_fails(tmp_path, monk
         assert any(m.role == "assistant" and "讲完了。" in m.content
                    for m in store.conversation(main, STUDENT).messages)
         assert reports(store) == []
+
+
+def test_silent_wake_stops_after_tool_emits_discarded_ids_and_drops_journal(tmp_path):
+    class ChattySilentModel(WakeModel):
+        async def stream(self, messages, tools=None):
+            self.calls.append(messages)
+            if messages[-1]["role"] == "tool":
+                yield "text", "(本回合无回复)"
+                yield "finish", "stop"
+                return
+            yield "tool_calls", [{"id": "silent", "name": "stay_silent", "arguments": "{}"}]
+            yield "finish", "stop"
+
+    async def scenario():
+        model = ChattySilentModel()
+        store, service, _sid, main = setup(tmp_path, model)
+        event_id = store.add_user_message(main, f"{SYSTEM_PREFIX}\n- 支线「Cache」：已解决", "silent-journal-1")
+        store.merge_meta(event_id, {"system_event": {"type": "thread_report", "report_ids": [], "thread_ids": []}})
+        generation = service.begin(STUDENT, main, event_id, [], detached=True)
+        run_id = generation.assistant_message_id
+        events = []
+        async for chunk in service.events(generation):
+            name = next((line[7:] for line in chunk.splitlines() if line.startswith("event: ")), "")
+            payload = next((line[6:] for line in chunk.splitlines() if line.startswith("data: ")), "")
+            if name:
+                events.append((name, json.loads(payload)))
+        await settle(service)
+        # No second LLM round after stay_silent, and no "(本回合无回复)" streamed.
+        assert len(model.calls) == 1
+        assert all(kind != "delta" for kind, _ in events)
+        done = next(data for kind, data in events if kind == "done")
+        assert done["message"] is None
+        assert done["discarded_ids"] == [event_id, run_id]
+        # Discarded silent wake journal must not remain replayable.
+        assert service.streams.find_run(run_id, main) is None
+        assert event_messages(store, main) == []
+        await service.close()
+    asyncio.run(scenario())

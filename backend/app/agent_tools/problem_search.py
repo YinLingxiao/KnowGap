@@ -731,12 +731,15 @@ async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False
         deepseek = anysearch = None
         if search_settings is not None:
             configs = await asyncio.to_thread(search_settings.available)
-            deepseek, anysearch = _page_extractors(configs, timeout=3.0)
+            ids = {config.id for config in configs}
+            extract_timeout = 3.0 if (research and "deepseek" in ids and "anysearch" in ids) else (5.0 if research else 10.0)
+            deepseek, anysearch = _page_extractors(configs, timeout=extract_timeout)
+        has_extractor = deepseek is not None or anysearch is not None
         final_url = inp.url
         html = None
         try:
             # Leave room for the extraction services inside the research tool's page timeout.
-            async with asyncio.timeout(FETCH_TIMEOUT if research and deepseek is not None else None):
+            async with asyncio.timeout(FETCH_TIMEOUT if research and has_extractor else None):
                 if research:
                     if page := await fetcher.fetch_page(inp.url):
                         final_url, html = page
@@ -746,7 +749,7 @@ async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False
             pass
         body = html_to_text(html)[0] if html else ""
         title = _extract_html_title(html) if body else ""
-        if not body and deepseek is not None:
+        if not body and has_extractor:
             if page := await _extract_page(fetcher, inp.url, deepseek, anysearch):
                 title, markdown = page
                 body = normalize_text(restore_markdown_formulas(markdown)[0])
@@ -828,7 +831,7 @@ async def load_pages(hits: list[RawHit], fetcher: PageFetcher | None, stats: Cou
                 html = await fetcher.fetch(hit.url)
             if html:
                 body, density, lost = html_to_text(html)
-                if body or deepseek is None:
+                if body or (deepseek is None and getattr(fetcher, "extract", None) is None):
                     return Page(hit, body, density, lost)
             async with semaphore:
                 extracted = await _extract_page(fetcher, hit.url, deepseek, getattr(fetcher, "extract", None))

@@ -1,6 +1,7 @@
 """Search provider contracts and tool integration using synthetic credentials and HTTP responses."""
 
 import asyncio
+from collections import Counter
 import json
 from functools import partial
 from types import SimpleNamespace
@@ -85,7 +86,7 @@ def hit(provider, address=PAGE_URL):
         "searxng": {"content": "摘要"},
         "deepseek": {"summary": "摘要", "snippet": "短摘要", "content": "", "site_name": "网站", "authority": -1,
                      "rerank_score": 1.75},
-        "bocha": {"name": "标题", "summary": "摘要"},
+        "bocha": {"name": "标题", "snippet": "短摘要", "summary": "摘要", "siteName": "博查站"},
         "volcengine": {"Title": "标题", "Url": address, "Summary": "摘要", "Content": "正文"},
         "tavily": {"content": "摘要", "raw_content": "正文"},
         "exa": {"text": "正文"},
@@ -139,7 +140,10 @@ def test_provider_protocol(provider):
     [item] = results
     assert (item.url, item.title, item.provider) == (PAGE_URL, "标题", provider)
     assert item.snippet == ("正文" if provider == "exa" else "摘要")
-    assert item.content == ("正文" if provider in {"anysearch", "volcengine", "tavily", "exa"} else "")
+    assert item.content == ("正文" if provider in {"anysearch", "volcengine", "tavily", "exa"}
+                            else "摘要" if provider == "bocha" else "")
+    if provider == "bocha":
+        assert item.site == "博查站"
     if provider == "deepseek":
         assert (item.site, item.authority, item.rerank_score) == ("网站", -1, 1.75)
 
@@ -168,6 +172,15 @@ def test_provider_response_shapes(provider, shape):
             [item] = results
             assert (item.url, item.title, item.snippet, item.content) == (PAGE_URL, "example.test", "", "")
             assert item.authority is None and item.rerank_score is None
+
+
+def test_bocha_and_brave_empty_and_error_envelopes():
+    assert asyncio.run(adapter("bocha", lambda _: httpx.Response(200, json={"code": 200, "data": {}})).search(QUERY, 3)) == []
+    assert asyncio.run(adapter("bocha", lambda _: httpx.Response(200, json={"code": 200, "data": {"webPages": None}})).search(QUERY, 3)) == []
+    with pytest.raises(SearchFailure) as caught:
+        asyncio.run(adapter("bocha", lambda _: httpx.Response(200, json={"code": 500, "msg": KEY})).search(QUERY, 3))
+    assert caught.value.kind == "provider" and KEY not in caught.value.detail
+    assert asyncio.run(adapter("brave", lambda _: httpx.Response(200, json={"type": "search", "query": {"original": QUERY}})).search(QUERY, 3)) == []
 
 
 def test_deepseek_truncates_and_uses_snippet_without_summary():
@@ -425,12 +438,16 @@ def test_research_uses_deepseek_scores_to_break_ties(tmp_path, store, monkeypatc
     (PAGE_URL, "empty", ["direct", "deepseek", "anysearch"]),
     (PAGE_URL, "403", ["direct", "deepseek", "anysearch"]),
     (PAGE_URL, "404", ["direct", "deepseek", "anysearch"]),
+    (PAGE_URL, "anysearch_only", ["direct", "anysearch"]),
     (PAGE_URL, "disabled", ["direct"]),
     ("http://127.0.0.1/private", "unsafe", []),
     (PAGE_URL, "private-dns", []),
 ])
 def test_web_fetch_fallback_order_and_url_checks(store, monkeypatch, target, scenario, expected):
-    store.save({"providers": {"deepseek": {"api_key": KEY, "enabled": scenario != "disabled"}}})
+    store.save({"providers": {
+        "deepseek": {"api_key": KEY, "enabled": scenario not in {"disabled", "anysearch_only"}},
+        "anysearch": {"enabled": scenario != "disabled"},
+    }})
     called = []
 
     async def resolve(_):
@@ -467,10 +484,28 @@ def test_web_fetch_fallback_order_and_url_checks(store, monkeypatch, target, sce
         assert (result["title"], result["text"]) == ("直接读取", "直接正文")
     elif scenario == "deepseek":
         assert (result["title"], result["text"]) == ("DeepSeek 原文", "## 原文")
-    elif scenario in {"empty", "403", "404"}:
+    elif scenario in {"empty", "403", "404", "anysearch_only"}:
         assert result["text"] == "AnySearch 原文"
     else:
         assert result["error"] and not result["text"]
+
+
+def test_load_pages_falls_back_to_anysearch_on_empty_html_without_deepseek():
+    async def resolve(_):
+        return ["93.184.216.34"]
+
+    spa_body = "例题：设函数在闭区间连续，求定积分并给出详细推导步骤。" * 6
+
+    async def extract(url):
+        assert url == PAGE_URL
+        return spa_body
+
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, text="<html><body><div id='app'></div></body></html>"))
+    fetcher = problem_search.PageFetcher(transport=transport, resolver=resolve, extract=extract)
+    raw_hit = problem_search.RawHit(url=PAGE_URL, title="SPA", site="example.test")
+    stats = Counter()
+    pages = asyncio.run(problem_search.load_pages([raw_hit], fetcher, stats, deepseek=None))
+    assert len(pages) == 1 and pages[0].text == spa_body and stats["extracted"] == 1
 
 
 def test_legacy_file_and_config_response(store):

@@ -179,3 +179,51 @@ test('memory_write attaches to the active reply and survives a done snapshot wit
     await sent;
   } finally { h.close(); }
 });
+
+test('silent wake done removes streaming messages and prevents stale start from rewinding modelKey', async () => {
+  const h = controllerHarness();
+  try {
+    let loads = 0;
+    h.api.getConversation = async () => {
+      loads += 1;
+      return {
+        id: 'c1', title: '主线', updatedAt: '2026-12-01T14:21:00Z', modelKey: 'p1/DeepSeek-V4.1-Flash',
+        messages: [],
+      };
+    };
+    await h.render().loadConversation('c1');
+    assert.equal(h.render().modelKeyFor('c1'), 'p1/DeepSeek-V4.1-Flash');
+
+    // Case 1: done with discardedIds removes both hidden system event and assistant placeholder.
+    const first = h.render().sendTo('c1', 'wake-1');
+    const req1 = h.requests[0];
+    req1.onEvent({
+      type: 'start',
+      conversation: { id: 'c1', title: '主线', updatedAt: '2026-12-01T14:20:00Z', modelKey: 'p1/DeepSeek V4.1 Flash' },
+      userMessage: { id: 'evt-1', conversationId: 'c1', seq: 1, role: 'user', status: 'complete', content: '【系统事件】', systemEvent: { type: 'thread_report' } },
+      assistantMessage: { id: 'wake-reply-1', conversationId: 'c1', seq: 2, role: 'assistant', status: 'streaming', content: '(本回合无回复)', replyTo: 'evt-1', toolCalls: [] },
+      discardedIds: [],
+    });
+    // Stale start snapshot must not overwrite newer modelKey.
+    assert.equal(h.render().modelKeyFor('c1'), 'p1/DeepSeek-V4.1-Flash');
+    req1.onEvent({ type: 'done', message: null, discardedIds: ['evt-1', 'wake-reply-1'] });
+    req1.resolve('ended');
+    await first;
+    assert.deepEqual(h.render().messagesFor('c1').messages, []);
+    assert.equal(h.render().streamFor('c1'), null);
+
+    // Case 2: legacy done(message: null) without discardedIds still drops streaming placeholder and reconciles.
+    const second = h.render().sendTo('c1', 'wake-2');
+    const req2 = h.requests[1];
+    req2.onEvent({
+      type: 'start', conversation: null, discardedIds: [],
+      userMessage: { id: 'evt-2', conversationId: 'c1', seq: 3, role: 'user', status: 'complete', content: '【系统事件】', systemEvent: { type: 'thread_report' } },
+      assistantMessage: { id: 'wake-reply-2', conversationId: 'c1', seq: 4, role: 'assistant', status: 'streaming', content: '(本回合无回复)', replyTo: 'evt-2', toolCalls: [] },
+    });
+    req2.onEvent({ type: 'done', message: null });
+    req2.resolve('ended');
+    await second;
+    assert.deepEqual(h.render().messagesFor('c1').messages, []);
+    assert.equal(loads, 2);
+  } finally { h.close(); }
+});

@@ -97,6 +97,9 @@ class StreamStore:
         journal = self.journals.get(run_id)
         return journal if journal and journal.conversation_id == cid else None
 
+    def drop(self, run_id: str) -> None:
+        self.journals.pop(run_id, None)
+
     def recover(self):
         # A process restart cannot resume provider tokens or safely replay tools.
         # Keep queued prompts, but require an explicit resume.

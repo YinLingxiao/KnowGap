@@ -979,14 +979,15 @@ class ChatService:
         except Exception:
             logger.exception("Could not settle the coordinator wake turn")
 
-    def _finish_wake(self, generation: Generation, text: str) -> None:
+    def _finish_wake(self, generation: Generation, text: str) -> bool:
         """A silent or empty wake turn leaves nothing behind; plan changes or proposals keep it."""
         meta = self.store.message_meta(generation.assistant_message_id)
         if not (generation.silent or not text.strip()):
-            return
+            return False
         if meta.get("plan_changes") or meta.get("thread_proposals"):
-            return
+            return False
         self.store.discard_system_event(generation.user_message_id, generation.assistant_message_id)
+        return True
 
     async def preempt_system_turn(self, conversation_id: str) -> bool:
         """The learner sent a message while a wake turn was running: they win, the reports go back."""
@@ -1352,6 +1353,7 @@ class ChatService:
         role_name: str | None = None
         event_turn = False
         finished = False
+        wake_discarded = False
         online_review = None
         research_deadline = None
         research_main = False
@@ -1721,7 +1723,7 @@ class ChatService:
                     if kind == "text":
                         parts.append(value)
                         round_text.append(value)
-                        if not research_main:
+                        if not research_main and not generation.silent:
                             queue.put_nowait(("delta", {"text": value}))
                             if time.monotonic() - last_flush >= 0.3:
                                 self.store.finish_reply(assistant_id, content="".join(parts), status="streaming", meta=_reasoning_meta(thoughts))
@@ -1760,6 +1762,8 @@ class ChatService:
                 self._save_checkpoint(generation, state)
                 await self._execute_tools(generation, state, definitions, ctx)
                 ctx.workspace = workspace_of(self.settings)
+                if generation.silent:
+                    break
             else:
                 if research_deadline is None and not research_main:
                     raise ProviderError(502, "工具调用已达到本轮上限，请缩小任务范围后重试。")
@@ -1848,12 +1852,15 @@ class ChatService:
             if event_turn:
                 # 沉默（或没有可见副作用）的唤醒回合不留任何消息；汇报保持「已投递」
                 try:
-                    self._finish_wake(generation, text)
+                    wake_discarded = self._finish_wake(generation, text)
                 except Exception:
                     logger.exception("Could not finish the coordinator wake turn")
             finished = True
             self._release(generation)
-            queue.put_nowait(("done", {"message": self._message(student_id, assistant_id)}))
+            done_payload: dict = {"message": self._message(student_id, assistant_id)}
+            if wake_discarded:
+                done_payload["discarded_ids"] = [generation.user_message_id, assistant_id]
+            queue.put_nowait(("done", done_payload))
             if generation.parent_id and not self.closing:
                 # The slot is free once the reply is stored; queued Threads need not wait for analysis.
                 # This Thread's own next input still starts in `finally`, after its status report.
@@ -1900,34 +1907,58 @@ class ChatService:
                 queue.put_nowait(("analysis", {"skipped": True}))
         except asyncio.CancelledError:
             if generation.streaming:
-                close_tool_batch(tool_messages)
-                self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store),
-                                        status="failed" if self.closing else "cancelled",
-                                        error=INTERRUPTED if self.closing else None,
-                                        meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
-                queue.put_nowait(("cancelled", {"message": self._message(student_id, assistant_id)}))
+                if event_turn:
+                    wake_discarded = True
+                    queue.put_nowait(("cancelled", {
+                        "message": None,
+                        "discarded_ids": [generation.user_message_id, assistant_id],
+                    }))
+                else:
+                    close_tool_batch(tool_messages)
+                    self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store),
+                                            status="failed" if self.closing else "cancelled",
+                                            error=INTERRUPTED if self.closing else None,
+                                            meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
+                    queue.put_nowait(("cancelled", {"message": self._message(student_id, assistant_id)}))
         except ProviderError as exc:
-            close_tool_batch(tool_messages)
-            self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store), status="failed", error=exc.detail,
-                                    meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
-            queue.put_nowait(("error", {
-                "detail": exc.detail, "status_code": exc.status_code,
-                "message": self._message(student_id, assistant_id),
-            }))
+            if event_turn:
+                wake_discarded = True
+                queue.put_nowait(("error", {
+                    "detail": exc.detail, "status_code": exc.status_code,
+                    "message": None, "discarded_ids": [generation.user_message_id, assistant_id],
+                }))
+            else:
+                close_tool_batch(tool_messages)
+                self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store), status="failed", error=exc.detail,
+                                        meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
+                queue.put_nowait(("error", {
+                    "detail": exc.detail, "status_code": exc.status_code,
+                    "message": self._message(student_id, assistant_id),
+                }))
         except Exception:
             logger.exception("Chat generation failed")
             detail = "生成回复时发生内部错误，请重试。"
-            try:
-                close_tool_batch(tool_messages)
-                self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store), status="failed", error=detail,
-                                        meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
-            except Exception:
-                logger.exception("Could not record the failed reply")
-            queue.put_nowait(("error", {"detail": detail, "status_code": 500, "message": None}))
+            failed_message = None
+            if event_turn:
+                wake_discarded = True
+                queue.put_nowait(("error", {
+                    "detail": detail, "status_code": 500,
+                    "message": None, "discarded_ids": [generation.user_message_id, assistant_id],
+                }))
+            else:
+                try:
+                    close_tool_batch(tool_messages)
+                    self.store.finish_reply(assistant_id, content=seal_cards(reply_so_far(), assistant_id, generation.conversation_id, self.store), status="failed", error=detail,
+                                            meta={"tool_calls": tool_log, "tool_messages": tool_messages, **_reasoning_meta(thoughts)})
+                    failed_message = self._message(student_id, assistant_id)
+                except Exception:
+                    logger.exception("Could not record the failed reply")
+                queue.put_nowait(("error", {"detail": detail, "status_code": 500, "message": failed_message}))
         finally:
             self._release(generation)
             if event_turn and not finished:
                 # 失败、被停止或被抢占的唤醒回合：恢复待投递状态并丢弃回复与事件
+                wake_discarded = True
                 self._settle_wake(generation)
             if role_name == "thread" and not event_turn:
                 try:
@@ -1963,6 +1994,8 @@ class ChatService:
                 self._spawn_background(finish_notices())
             else:
                 queue.put_nowait(None)
+            if wake_discarded:
+                self.streams.drop(assistant_id)
             if not finished:
                 self.streams.pause(generation.conversation_id)
             elif not self.closing:

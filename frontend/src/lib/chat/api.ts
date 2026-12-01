@@ -333,10 +333,17 @@ function mapEvent(type: string, data: Wire): StreamEvent | null {
       return { type, text: String(data.text ?? "") };
     case "done":
     case "cancelled":
-      return { type, message: maybe(data.message, mapMessage) };
+      return {
+        type,
+        message: maybe(data.message, mapMessage),
+        ...(Array.isArray(data.discarded_ids) ? { discardedIds: data.discarded_ids.map(String) } : {}),
+      };
     case "error":
-      return { type, detail: String(data.detail ?? "生成失败"), statusCode: Number(data.status_code ?? 500),
-        message: maybe(data.message, mapMessage) };
+      return {
+        type, detail: String(data.detail ?? "生成失败"), statusCode: Number(data.status_code ?? 500),
+        message: maybe(data.message, mapMessage),
+        ...(Array.isArray(data.discarded_ids) ? { discardedIds: data.discarded_ids.map(String) } : {}),
+      };
     case "analysis":
       return { type, userMessage: maybe(data.user_message, mapMessage),
         assistantMessage: maybe(data.assistant_message, mapMessage), skipped: Boolean(data.skipped) };

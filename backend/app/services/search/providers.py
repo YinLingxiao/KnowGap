@@ -245,10 +245,18 @@ class BochaProvider(SearchProvider):
         body = await self.request("POST", json={
             "query": query, "count": max(1, min(k, 50)), "summary": True, "freshness": "noLimit",
         })
+        code = body.get("code")
+        if code is not None and code != 200:
+            raise SearchFailure("provider", self.name)
         data = body.get("data")
-        pages = data.get("webPages") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            raise SearchFailure("format", self.name)
+        pages = data.get("webPages")
+        if pages is None:
+            return []
         rows = pages.get("value") if isinstance(pages, dict) else None
-        return self.hits(rows, k, title="name", alternate_snippet="summary")
+        return self.hits(rows, k, title="name", snippet="summary", alternate_snippet="snippet",
+                         content="summary", site="siteName")
 
 
 class ExaProvider(SearchProvider):
@@ -273,6 +281,8 @@ class BraveProvider(SearchProvider):
 
     async def search(self, query: str, k: int) -> list[SearchHit]:
         body = await self.request("GET", params={"q": query, "count": max(1, min(k, 20))})
+        if "web" not in body and body.get("type") == "search":
+            return []
         web = body.get("web")
         return self.hits(web.get("results") if isinstance(web, dict) else None, k, snippet="description")
 

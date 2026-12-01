@@ -316,7 +316,7 @@ function SearchProviders({ initialProviders }: { initialProviders: SearchProvide
     <section className={styles.root} aria-labelledby={`${id}-title`} data-settings-group="search">
       <div className={styles.head}>
         <h3 id={`${id}-title`}>{tx("联网搜索")}</h3>
-        <p>{tx("按顺序使用已启用的搜索源，遇到限流或失败会自动换下一家。")}</p>
+        <p>{tx("按顺序使用已启用的搜索源，遇到限流或失败会自动换下一家；联网搜题会并发调用全部已启用的搜索源。")}</p>
         <p id={`${id}-quota`}>{tx("测试会消耗一次搜索额度。")}</p>
       </div>
       <ol ref={providerList} className={styles.providers} role="list">
@@ -373,19 +373,28 @@ function SearchProviderRow({
 }) {
   const { tx } = useI18n();
   const id = useId();
+  const [showKey, setShowKey] = useState(false);
   const { keySource } = provider;
   const name = tx(provider.name);
   const acceptsKey = provider.needsKey || provider.id === "anysearch";
   const savedKey = keySource === "saved";
   const clearKey = Boolean(draft?.clearKey);
+  const typedKey = draft?.apiKey ?? "";
+  const keyVisible = showKey && Boolean(typedKey);
   const keyLabel = tx("{name} API 密钥", { name });
   const addressLabel = tx("{name} 服务地址", { name });
   const address = draft?.baseUrl ?? provider.baseUrl ?? "";
   const missingAddress = provider.id === "searxng" && !address.trim();
   const addressHintId = `${id}-address-hint`;
-  const source = keySource === "none" && !provider.needsKey
-    ? "无需密钥"
-    : PROVIDER_KEY_SOURCE[keySource ?? "none"];
+  const source = provider.id === "searxng"
+    ? (keySource === null ? "未配置" : provider.baseUrl ? "已配置" : "未配置")
+    : keySource === "none" && !provider.needsKey
+      ? "无需密钥"
+      : PROVIDER_KEY_SOURCE[keySource ?? "none"];
+  const willHaveKey = acceptsKey && !clearKey && (provider.hasKey || Boolean(typedKey.trim()));
+  const configured = provider.id === "searxng" ? Boolean(address.trim()) : (!provider.needsKey || willHaveKey);
+  const enabled = draft?.enabled ?? provider.enabled;
+  const toggleDisabled = busy || (!configured && !enabled);
 
   return (
     <li className={styles.provider} aria-labelledby={`${id}-name`}>
@@ -400,7 +409,7 @@ function SearchProviderRow({
           {keySource === "model_library" && <p>{tx("打开开关后才会使用模型库密钥。")}</p>}
         </div>
         <div className={styles.rowControls}>
-          <Toggle checked={draft?.enabled ?? provider.enabled} disabled={busy} label={tx("启用 {name}", { name })} onChange={(enabled) => onChange({ enabled })} />
+          <Toggle checked={enabled} disabled={toggleDisabled} label={tx("启用 {name}", { name })} onChange={(next) => onChange({ enabled: next })} />
           <Button size="sm" variant="ghost" aria-label={tx("上移 {name}", { name })} disabled={busy || !canMoveUp} onClick={() => onMove(-1)} icon={<ArrowUp size={14} aria-hidden />} />
           <Button size="sm" variant="ghost" aria-label={tx("下移 {name}", { name })} disabled={busy || !canMoveDown} onClick={() => onMove(1)} icon={<ArrowDown size={14} aria-hidden />} />
           <Button
@@ -421,19 +430,34 @@ function SearchProviderRow({
           {acceptsKey ? (
             <label className={library.field}>
               <span className={library.label}>{tx("API 密钥")}</span>
-              <input
-                className={library.input}
-                aria-label={keyLabel}
-                type="password"
-                value={draft?.apiKey ?? ""}
-                disabled={busy}
-                spellCheck={false}
-                autoComplete="new-password"
-                data-1p-ignore
-                data-lpignore="true"
-                placeholder={savedKey && !clearKey ? tx("已保存，留空则保持不变") : tx("填写 API 密钥")}
-                onChange={(event) => onChange({ apiKey: event.target.value, clearKey: false })}
-              />
+              <span className={library.keyInput}>
+                <input
+                  className={library.input}
+                  aria-label={keyLabel}
+                  type={keyVisible ? "text" : "password"}
+                  value={typedKey}
+                  disabled={busy}
+                  spellCheck={false}
+                  autoComplete="new-password"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  placeholder={savedKey && !clearKey ? tx("已保存，留空则保持不变") : tx("填写 API 密钥")}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!value) setShowKey(false);
+                    onChange({ apiKey: value, clearKey: false });
+                  }}
+                />
+                <button
+                  type="button"
+                  className={library.reveal}
+                  aria-label={tx(keyVisible ? "隐藏 {name} 密钥" : "显示 {name} 密钥", { name })}
+                  disabled={busy || !typedKey}
+                  onClick={() => setShowKey((value) => !value)}
+                >
+                  {keyVisible ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+                </button>
+              </span>
             </label>
           ) : (
             <label className={library.field}>

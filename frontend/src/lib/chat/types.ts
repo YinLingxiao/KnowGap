@@ -527,9 +527,9 @@ export type StreamEvent =
   | { type: "delta"; text: string }
   | { type: "reasoning"; text: string }
   | { type: "file"; file: GeneratedFile }
-  | { type: "done"; message: ChatMessage | null }
-  | { type: "cancelled"; message: ChatMessage | null }
-  | { type: "error"; detail: string; statusCode: number; message: ChatMessage | null }
+  | { type: "done"; message: ChatMessage | null; discardedIds?: string[] }
+  | { type: "cancelled"; message: ChatMessage | null; discardedIds?: string[] }
+  | { type: "error"; detail: string; statusCode: number; message: ChatMessage | null; discardedIds?: string[] }
   | { type: "analysis"; userMessage: ChatMessage | null; assistantMessage: ChatMessage | null; skipped: boolean }
   | { type: "memory_write"; items: MemoryWriteItem[] }
   | { type: "tool_start"; id: string; name: string; arguments: string }

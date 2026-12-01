@@ -395,8 +395,10 @@ test('English covers the card copy and the inputs and buttons have accessible na
   mockSearch(t, () => wireConfig);
   const root = await renderCard(t, 'en');
   assert.match(root.textContent, /Enabled sources are used in order/);
+  assert.match(root.textContent, /problem search queries all enabled sources in parallel/);
   assert.match(root.textContent, /Each test uses one search from your quota/);
   assert.match(root.textContent, /From environment/);
+  assert.match(root.textContent, /Configured/);
   assert.match(root.textContent, /No key required/);
   const deepseek = row(root, 'DeepSeek Search');
   assert.match(deepseek.textContent, /Finds Chinese-language materials and scores source authority/);
@@ -439,4 +441,33 @@ test('the busy test button keeps its label width and centers a static reduced-mo
   assert.match(css, /\.testAction\[aria-busy="true"\] > span\s*\{\s*visibility: hidden/);
   assert.match(css, /\.testAction\[aria-busy="true"\] > svg\s*\{\s*position: absolute/);
   assert.match(css, /prefers-reduced-motion: reduce[^]*\.testAction\[aria-busy="true"\] > svg\s*\{\s*animation: none/);
+});
+
+test('SearXNG status reflects base_url, unconfigured providers lock enable toggle, and key reveal works', async (t) => {
+  const providers = wireConfig.providers.map((provider) => provider.id === 'searxng'
+    ? { ...provider, base_url: null } : provider);
+  mockSearch(t, () => ({ ...wireConfig, providers }));
+  const root = await renderCard(t);
+  const statuses = (item) => all(item, (node) => node.getAttribute('class') === 'providerStatus').map((node) => node.textContent);
+
+  assert.deepEqual(statuses(row(root, 'SearXNG')), ['未配置']);
+  assert.equal(byLabel(root, '启用 SearXNG').disabled, true);
+  assert.equal(byLabel(root, '启用 Tavily').disabled, true);
+
+  await change(root, 'SearXNG 服务地址', 'http://127.0.0.1:8080');
+  assert.equal(byLabel(root, '启用 SearXNG').disabled, false);
+
+  const tavilyKey = byLabel(root, 'Tavily API 密钥');
+  const reveal = byLabel(root, '显示 Tavily 密钥');
+  assert.equal(reveal.disabled, true);
+  await change(root, 'Tavily API 密钥', 'synthetic-reveal');
+  assert.equal(byLabel(root, '启用 Tavily').disabled, false);
+  assert.equal(byLabel(root, '显示 Tavily 密钥').disabled, false);
+  await click(root, '显示 Tavily 密钥');
+  assert.equal(tavilyKey.type, 'text');
+  await click(root, '隐藏 Tavily 密钥');
+  assert.equal(tavilyKey.type, 'password');
+  await change(root, 'Tavily API 密钥', '');
+  assert.equal(byLabel(root, '启用 Tavily').disabled, true);
+  assert.equal(byLabel(root, '显示 Tavily 密钥').disabled, true);
 });

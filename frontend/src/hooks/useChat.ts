@@ -151,9 +151,15 @@ export function useChat(notify: Notify, userId: string) {
     storage(() => (id ? localStorage.setItem(activeKey, id) : localStorage.removeItem(activeKey)), undefined);
   }, [activeKey, discardDraftConversation]);
 
-  const upsertSummary = useCallback((summary: ConversationSummary | null) => {
+  const upsertSummary = useCallback((summary: ConversationSummary | null, keepNewer = false) => {
     if (!summary) return;
-    setConversations((items) => sortSummaries([summary, ...items.filter((item) => item.id !== summary.id)]));
+    setConversations((items) => {
+      if (keepNewer) {
+        const existing = items.find((item) => item.id === summary.id);
+        if (existing && existing.updatedAt > summary.updatedAt) return items;
+      }
+      return sortSummaries([summary, ...items.filter((item) => item.id !== summary.id)]);
+    });
   }, []);
 
   const patchMessages = useCallback((id: string, update: (messages: ChatMessage[]) => ChatMessage[]) => {
@@ -393,6 +399,11 @@ export function useChat(notify: Notify, userId: string) {
     const scheduleFlush = () => { flushTimer ??= window.setTimeout(flushText, 32); };
     let acked = false;
     let noticed = false;
+    let needsSync = false;
+    const dropIds = (ids: string[]) => {
+      if (!ids.length) return;
+      patchMessages(id, (messages) => messages.filter((message) => !ids.includes(message.id)));
+    };
     const showModelNotice = (detail: string) => {
       if (!detail || noticed) return;
       noticed = true;
@@ -422,7 +433,7 @@ export function useChat(notify: Notify, userId: string) {
         case "start":
           if (!acked) onAck?.();
           acked = true;
-          upsertSummary(event.conversation);
+          upsertSummary(event.conversation, true);
           assistantId = event.assistantMessage?.id ?? null;
           streamsRef.current[id].runId = assistantId ?? undefined;
           setStreams((all) => all[id]?.controller === controller ? { ...all, [id]: { ...all[id], runId: assistantId ?? undefined } } : all);
@@ -463,16 +474,41 @@ export function useChat(notify: Notify, userId: string) {
           scheduleFlush();
           break;
         case "done":
-          patchMessages(id, (messages) => upsert(messages, event.message));
-          setPhase(id, controller, "analyzing");
+          if (event.discardedIds?.length) {
+            dropIds(event.discardedIds);
+            endStream(id, controller);
+          } else if (event.message) {
+            patchMessages(id, (messages) => upsert(messages, event.message));
+            setPhase(id, controller, "analyzing");
+          } else {
+            // Silent wake turn discarded on the server: remove the local streaming placeholder.
+            patchMessages(id, (messages) => messages.filter((message) => (
+              message.id !== assistantId && !(message.id === userMessageId && message.systemEvent)
+            )));
+            needsSync = true;
+            endStream(id, controller);
+          }
           break;
         case "cancelled":
-          patchMessages(id, (messages) => upsert(messages, event.message));
+          if (event.discardedIds?.length) dropIds(event.discardedIds);
+          else if (event.message) patchMessages(id, (messages) => upsert(messages, event.message));
+          else {
+            patchMessages(id, (messages) => messages.filter((message) => (
+              message.id !== assistantId && !(message.id === userMessageId && message.systemEvent)
+            )));
+            needsSync = true;
+          }
           endStream(id, controller);
           break;
         case "error":
-          if (event.message) patchMessages(id, (messages) => upsert(messages, event.message));
-          else notify({ tone: "error", title: t("toast.generateFailed"), description: event.detail });
+          if (event.discardedIds?.length) {
+            dropIds(event.discardedIds);
+          } else if (event.message) {
+            patchMessages(id, (messages) => upsert(messages, event.message));
+          } else {
+            notify({ tone: "error", title: t("toast.generateFailed"), description: event.detail });
+            needsSync = true;
+          }
           endStream(id, controller);
           break;
         case "analysis":
@@ -516,7 +552,7 @@ export function useChat(notify: Notify, userId: string) {
     try {
       const result = await start(onEvent, controller.signal);
       flushText();
-      if (result === "interrupted" && acked) await loadConversation(id);
+      if ((result === "interrupted" && acked) || needsSync) await loadConversation(id);
       return acked;
     } finally {
       flushText();
@@ -872,6 +908,11 @@ export function useChat(notify: Notify, userId: string) {
       const run = [...(thread?.messages ?? [])].reverse().find((message) => message.status === "streaming");
       if (!run || streamsRef.current[id]) return;
       void runStream(id, (onEvent, signal) => chatApi.subscribe(id, run.id, onEvent, signal), undefined, false)
+        .then(() => {
+          if (threadsRef.current[id]?.messages.some((message) => message.id === run.id && message.status === "streaming")) {
+            void loadConversation(id);
+          }
+        })
         .catch(() => loadConversation(id));
     }, threadsRef.current[id]?.error ? 3000 : 500));
     return () => timers.forEach(window.clearTimeout);
