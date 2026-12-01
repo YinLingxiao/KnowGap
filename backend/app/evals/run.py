@@ -21,6 +21,7 @@ from app.config import Settings
 from app.evals.cases import BACKEND, MODES, EvalCase, check_reply, load_cases, reply_widgets
 from app.evals.runtime import ModelConfigError, isolated_environment, prepare_case, resolve_model
 from app.main import create_app
+from app.services.search.core import PROVIDERS
 
 RESULTS = BACKEND / "evals" / "results"
 EMPTY_USAGE = {"requests": 0, "reported_requests": 0, "input_tokens": 0,
@@ -38,10 +39,23 @@ def _events(body: str):
 
 def _tool_summary(tool: dict) -> dict:
     arguments = tool.get("arguments") or "{}"
-    return {
+    summary = {
         "name": tool["name"], "ok": tool.get("ok"),
         "arguments": arguments if len(arguments) <= 320 else arguments[:320] + "…",
     }
+    if tool["name"] == "web_search":
+        output = _search_output(tool)
+        if isinstance(provider := output.get("provider"), str) and provider in PROVIDERS:
+            summary["provider"] = provider
+    return summary
+
+
+def _search_output(tool: dict) -> dict:
+    try:
+        output = json.loads(tool.get("output") or "")
+    except (TypeError, ValueError):
+        return {}
+    return output if isinstance(output, dict) else {}
 
 
 def _sources(message: dict, tools, research_sources: list[dict] | None = None) -> list[dict]:
@@ -55,14 +69,16 @@ def _sources(message: dict, tools, research_sources: list[dict] | None = None) -
     for tool in tools:
         if tool["name"] != "web_search" or not tool.get("ok"):
             continue
-        try:
-            output = json.loads(tool.get("output", ""))
-        except ValueError:
-            continue
-        results = output.get("results") if isinstance(output, dict) and output.get("status") == "ok" else None
+        output = _search_output(tool)
+        results = output.get("results") if output.get("status") == "ok" else None
         if isinstance(results, list):
-            sources.extend({key: source.get(key) for key in ("label", "title", "url")}
-                           for source in results if isinstance(source, dict))
+            for source in results:
+                if not isinstance(source, dict):
+                    continue
+                item = {key: source.get(key) for key in ("label", "title", "url")}
+                if isinstance(provider := output.get("provider"), str) and provider in PROVIDERS:
+                    item["provider"] = provider
+                sources.append(item)
     return sources
 
 
@@ -93,7 +109,7 @@ def _error(kind: str, detail: str) -> dict:
 
 
 async def run_case(case: EvalCase, path: Path, model: ChatModel, model_name: str,
-                   timeout: float, secrets: tuple[str, ...]) -> dict:
+                   timeout: float, secrets: tuple[str, ...], *, search_provider: str | None = None) -> dict:
     started = perf_counter()
     message, runs, usage = {}, {}, EMPTY_USAGE.copy()
     error, url = None, None
@@ -102,7 +118,7 @@ async def run_case(case: EvalCase, path: Path, model: ChatModel, model_name: str
     try:
         settings = Settings(_env_file=None, database_path=path, llm_api_key="", llm_base_url="",
                             llm_model="", llm_auth_mode="api_key")
-        app = create_app(settings, chat_model=model)
+        app = create_app(settings, chat_model=model, search_provider=search_provider)
         async with app.router.lifespan_context(app):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url="http://eval.local", timeout=None) as client:
@@ -174,13 +190,13 @@ async def run_case(case: EvalCase, path: Path, model: ChatModel, model_name: str
 
 async def run_cases(cases: list[EvalCase], output: Path, *, model_key: str | None = None,
                     chat_model: ChatModel | None = None, concurrency: int = 2,
-                    timeout: float = 120.0) -> list[dict]:
+                    timeout: float = 120.0, search_provider: str | None = None) -> list[dict]:
     if concurrency < 1 or timeout <= 0 or not math.isfinite(timeout):
         raise ValueError("并发数和单题超时必须为正数")
     with TemporaryDirectory(prefix="knowgap-mode-eval-") as directory, isolated_environment():
         root = Path(directory)
-        names = ("ANYSEARCH_API_KEY", "VOLC_SEARCH_API_KEY", "TAVILY_API_KEY", "VISION_API_KEY",
-                 "LLM_API_KEY", "OPENAI_API_KEY")
+        names = (*(spec.env_field.upper() for provider, spec in PROVIDERS.items() if provider != "searxng"),
+                 "VISION_API_KEY", "LLM_API_KEY", "OPENAI_API_KEY")
         raw = [os.environ.get(name) or "" for name in names]
         # Providers strip keys before use, so redact both the raw and the stripped value.
         secrets = tuple(dict.fromkeys(value for item in raw for value in (item, item.strip()) if value))
@@ -200,7 +216,8 @@ async def run_cases(cases: list[EvalCase], output: Path, *, model_key: str | Non
         async def execute(index: int, case: EvalCase) -> dict:
             async with semaphore:
                 path = root / f"case-{index:03}" / "eval.sqlite3"
-                return await run_case(case, path, chat_model, model_name, timeout, secrets)
+                return await run_case(case, path, chat_model, model_name, timeout, secrets,
+                                      search_provider=search_provider)
 
         rows = await asyncio.gather(*(execute(index, case) for index, case in enumerate(cases)))
 
@@ -216,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", choices=(*MODES, "all"), required=True)
     parser.add_argument("--label", required=True)
     parser.add_argument("--model", help="进程模型库中的服务商 ID/模型 ID")
+    parser.add_argument("--search", choices=tuple(PROVIDERS), help="仅使用指定联网搜索源")
     parser.add_argument("--limit", type=int, help="每个模式最多运行的题数")
     parser.add_argument("--concurrency", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=120.0, help="单题超时秒数")
@@ -240,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.disable(logging.CRITICAL)
     try:
         rows = asyncio.run(run_cases(cases, output, model_key=args.model,
-                                     concurrency=args.concurrency, timeout=args.timeout))
+                                     concurrency=args.concurrency, timeout=args.timeout, search_provider=args.search))
     except ModelConfigError as exc:
         parser.error(str(exc))
     except OSError:

@@ -12,13 +12,14 @@ from app.agent_tools import run as run_tool
 from app.agent_tools.guard import ToolError
 from app.agent_tools.material_search import TOOL_NAME as MATERIAL_SEARCH
 from app.agent_tools.problem_search import PAGE_CHAR_BUDGET, WEB_FETCH_TOOL_NAME, safe_url
-from app.agent_tools.web_search import MAX_LIMIT, MAX_QUERY, RESEARCH_MAX_CALLS, TOOL_NAME as WEB_SEARCH
+from app.agent_tools.web_search import MAX_LIMIT, MAX_QUERY, RESEARCH_MAX_CALLS, RESEARCH_SEARCH_TIMEOUT, TOOL_NAME as WEB_SEARCH
 from app.agents.llm import ProviderError
 from app.memory.store import new_id
+from app.services.search.core import search_score
 
 TURN_TIMEOUT = 180.0
 ANSWER_RESERVE = 20.0
-SEARCH_TIMEOUT = 12.0
+SEARCH_TIMEOUT = RESEARCH_SEARCH_TIMEOUT
 PAGE_TIMEOUT = 12.0
 PLAN_TIMEOUT = 20.0
 EXTRACT_TIMEOUT = 25.0
@@ -122,6 +123,8 @@ class Candidate:
     site: str
     questions: set[int] = field(default_factory=set)
     score: float = 0.0
+    authority: int | float = -1
+    rerank_score: int | float = -1
 
 
 def _questions(raw: dict, question: str) -> list[dict]:
@@ -233,7 +236,7 @@ class ResearchTurn:
                 result = _object(output)
             ok = bool(result) and not result.get("error") and result.get("status", "ok") == "ok"
             if name == WEB_SEARCH and result.get("code") == "unconfigured":
-                result["note"] = _language(self.question, "尚未配置联网搜索密钥。", "No web search key is configured.")
+                result["note"] = _language(self.question, "尚无可用的联网搜索源。", "No web search provider is available.")
                 output = json.dumps(result, ensure_ascii=False)
         except asyncio.CancelledError:
             note = _language(self.question, "本轮已停止。", "This turn was stopped.")
@@ -336,6 +339,10 @@ class ResearchTurn:
                         candidate = candidates.setdefault(key, Candidate(url, site))
                         candidate.score += 1 / (20 + rank)
                         candidate.questions.update(indices)
+                        if (authority := search_score(hit.get("authority"))) is not None:
+                            candidate.authority = max(candidate.authority, authority)
+                        if (rerank := search_score(hit.get("rerank_score"))) is not None:
+                            candidate.rerank_score = max(candidate.rerank_score, rerank)
         return candidates, "searched" if successes else "search_failed"
 
     async def _read(self, candidates: dict[str, Candidate], questions: list[dict]):
@@ -348,7 +355,7 @@ class ResearchTurn:
             for _ in range(min(width, len(candidates))):
                 key = max(candidates, key=lambda key: (
                     -sites[candidates[key].site], sum(not covered[i] for i in candidates[key].questions),
-                    candidates[key].score,
+                    candidates[key].score, candidates[key].authority, candidates[key].rerank_score,
                 ))
                 candidate = candidates.pop(key)
                 sites[candidate.site] += 1
@@ -493,7 +500,7 @@ def finalize(draft: str, prepared: dict, question: str, *, timed_out: bool = Fal
         ))
     if not pages:
         notes = {
-            "unconfigured": ("未配置联网搜索密钥。", "Web search has no configured key."),
+            "unconfigured": ("尚无可用的联网搜索源。", "No web search provider is available."),
             "search_failed": ("本轮未取得可用的搜索结果。", "This turn returned no usable search results."),
             "fetch_failed": ("本轮未能读取任何网页原文。", "This turn could not read any original web pages."),
             "offline": ("本轮依照要求使用本地资料或已有知识。", "This turn used local materials or existing knowledge as requested."),

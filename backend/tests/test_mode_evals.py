@@ -156,6 +156,7 @@ def test_runner_uses_temporary_data_and_real_space_history(tmp_path, monkeypatch
     monkeypatch.setenv("DATABASE_PATH", str(user_db))
     monkeypatch.setenv(ALLOW_REMOTE_ENV, "1")
     monkeypatch.setenv("ANYSEARCH_API_KEY", "sample-env-search-key")
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
     conf_files = {".env", "ai-settings.json", "model-library.json", "chatgpt-auth.json"}
     real_open = Path.open
 
@@ -172,11 +173,15 @@ def test_runner_uses_temporary_data_and_real_space_history(tmp_path, monkeypatch
     created = []
     factory = run.create_app
 
-    def inspect_app(settings, chat_model):
+    def inspect_app(settings, chat_model, *, search_provider=None):
         path = settings.resolved_database_path()
         assert path != user_db
         created.append(path)
-        return factory(settings, chat_model=chat_model)
+        app = factory(settings, chat_model=chat_model, search_provider=search_provider)
+        search = app.state.chat_service.search_settings
+        assert search.key() == "sample-env-search-key"
+        assert "exa" not in {config.id for config in search.available()}
+        return app
 
     monkeypatch.setattr(run, "create_app", inspect_app)
 
@@ -185,8 +190,6 @@ def test_runner_uses_temporary_data_and_real_space_history(tmp_path, monkeypatch
             text = str(messages)
             assert "已经记过预留一格" in text and "循环队列实验讲义.md" in text
             assert "main" in text and "file_id=material-" in text
-            assert problem_search._env("ANYSEARCH_API_KEY") == "sample-env-search-key"
-            assert problem_search._env("KNOWGAP_EVAL_TEST_MISSING_KEY") == ""
             assert "run_code" not in {tool["function"]["name"] for tool in tools}
             if messages[-1]["role"] == "tool":
                 assert "队满条件" in messages[-1]["content"]

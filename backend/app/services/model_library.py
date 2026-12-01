@@ -8,6 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 from threading import RLock
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
@@ -245,6 +246,17 @@ class ModelLibrary:
     def public_providers(self) -> list[ProviderPublic]:
         with self.lock:
             return [item.public() for item in self._state.providers]
+
+    def deepseek_search_key(self) -> str:
+        with self.lock:
+            for provider in self._state.providers:
+                if not provider.enabled or provider.auth_mode != "api_key":
+                    continue
+                if provider.preset == "deepseek" or urlsplit(provider.base_url).hostname == "api.deepseek.com":
+                    key = provider.api_key.get_secret_value().strip()
+                    if key:
+                        return key
+        return ""
 
     def catalog(self) -> list[CatalogModel]:
         with self.lock:

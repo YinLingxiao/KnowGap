@@ -1,5 +1,5 @@
 import json
-import os
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,17 +10,19 @@ from fastapi.testclient import TestClient
 from app.agents.llm import ProviderError
 from app.main import create_app
 from app.services.anysearch import AnySearchClient
-from app.services.search_settings import SearchSettings, clean_key, saved_key
+from app.services.search.core import PROVIDERS
+from app.services.search_settings import SearchSettings, clean_key
 from tests.test_acceptance_support import isolated_settings
 
 KEY = "as_sk_synthetic0123456789abcdef"
 
 
 @pytest.fixture(autouse=True)
-def clear_anysearch_environment(monkeypatch):
-    for name in list(os.environ):
-        if name.startswith("ANYSEARCH_"):
-            monkeypatch.delenv(name)
+def clear_search_environment(monkeypatch):
+    monkeypatch.delenv("ANYSEARCH_TIMEOUT_SECONDS", raising=False)
+    for spec in PROVIDERS.values():
+        name = spec.env_field.upper()
+        monkeypatch.delenv(name, raising=False)
 
 
 def ok_response(request):
@@ -28,13 +30,18 @@ def ok_response(request):
     return httpx.Response(200, json=body)
 
 
+def assert_anysearch_status(status, source):
+    assert status["has_key"] == (source != "none") and status["source"] == source
+    assert [item["id"] for item in status["providers"]] == list(PROVIDERS)
+
+
 def test_save_clear_and_status_never_expose_the_key(tmp_path):
     store = SearchSettings(isolated_settings(tmp_path))
-    assert store.status() == {"has_key": False, "source": "none"}
-    assert store.save(f"  {KEY}\n") == {"has_key": True, "source": "saved"}
+    assert_anysearch_status(store.status(), "none")
+    assert_anysearch_status(store.save({"anysearch_api_key": f"  {KEY}\n"}), "saved")
     assert store.saved_key() == KEY and store.key() == KEY
     assert KEY in store.path.read_text(encoding="utf-8")
-    assert store.save("") == {"has_key": False, "source": "none"}
+    assert_anysearch_status(store.save({"anysearch_api_key": ""}), "none")
     assert store.saved_key() == "" and "anysearch_api_key" not in json.loads(store.path.read_text(encoding="utf-8"))
 
 
@@ -43,8 +50,9 @@ def test_environment_key_is_used_when_nothing_is_saved_and_saved_wins(tmp_path):
 
     settings = isolated_settings(tmp_path).model_copy(update={"anysearch_api_key": SecretStr("from-env")})
     store = SearchSettings(settings)
-    assert store.status() == {"has_key": True, "source": "environment"} and store.key() == "from-env"
-    store.save(KEY)
+    assert_anysearch_status(store.status(), "environment")
+    assert store.key() == "from-env"
+    store.save({"anysearch_api_key": KEY})
     assert store.status()["source"] == "saved" and store.key() == KEY
 
 
@@ -70,27 +78,32 @@ def test_chat_search_prefers_the_saved_key_over_the_environment_key(tmp_path):
     import asyncio
 
     asyncio.run(client.search("栈", 1))
-    store.save(KEY)
+    store.save({"anysearch_api_key": KEY})
     asyncio.run(client.search("栈", 1))
     assert seen == ["Bearer from-env", f"Bearer {KEY}"]
 
 
 def test_problem_search_reads_the_saved_key_first(tmp_path, monkeypatch):
-    from app.agent_tools.problem_search import _env
+    from app.agent_tools.problem_search import SearchGoodProblemsInput, default_providers
 
     monkeypatch.setenv("ANYSEARCH_API_KEY", "from-env")
     store = SearchSettings(isolated_settings(tmp_path))
-    assert _env("ANYSEARCH_API_KEY") == "from-env"
-    store.save(KEY)
-    assert _env("ANYSEARCH_API_KEY") == KEY and saved_key() == KEY
-    assert _env("TAVILY_API_KEY") != KEY
+    ctx = SimpleNamespace(search_settings=store)
+    inp = SearchGoodProblemsInput(knowledge_point="栈")
+    providers, _ = default_providers(ctx, inp)
+    assert [(provider.name, provider.api_key) for provider in providers] == [("anysearch", "from-env")]
+    store.save({"anysearch_api_key": KEY})
+    providers, _ = default_providers(ctx, inp)
+    assert [(provider.name, provider.api_key) for provider in providers] == [("anysearch", KEY)]
+    assert store.saved_key() == KEY and store.saved_key("tavily") == ""
 
 
 def test_endpoints_are_local_only_and_never_return_the_key(tmp_path):
     with TestClient(create_app(isolated_settings(tmp_path))) as client:
-        assert client.get("/api/search/config").json() == {"has_key": False, "source": "none"}
+        assert_anysearch_status(client.get("/api/search/config").json(), "none")
         saved = client.put("/api/search/config", json={"anysearch_api_key": KEY})
-        assert saved.status_code == 200 and saved.json() == {"has_key": True, "source": "saved"}
+        assert saved.status_code == 200
+        assert_anysearch_status(saved.json(), "saved")
         got = client.get("/api/search/config")
         assert got.headers["cache-control"] == "no-store" and KEY not in got.text
         bad = client.put("/api/search/config", json={"anysearch_api_key": "has space"})
@@ -99,7 +112,7 @@ def test_endpoints_are_local_only_and_never_return_the_key(tmp_path):
         evil = {"Origin": "https://evil.example"}
         assert client.get("/api/search/config", headers=evil).status_code == 403
         assert client.put("/api/search/config", json={"anysearch_api_key": ""}, headers=evil).status_code == 403
-        assert client.put("/api/search/config", json={"anysearch_api_key": ""}).json() == {"has_key": False, "source": "none"}
+        assert_anysearch_status(client.put("/api/search/config", json={"anysearch_api_key": ""}).json(), "none")
 
 
 def test_test_endpoint_checks_the_typed_key_without_saving_it(tmp_path):
@@ -125,11 +138,13 @@ def test_test_endpoint_checks_the_typed_key_without_saving_it(tmp_path):
 
     app.include_router(search_settings_router(store, settings, lambda request: None, httpx.MockTransport(handler)))
     client = TestClient(app)
-    assert client.post("/api/search/test", json={"anysearch_api_key": KEY}).json() == {"status": "ok", "results": 1}
+    assert client.post("/api/search/test", json={"anysearch_api_key": KEY}).json() == {
+        "status": "ok", "provider": "anysearch", "results": 1,
+    }
     assert store.saved_key() == ""  # 测试不保存
     assert client.post("/api/search/test", json={"anysearch_api_key": "bad-key"}).status_code == 503
     quota = client.post("/api/search/test")  # 没填也没保存：匿名额度
     assert quota.status_code == 503 and "额度" in quota.json()["detail"]
-    store.save(KEY)
+    store.save({"anysearch_api_key": KEY})
     assert client.post("/api/search/test").json()["status"] == "ok"  # 没填就测当前生效的
     assert seen[-1] == f"Bearer {KEY}"

@@ -1,6 +1,6 @@
 """search_good_problems：联网搜真题 / 母题，清洗、过滤、结构化抽题后返回带出处的候选题。
 
-流水线：Query 增强 → 多源检索（火山融合搜索 / Tavily / 本地讲义）→ RRF 融合 → 正文获取与公式还原
+流水线：Query 增强 → 多源检索（联网搜索源 / 本地讲义）→ RRF 融合 → 正文获取与公式还原
 → 营销号与付费墙过滤 → LLM 逐字抽题 → 完整性 / 溯源 / 相关性校验 → SimHash 去重 → 排序、缓存、返回。
 
 对外暴露 DEFINITION、run() 和 lookup_candidate()。run() 永远返回文本、从不抛异常：
@@ -15,7 +15,6 @@ import hashlib
 import ipaddress
 import json
 import logging
-import os
 import re
 import socket
 import time
@@ -29,9 +28,10 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.agent_tools.quiz_markup import restore_quiz_widgets
-from app.config import BACKEND_ROOT, REPO_ROOT
-from app.services.search_settings import saved_key as saved_search_key
 from app.services.materials import terms
+from app.services.search.core import BLOCK_HOSTS, PROVIDERS, PROVIDER_TIMEOUT, ProviderConfig, SearchFailure, SearchHit, safe_url
+from app.services.search.providers import AnySearchExtractor, DeepSeekFetcher, DeepSeekProvider, build_provider
+from app.services.search_settings import SearchSettings, settings_for
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +42,7 @@ MAX_QUERIES = 4             # 每次最多拼几条 query
 RESULTS_PER_QUERY = 5       # 每条 query 每个 provider 取几条
 MAX_PAGES = 8               # 最多处理几个页面
 MAX_COUNT = 5               # 一次最多返回几道题
-PROVIDER_TIMEOUT = 8.0      # 单个搜索请求超时（秒）
 FETCH_TIMEOUT = 5.0         # 单个页面抓取超时（秒）
-ANYSEARCH_EXTRACT_TIMEOUT = 15.0  # /v1/extract 取正文超时（秒）
 EXTRACT_TIMEOUT = 40.0      # 单个页面 LLM 抽题超时（秒）
 TOTAL_TIMEOUT = 90.0        # 整个工具调用的兜底超时（秒）
 MAX_PAGE_BYTES = 2 * 1024 * 1024
@@ -65,11 +63,6 @@ REGISTRY_SIZE = 512
 OUTPUT_BUDGET = 7000        # 工具输出超过 8000 字符会被 _clip 截断，留出余量
 
 # ---- 站点规则 ----
-# 网盘 / 下载站 / 付费截断文库：搜索时排除（火山的 BlockHosts 最多 5 个，按优先级排序）
-BLOCK_HOSTS = (
-    "wenku.baidu.com", "pan.baidu.com", "doc88.com", "book118.com", "docin.com",
-    "renrendoc.com", "taodocs.com", "wenku.so.com",
-)
 TRUSTED_HOSTS = ("math.stackexchange.com", "artofproblemsolving.com", "mathworld.wolfram.com")
 FORUM_HOSTS = ("zhihu.com", "tieba.baidu.com", "zhidao.baidu.com", "csdn.net", "bilibili.com")
 
@@ -188,14 +181,6 @@ def build_queries(inp: SearchGoodProblemsInput) -> list[tuple[str, str]]:
 
 # ============================================================ 搜索 provider
 
-class SearchFailure(Exception):
-    """provider 失败。只带失败类别，不带服务端原文（原文可能包含密钥）。"""
-
-    def __init__(self, kind: str):
-        super().__init__(kind)
-        self.kind = kind
-
-
 @dataclass
 class RawHit:
     url: str | None
@@ -230,20 +215,6 @@ def _s(value) -> str:
     return ""
 
 
-def safe_url(url) -> str | None:
-    """只放行带主机名的 http/https 链接，拒绝 javascript:、带账号密码的链接和非法端口。"""
-    if not isinstance(url, str) or not url or len(url) > 2048:
-        return None
-    try:
-        parts = urlsplit(url.strip())
-        _ = parts.port
-    except ValueError:
-        return None
-    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
-        return None
-    return url.strip()
-
-
 def _host_matches(host: str, domains) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
@@ -255,190 +226,6 @@ def _ssl_verify():
         return shared_ssl_context()
     except Exception:
         return True
-
-
-async def _post_json(url: str, payload: dict, api_key: str, transport, timeout: float) -> dict:
-    try:
-        async with httpx.AsyncClient(timeout=timeout, transport=transport, verify=_ssl_verify()) as client:
-            headers = {"Accept": "application/json"}
-            if api_key:  # 有的源（AnySearch）不填密钥也能用，空密钥不发授权头
-                headers["Authorization"] = f"Bearer {api_key}"
-            response = await client.post(url, json=payload, headers=headers)
-    except httpx.TimeoutException:
-        raise SearchFailure("timeout") from None
-    except (httpx.RequestError, httpx.InvalidURL, UnicodeEncodeError, ImportError):
-        raise SearchFailure("network") from None
-    if response.status_code in (401, 403):
-        raise SearchFailure("auth")
-    if response.status_code in (402, 429):
-        raise SearchFailure("quota")
-    if not response.is_success:
-        raise SearchFailure("http")
-    try:
-        body = response.json()
-    except ValueError:
-        raise SearchFailure("format") from None
-    if not isinstance(body, dict):
-        raise SearchFailure("format")
-    return body
-
-
-_ROW_KEYS = ("Result", "result", "WebResults", "Results", "results", "SearchResults", "Items", "items", "Data", "data")
-
-
-def _find_rows(body, depth: int = 0):
-    """火山接口的结果列表放在响应哪一层还没实测确认：在常见包装层里找第一个"元素带 Url 的列表"。"""
-    if depth > 3:
-        return None
-    if isinstance(body, list):
-        if not body:
-            return [] if depth else None
-        if all(isinstance(row, dict) for row in body) and any("Url" in row or "url" in row for row in body):
-            return body
-        return None
-    if isinstance(body, dict):
-        for key in _ROW_KEYS:
-            if key in body:
-                found = _find_rows(body[key], depth + 1)
-                if found is not None:
-                    return found
-    return None
-
-
-class VolcengineSearchProvider:
-    """火山引擎融合信息搜索。接口参数核对自官方 mcp-server-askecho-search-infinity 源码。"""
-
-    name = "volcengine"
-    URL = "https://open.feedcoopapi.com/search_api/web_search"
-
-    def __init__(self, api_key: str, transport: httpx.AsyncBaseTransport | None = None, timeout: float = PROVIDER_TIMEOUT):
-        self.api_key = api_key
-        self.transport = transport
-        self.timeout = timeout
-
-    async def search(self, query: str, k: int) -> list[RawHit]:
-        payload = {
-            "Query": query[:100], "SearchType": "web", "Count": max(1, min(k, 50)),
-            "Filter": {"NeedContent": True, "NeedUrl": True, "BlockHosts": "|".join(BLOCK_HOSTS[:5])},
-            "ContentFormats": "markdown",
-        }
-        body = await _post_json(self.URL, payload, self.api_key, self.transport, self.timeout)
-        meta = body.get("ResponseMetadata")
-        if isinstance(meta, dict) and meta.get("Error"):
-            raise SearchFailure("provider")
-        rows = _find_rows(body)
-        if rows is None:
-            raise SearchFailure("format")
-        hits = []
-        for row in rows:
-            url = safe_url(row.get("Url") or row.get("url"))
-            if not url:
-                continue
-            host = (urlsplit(url).hostname or "").lower()
-            hits.append(RawHit(
-                url=url, title=_s(row.get("Title")).strip()[:200] or host,
-                site=_s(row.get("SiteName")).strip()[:60] or host,
-                snippet=_s(row.get("Snippet") or row.get("Summary"))[:1000],
-                content=_s(row.get("Content")), provider=self.name,
-            ))
-        return hits[:k]
-
-
-class TavilyProvider:
-    """Tavily 搜索，备用源。include_raw_content 让它直接返回网页正文，省一次抓取。"""
-
-    name = "tavily"
-    URL = "https://api.tavily.com/search"
-
-    def __init__(self, api_key: str, transport: httpx.AsyncBaseTransport | None = None, timeout: float = PROVIDER_TIMEOUT):
-        self.api_key = api_key
-        self.transport = transport
-        self.timeout = timeout
-
-    async def search(self, query: str, k: int) -> list[RawHit]:
-        payload = {
-            "query": query, "max_results": max(1, min(k, 20)), "search_depth": "basic",
-            "include_raw_content": True, "exclude_domains": list(BLOCK_HOSTS),
-        }
-        body = await _post_json(self.URL, payload, self.api_key, self.transport, self.timeout)
-        rows = body.get("results")
-        if not isinstance(rows, list):
-            raise SearchFailure("format")
-        hits = []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            url = safe_url(row.get("url"))
-            if not url:
-                continue
-            host = (urlsplit(url).hostname or "").lower()
-            hits.append(RawHit(
-                url=url, title=_s(row.get("title")).strip()[:200] or host, site=host,
-                snippet=_s(row.get("content"))[:1000], content=_s(row.get("raw_content")), provider=self.name,
-            ))
-        return hits[:k]
-
-
-class AnySearchProvider:
-    """AnySearch。不填密钥也能用（匿名额度），在环境变量 / .env 里填 ANYSEARCH_API_KEY 可以拿到更高额度。
-
-    搜索带回的正文通常很短，不够就由后面的抓取步骤读取；抓取失败再用 /v1/extract 兜底。
-    """
-
-    name = "anysearch"
-    URL = "https://api.anysearch.com/v1/search"
-
-    def __init__(self, api_key: str = "", transport: httpx.AsyncBaseTransport | None = None, timeout: float = PROVIDER_TIMEOUT):
-        self.api_key = api_key
-        self.transport = transport
-        self.timeout = timeout
-
-    async def search(self, query: str, k: int) -> list[RawHit]:
-        payload = {"query": query[:200], "max_results": max(1, min(k, 10)), "language": "zh-CN", "format": "markdown"}
-        body = await _post_json(self.URL, payload, self.api_key, self.transport, self.timeout)
-        if body.get("code") != 0:
-            raise SearchFailure("provider")
-        data = body.get("data")
-        rows = data.get("results") if isinstance(data, dict) else None
-        if not isinstance(rows, list):
-            raise SearchFailure("format")
-        hits = []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            url = safe_url(row.get("url"))
-            if not url:
-                continue
-            host = (urlsplit(url).hostname or "").lower()
-            content = _s(row.get("content"))
-            hits.append(RawHit(
-                url=url, title=_s(row.get("title")).strip()[:200] or host, site=host,
-                snippet=_s(row.get("snippet") or content)[:1000], content=content, provider=self.name,
-            ))
-        return hits[:k]
-
-
-class AnySearchExtractor:
-    """本机抓不到网页时，让 AnySearch 代抽正文。失败返回 None，不把供应商原文带出去。"""
-
-    URL = "https://api.anysearch.com/v1/extract"
-
-    def __init__(self, api_key: str = "", transport: httpx.AsyncBaseTransport | None = None,
-                 timeout: float = ANYSEARCH_EXTRACT_TIMEOUT):
-        self.api_key = api_key
-        self.transport = transport
-        self.timeout = timeout
-
-    async def __call__(self, url: str) -> str | None:
-        try:
-            body = await _post_json(self.URL, {"url": url}, self.api_key, self.transport, self.timeout)
-        except SearchFailure:
-            return None
-        if body.get("code") != 0:
-            return None
-        data = body.get("data")
-        content = data.get("content") if isinstance(data, dict) else None
-        return content if isinstance(content, str) and content.strip() else None
 
 
 class LocalLectureProvider:
@@ -460,34 +247,12 @@ class LocalLectureProvider:
         ) for ref in refs]
 
 
-def _env(name: str) -> str:
-    """密钥读取顺序：设置页保存的（仅 AnySearch） > 环境变量 > backend/.env > 仓库根 .env。"""
-    if name == "ANYSEARCH_API_KEY" and (saved := saved_search_key()):
-        return saved
-    value = os.environ.get(name, "").strip()
-    if value:
-        return value
-    try:
-        from dotenv import dotenv_values
-    except ImportError:
-        return ""
-    for path in (BACKEND_ROOT / ".env", REPO_ROOT / ".env"):
-        if path.is_file():
-            value = str(dotenv_values(path).get(name) or "").strip()
-            if value:
-                return value
-    return ""
-
-
-def default_providers(ctx, inp: SearchGoodProblemsInput) -> tuple[list, str]:
-    """按已配置的密钥组装 provider；缺 key 的源直接跳过。第二个返回值是缓存隔离用的作用域。"""
-    providers: list = []
-    if key := _env("VOLC_SEARCH_API_KEY"):
-        providers.append(VolcengineSearchProvider(key))
-    if key := _env("TAVILY_API_KEY"):
-        providers.append(TavilyProvider(key))
-    # 没有任何付费搜索密钥时，联网搜题就只剩讲义库；AnySearch 不用密钥，保证「联网」真的联网
-    providers.append(AnySearchProvider(_env("ANYSEARCH_API_KEY")))
+def default_providers(ctx, inp: SearchGoodProblemsInput, *,
+                      configs: tuple[ProviderConfig, ...] | None = None) -> tuple[list, str]:
+    """组装有效的联网搜索源和讲义源，返回讲义缓存作用域。"""
+    if configs is None:
+        configs = settings_for(ctx).available()
+    providers: list = [build_provider(config, anysearch_format="markdown") for config in configs]
     scope = ""
     library, student_id = getattr(ctx, "library", None), getattr(ctx, "student_id", None)
     if library is not None and student_id:
@@ -503,7 +268,8 @@ def default_providers(ctx, inp: SearchGoodProblemsInput) -> tuple[list, str]:
     return providers, scope
 
 
-async def _search_all(providers, queries, inp, stats: Counter, errors: Counter) -> list[list[RawHit]]:
+async def _search_all(providers, queries, inp, stats: Counter, errors: Counter,
+                      details: set[str], *, ori_question: str = "") -> list[list[RawHit]]:
     """所有 provider × query 并发执行；单个失败只记一笔，不影响其他路。"""
     jobs = []
     for provider in providers:
@@ -514,20 +280,28 @@ async def _search_all(providers, queries, inp, stats: Counter, errors: Counter) 
             jobs.extend((provider, intent, query) for intent, query in queries)
 
     async def one(provider, intent, query):
+        spec = PROVIDERS.get(provider.name)
+        name = spec.name if spec else "课程讲义"
         try:
-            hits = await asyncio.wait_for(provider.search(query, RESULTS_PER_QUERY), PROVIDER_TIMEOUT + 2)
+            kwargs = {"ori_question": ori_question} if isinstance(provider, DeepSeekProvider) else {}
+            hits = await asyncio.wait_for(provider.search(query, RESULTS_PER_QUERY, **kwargs), PROVIDER_TIMEOUT + 2)
         except asyncio.TimeoutError:
             errors[f"{provider.name}:timeout"] += 1
+            details.add(f"{name} 搜索超时，请稍后重试。")
             return []
         except SearchFailure as exc:
             errors[f"{provider.name}:{exc.kind}"] += 1
+            details.add(exc.detail if exc.provider else f"{name} {exc.detail}")
             return []
         except Exception:
-            logger.exception("search provider %s failed", provider.name)
+            logger.error("搜索源 %s 发生意外错误。", name)
             errors[f"{provider.name}:error"] += 1
+            details.add(f"{name} 搜索暂时不可用，请稍后重试。")
             return []
         result = []
         for hit in hits or []:
+            if isinstance(hit, SearchHit):
+                hit = RawHit(hit.url, hit.title, hit.site, hit.snippet, hit.content, hit.provider)
             if isinstance(hit, RawHit):
                 result.append(replace(hit, intent=hit.intent or intent))
         stats["raw_hits"] += len(result)
@@ -885,6 +659,25 @@ def _fetcher() -> PageFetcher:
     return PageFetcher()
 
 
+def _page_extractors(configs: tuple[ProviderConfig, ...], *,
+                     timeout: float = 15.0) -> tuple[DeepSeekFetcher | None, AnySearchExtractor | None]:
+    keys = {config.id: config.api_key for config in configs}
+    deepseek = DeepSeekFetcher(keys["deepseek"], timeout=timeout) if "deepseek" in keys else None
+    anysearch = AnySearchExtractor(keys["anysearch"], timeout=timeout) if "anysearch" in keys else None
+    return deepseek, anysearch
+
+
+async def _extract_page(fetcher: PageFetcher, url: str, deepseek: DeepSeekFetcher | None,
+                        anysearch: Callable[[str], Awaitable[str | None]] | None) -> tuple[str, str] | None:
+    if (deepseek is None and anysearch is None) or not await fetcher.allowed(url):
+        return None
+    if deepseek is not None and (page := await deepseek(url)):
+        return page
+    if anysearch is not None and (body := await anysearch(url)):
+        return "", body
+    return None
+
+
 def _extract_html_title(html: str) -> str:
     from bs4 import BeautifulSoup
 
@@ -924,7 +717,8 @@ def _web_fetch_echo_url(arguments) -> str:
     return "" if parts.username or parts.password else value
 
 
-async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False) -> str:
+async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False,
+                        search_settings: SearchSettings | None = None) -> str:
     echo_url = _web_fetch_echo_url(arguments)
     try:
         inp = WebFetchInput.model_validate(arguments)
@@ -934,21 +728,32 @@ async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False
         fetcher = fetcher if fetcher is not None else _fetcher()
         if not await fetcher.allowed(inp.url):
             return _web_fetch_failure(echo_url, "目标地址不被允许。")
+        deepseek = anysearch = None
+        if search_settings is not None:
+            configs = await asyncio.to_thread(search_settings.available)
+            deepseek, anysearch = _page_extractors(configs, timeout=3.0)
         final_url = inp.url
-        if research:
-            page = await fetcher.fetch_page(inp.url)
-            if page:
-                final_url, html = page
-            else:
-                html = None
-        else:
-            html = await fetcher.fetch(inp.url)
-        if not html:
-            return _web_fetch_failure(echo_url, "网页读取失败，请稍后重试或更换链接。")
-        body = html_to_text(html)[0]
+        html = None
+        try:
+            # Leave room for the extraction services inside the research tool's page timeout.
+            async with asyncio.timeout(FETCH_TIMEOUT if research and deepseek is not None else None):
+                if research:
+                    if page := await fetcher.fetch_page(inp.url):
+                        final_url, html = page
+                else:
+                    html = await fetcher.fetch(inp.url)
+        except TimeoutError:
+            pass
+        body = html_to_text(html)[0] if html else ""
+        title = _extract_html_title(html) if body else ""
+        if not body and deepseek is not None:
+            if page := await _extract_page(fetcher, inp.url, deepseek, anysearch):
+                title, markdown = page
+                body = normalize_text(restore_markdown_formulas(markdown)[0])
+                final_url = inp.url
         if not body:
-            return _web_fetch_failure(echo_url, "网页正文不可用。")
-        title = _extract_html_title(html)
+            error = "网页正文不可用。" if html else "网页读取失败，请稍后重试或更换链接。"
+            return _web_fetch_failure(echo_url, error)
         text, truncated, chars = _truncate_web_fetch_body(body)
         return _dump_web_fetch_result({
             "url": final_url, "title": title, "text": text, "truncated": truncated, "chars": chars,
@@ -956,7 +761,7 @@ async def run_web_fetch(arguments: dict, *, fetcher=None, research: bool = False
     except asyncio.CancelledError:
         raise
     except Exception:
-        logger.exception("web_fetch failed")
+        logger.error("web_fetch failed")
         return _web_fetch_failure(echo_url, "网页读取失败，请稍后重试。")
 
 
@@ -1008,7 +813,8 @@ def low_quality_reason(page: Page) -> str | None:
     return None
 
 
-async def load_pages(hits: list[RawHit], fetcher: PageFetcher | None, stats: Counter) -> list[Page]:
+async def load_pages(hits: list[RawHit], fetcher: PageFetcher | None, stats: Counter, *,
+                     deepseek: DeepSeekFetcher | None = None) -> list[Page]:
     semaphore = asyncio.Semaphore(4)
 
     async def load(hit: RawHit) -> Page | None:
@@ -1022,15 +828,15 @@ async def load_pages(hits: list[RawHit], fetcher: PageFetcher | None, stats: Cou
                 html = await fetcher.fetch(hit.url)
             if html:
                 body, density, lost = html_to_text(html)
-                return Page(hit, body, density, lost)
-            extract = getattr(fetcher, "extract", None)
-            if extract is not None and await fetcher.allowed(hit.url):
-                async with semaphore:
-                    extracted = await extract(hit.url)
-                if extracted:
-                    body, lost = restore_markdown_formulas(extracted)
-                    stats["extracted"] += 1
-                    return Page(hit, normalize_text(body), None, lost)
+                if body or deepseek is None:
+                    return Page(hit, body, density, lost)
+            async with semaphore:
+                extracted = await _extract_page(fetcher, hit.url, deepseek, getattr(fetcher, "extract", None))
+            if extracted:
+                _, markdown = extracted
+                body, lost = restore_markdown_formulas(markdown)
+                stats["extracted"] += 1
+                return Page(hit, normalize_text(body), None, lost)
         stats["fetch_failed"] += 1
         return None
 
@@ -1479,10 +1285,14 @@ async def search_good_problems(arguments: dict, ctx=None, *, providers: list | N
     inp = SearchGoodProblemsInput.model_validate(arguments or {})
     stats: Counter = Counter()
     errors: Counter = Counter()
+    details: set[str] = set()
     use_cache = providers is None
     scope = ""
+    configs = None
     if providers is None:
-        providers, scope = default_providers(ctx, inp)
+        configs = settings_for(ctx).available()
+        providers, scope = default_providers(ctx, inp, configs=configs)
+        scope = f"{scope}|{','.join(config.id for config in configs)}"
     extractor = extractor or default_extractor(ctx)
     key = _cache_key(inp, scope)
     candidates = _recall(_CACHE, key) if use_cache else None
@@ -1491,15 +1301,20 @@ async def search_good_problems(arguments: dict, ctx=None, *, providers: list | N
         stats["cache_hit"] += 1
     else:
         if not providers:
-            return _result("no_result", inp, [], stats, errors, "未配置任何搜索源（VOLC_SEARCH_API_KEY / TAVILY_API_KEY），也没有课程讲义。" + NO_RESULT_NOTE)
+            return _result("no_result", inp, [], stats, errors, "尚无可用的联网搜索源，也没有课程讲义。" + NO_RESULT_NOTE)
         if extractor is None:
             return _result("no_result", inp, [], stats, errors, "当前没有可用于抽题的模型。" + NO_RESULT_NOTE)
-        ranked = await _search_all(providers, build_queries(inp), inp, stats, errors)
+        ranked = await _search_all(providers, build_queries(inp), inp, stats, errors, details,
+                                   ori_question=getattr(ctx, "original_question", ""))
         hits = fuse(ranked, stats)
         stats["pages_considered"] = min(len(hits), MAX_PAGES)
+        deepseek = None
         if fetcher is None:
-            fetcher = PageFetcher(extract=AnySearchExtractor(_env("ANYSEARCH_API_KEY")))
-        pages = await load_pages(hits[:MAX_PAGES], fetcher, stats)
+            if configs is None:
+                configs = settings_for(ctx).available()
+            deepseek, anysearch = _page_extractors(configs)
+            fetcher = PageFetcher(extract=anysearch)
+        pages = await load_pages(hits[:MAX_PAGES], fetcher, stats, deepseek=deepseek)
         extracted = await extract_all(pages, inp.knowledge_point, extractor, stats)
         retrieved_at = (today or date.today()).isoformat()
         built, productive = _build_all(extracted, inp.knowledge_point, retrieved_at, stats)
@@ -1519,10 +1334,11 @@ async def search_good_problems(arguments: dict, ctx=None, *, providers: list | N
     chosen = select(candidates, inp, stats)
     for candidate in chosen:
         _remember(_REGISTRY, candidate["candidate_id"], candidate, REGISTRY_SIZE)
+    failures = " " + " ".join(sorted(details)) if details else ""
     if not chosen:
-        return _result("no_result", inp, [], stats, errors, NO_RESULT_NOTE)
+        return _result("no_result", inp, [], stats, errors, NO_RESULT_NOTE + failures)
     status = "ok" if len(chosen) >= inp.count and not errors else "partial"
-    return _result(status, inp, chosen, stats, errors, OK_NOTE)
+    return _result(status, inp, chosen, stats, errors, OK_NOTE + failures)
 
 
 def _result(status: str, inp: SearchGoodProblemsInput | None, chosen: list[dict], stats: Counter,
