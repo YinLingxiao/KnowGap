@@ -3,9 +3,6 @@
 import asyncio
 from html import escape
 import json
-from types import SimpleNamespace
-
-import httpx
 import pytest
 
 from app.agent_tools import web_search
@@ -15,9 +12,11 @@ from app.chat import research
 from app.chat.agent import dialogue, learning_context
 from app.chat.plan import PlanStore
 from app.models.schemas import WebSearchResponse, WebSource
-from app.services.anysearch import AnySearchClient
 from app.services.file_store import FileStore
 from app.services.materials import MaterialStore
+from app.services.search.core import PROVIDERS
+from app.services.search_settings import SearchSettings
+from tests.test_acceptance_support import isolated_settings
 from tests.test_chat import FakeChat
 from tests.test_thread_coordination import STUDENT, settle, setup
 
@@ -343,7 +342,7 @@ def test_research_limits_and_deadline(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("configured", [False, True])
-def test_research_missing_key_or_all_searches_fail(tmp_path, configured):
+def test_research_no_available_provider_or_all_searches_fail(tmp_path, configured):
     async def scenario():
         events = []
         model = Model(events, draft="已知结论。待核实：DOI 10.5555/invented [网页1]。")
@@ -351,21 +350,15 @@ def test_research_missing_key_or_all_searches_fail(tmp_path, configured):
         if configured:
             service.web_search_client = SearchClient(events, [], fail=True)
         else:
-            settings = SimpleNamespace(anysearch_api_key=SimpleNamespace(get_secret_value=lambda: ""))
-
-            def deny_network(_request):
-                pytest.fail("missing key must prevent HTTP")
-
-            service.web_search_client = AnySearchClient(
-                settings, transport=httpx.MockTransport(deny_network), key_source=lambda: "",
-            )
+            service.search_settings = SearchSettings(isolated_settings(tmp_path))
+            service.search_settings.save({"providers": {provider: {"enabled": False} for provider in PROVIDERS}})
         service.web_fetcher = Fetcher(events, {})
         try:
             generation = start(store, service, conversation(store))
             await generation.task
             message, _ = output(store, generation)
             assert message.status == "complete"
-            assert ("未取得可用的搜索结果" if configured else "未配置联网搜索密钥") in message.content
+            assert ("未取得可用的搜索结果" if configured else "尚无可用的联网搜索源") in message.content
             assert "待核实" in message.content and "已移除无法核实的引用" in message.content
             assert "10.5555" not in message.content and not service.web_fetcher.calls
             assert len(message.tool_calls) == (2 if configured else 1)

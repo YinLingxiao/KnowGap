@@ -4,15 +4,16 @@ import json
 import logging
 
 from app.agents.llm import ProviderError
-from app.config import Settings
-from app.services.anysearch import AnySearchClient
-from app.services.search_settings import saved_key as saved_search_key
+from app.services.search.client import MultiSearchClient
+from app.services.search.core import SearchUnavailable
+from app.services.search_settings import settings_for
 
 logger = logging.getLogger(__name__)
 
 TOOL_NAME = "web_search"
 MAX_CALLS_PER_TURN = 3
 RESEARCH_MAX_CALLS = 8
+RESEARCH_SEARCH_TIMEOUT = 12.0
 DEFAULT_LIMIT = 5
 MAX_LIMIT = 8
 MAX_QUERY = 200
@@ -20,18 +21,26 @@ MAX_TITLE = 200
 MAX_SNIPPET = 400
 
 
-def _dump(status: str, query: str, results: list[dict] | None = None, note: str = "", *, code: str = "") -> str:
+def _dump(status: str, query: str, results: list[dict] | None = None, note: str = "", *,
+          code: str = "", provider: str = "") -> str:
     data: dict = {"status": status, "query": query, "results": results or []}
     if note:
         data["note"] = note
     if code:
         data["code"] = code
+    if provider:
+        data["provider"] = provider
     return json.dumps(data, ensure_ascii=False)
 
 
 def _client(ctx):
     # 测试通过 ctx.web_search_client 注入假的搜索服务，不发真实请求
-    return getattr(ctx, "web_search_client", None) or AnySearchClient(Settings(), key_source=saved_search_key)
+    injected = getattr(ctx, "web_search_client", None)
+    if injected is not None:
+        return injected
+    # 给外层研究工具留出读取配置和封装结果的时间。
+    budget = RESEARCH_SEARCH_TIMEOUT - 1 if getattr(ctx, "research", False) else None
+    return MultiSearchClient(settings_for(ctx), budget=budget, ori_question=getattr(ctx, "original_question", ""))
 
 
 async def run(arguments: dict, ctx) -> str:
@@ -50,27 +59,30 @@ async def run(arguments: dict, ctx) -> str:
         limit = DEFAULT_LIMIT
     limit = max(1, min(MAX_LIMIT, limit))
     try:
-        client = _client(ctx)
-        if research and isinstance(client, AnySearchClient) and not client.has_key():
-            return _dump("error", query, note="尚未配置联网搜索密钥。", code="unconfigured")
-        response = await client.search(query, limit)
+        response = await _client(ctx).search(query, limit)
+    except SearchUnavailable as exc:
+        return _dump("error", query, note=exc.detail, code="unconfigured")
     except ProviderError as exc:
         return _dump("error", query, note=exc.detail)
     except Exception:
-        logger.exception("web_search failed")
+        logger.error("联网搜索发生意外错误。")
         return _dump("error", query, note="联网搜索暂时不可用，请稍后重试。")
-    results = [
-        {
+    results = []
+    for index, item in enumerate(response.results[:limit], start=1):
+        row = {
             "label": f"网{index}",
             "title": " ".join(item.title.split())[:MAX_TITLE] or item.url,
             "url": item.url,
             "snippet": " ".join(item.snippet.split())[:MAX_SNIPPET],
         }
-        for index, item in enumerate(response.results[:limit], start=1)
-    ]
+        for field in ("authority", "rerank_score"):
+            if (value := getattr(item, field, None)) is not None:
+                row[field] = value
+        results.append(row)
+    provider = getattr(response, "provider", "")
     if not results:
-        return _dump("no_result", query, note="没有搜到相关网页，可以换一个更具体的说法再试。")
-    return _dump("ok", query, results)
+        return _dump("no_result", query, note="没有搜到相关网页，可以换一个更具体的说法再试。", provider=provider)
+    return _dump("ok", query, results, provider=provider)
 
 
 DEFINITION = {

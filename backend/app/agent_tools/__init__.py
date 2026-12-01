@@ -406,11 +406,11 @@ async def run(name: str, arguments: dict, ctx) -> str:
             if events and getattr(ctx, "on_memory_write", None):
                 ctx.on_memory_write(events)
         elif name == problem_search.WEB_FETCH_TOOL_NAME:
-            if getattr(ctx, "research", False):
-                return await problem_search.run_web_fetch(
-                    arguments, fetcher=getattr(ctx, "web_fetcher", None), research=True,
-                )
-            return await problem_search.run_web_fetch(arguments)
+            research = getattr(ctx, "research", False)
+            return await problem_search.run_web_fetch(
+                arguments, fetcher=getattr(ctx, "web_fetcher", None) if research else None, research=research,
+                search_settings=getattr(ctx, "search_settings", None),
+            )
         elif name == problem_search.TOOL_NAME:
             # 两个工具内部兜住所有异常、自己控制输出长度，永远返回 JSON 文本
             text = await problem_search.run(arguments, ctx)

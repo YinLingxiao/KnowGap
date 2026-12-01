@@ -32,7 +32,14 @@ class Settings(BaseSettings):
     llm_location: str = "global"
     llm_timeout_seconds: float = Field(default=90, gt=0, le=120)
     anysearch_api_key: SecretStr = SecretStr('')
+    deepseek_search_api_key: SecretStr = SecretStr('')
     anysearch_timeout_seconds: float = Field(default=20, gt=0, le=60)
+    volc_search_api_key: SecretStr = SecretStr("")
+    tavily_api_key: SecretStr = SecretStr("")
+    bocha_api_key: SecretStr = SecretStr("")
+    exa_api_key: SecretStr = SecretStr("")
+    brave_search_api_key: SecretStr = SecretStr("")
+    searxng_base_url: str = ""
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     def resolved_database_path(self) -> Path:

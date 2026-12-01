@@ -1,6 +1,6 @@
 """端到端：上传讲义 → 聊天里要题 → 模型调用 search_good_problems → 回复里的 micro_quiz 被核对并重写来源。
 
-不联网、不配搜索 key：联网 provider 自动跳过，只走讲义库这一路（与当前没有 API Key 的实际环境一致）。
+测试应用停用全部联网搜索源，只使用本地讲义。
 """
 
 import json
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.agent_tools import problem_search as ps
 from app.chat.skills import problem_drill_skill as drill
 from app.main import create_app
+from app.services.search.core import PROVIDERS
 from tests.test_acceptance_support import isolated_settings
 from tests.test_chat import parse
 from tests.test_problem_search import KP, PAGE, PROBLEM_2
@@ -19,10 +20,9 @@ ASK = "找几道定积分换元法的好题练手"
 
 
 @pytest.fixture(autouse=True)
-def no_keys(monkeypatch):
+def clean_drill_state():
     ps.clear_cache()
     drill.clear_state()
-    monkeypatch.setattr(ps, "_env", lambda name: "")
     yield
     ps.clear_cache()
     drill.clear_state()
@@ -68,6 +68,10 @@ class DrillChat:
 
 def run_chat(tmp_path, model, ask=ASK):
     with TestClient(create_app(isolated_settings(tmp_path), chat_model=model)) as client:
+        configured = client.put("/api/search/config", json={
+            "providers": {provider: {"enabled": False} for provider in PROVIDERS},
+        })
+        assert configured.status_code == 200
         uploaded = client.post("/api/materials", files={"file": ("定积分讲义.md", PAGE.encode(), "text/plain")})
         assert uploaded.status_code == 201, uploaded.text
         # 出题带练是学习空间支线的流程；普通对话是通用助手，不挂 problem_drill

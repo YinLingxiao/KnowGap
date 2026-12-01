@@ -9,14 +9,12 @@ import httpx
 from fastapi import FastAPI
 from pydantic import ValidationError
 
-from app.agent_tools import problem_search
 from app.agents.llm import ProviderError
 from app.code_sandbox.router import ALLOW_REMOTE_ENV
 from app.config import Settings
 from app.demo.seed import CIRCUIT_MAIN, DS_MAIN, seed_store
 from app.evals.cases import EvalCase
 from app.models.model_library_schemas import ModelLibraryFile, make_model_key, parse_model_key
-from app.services import search_settings
 from app.services.model_library import ModelLibrary
 from app.vision.settings import _VisionEnv
 
@@ -47,9 +45,7 @@ def isolated_environment() -> Iterator[None]:
     # App-owned tools can instantiate Settings again during a turn.
     with (patch.dict(Settings.model_config, {"env_file": None}),
           patch.dict(_VisionEnv.model_config, {"env_file": None}),
-          patch.dict(os.environ, {ALLOW_REMOTE_ENV: "0"}),
-          patch.object(problem_search, "_env", lambda name: os.environ.get(name, "").strip()),
-          patch.object(search_settings, "_active", None)):
+          patch.dict(os.environ, {ALLOW_REMOTE_ENV: "0"})):
         yield
 
 

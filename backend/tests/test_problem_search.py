@@ -10,6 +10,10 @@ import pytest
 
 from app.agent_tools import problem_search as ps
 from app.models.schemas import SourceReference
+from app.services.search.core import SearchFailure
+from app.services.search.providers import AnySearchExtractor, AnySearchProvider, TavilyProvider, VolcengineSearchProvider
+from app.services.search_settings import SearchSettings
+from tests.test_acceptance_support import isolated_settings
 
 # 一个结构完整的真题页面：例1 计算题（带考试出处），例2 选择题
 PAGE = (
@@ -52,9 +56,12 @@ KP = "定积分换元法"
 
 
 @pytest.fixture(autouse=True)
-def fresh_cache(monkeypatch):
+def fresh_cache(monkeypatch, tmp_path):
     ps.clear_cache()
-    monkeypatch.setattr(ps, "_env", lambda name: "")  # 不读本机真实密钥
+    settings = isolated_settings(tmp_path, anysearch_api_key="", volc_search_api_key="", tavily_api_key="",
+                                 bocha_api_key="", exa_api_key="", brave_search_api_key="", searxng_base_url="")
+    store = SearchSettings(settings)
+    monkeypatch.setattr(ps, "settings_for", lambda ctx: getattr(ctx, "search_settings", store))
     yield
     ps.clear_cache()
 
@@ -115,7 +122,7 @@ def test_volcengine_wire_format_and_nested_rows():
             ]},
         })
 
-    provider = ps.VolcengineSearchProvider("synthetic-volc-key", httpx.MockTransport(handle))
+    provider = VolcengineSearchProvider("synthetic-volc-key", httpx.MockTransport(handle))
     hits = asyncio.run(provider.search("定积分换元法 考研真题 详细解析", 5))
     assert seen["url"] == "https://open.feedcoopapi.com/search_api/web_search"
     assert seen["auth"] == "Bearer synthetic-volc-key"
@@ -131,7 +138,7 @@ def test_volcengine_wire_format_and_nested_rows():
 @pytest.mark.parametrize("body", [{"data": {"results": [{"url": "https://x.example.com/a"}]}},
                                   {"Result": [{"Url": "https://x.example.com/a"}]}])
 def test_volcengine_accepts_alternative_layouts(body):
-    provider = ps.VolcengineSearchProvider("k", httpx.MockTransport(lambda _: httpx.Response(200, json=body)))
+    provider = VolcengineSearchProvider("k", httpx.MockTransport(lambda _: httpx.Response(200, json=body)))
     assert [h.url for h in asyncio.run(provider.search("q", 5))] == ["https://x.example.com/a"]
 
 
@@ -143,9 +150,9 @@ def test_volcengine_accepts_alternative_layouts(body):
     (200, {"Result": {"Nothing": 1}}, "format"),
 ])
 def test_provider_failures_never_carry_server_text(status, body, kind):
-    provider = ps.VolcengineSearchProvider("synthetic-volc-key",
+    provider = VolcengineSearchProvider("synthetic-volc-key",
                                            httpx.MockTransport(lambda _: httpx.Response(status, json=body)))
-    with pytest.raises(ps.SearchFailure) as error:
+    with pytest.raises(SearchFailure) as error:
         asyncio.run(provider.search("q", 5))
     assert error.value.kind == kind and "private" not in str(error.value) and "synthetic" not in str(error.value)
 
@@ -153,8 +160,8 @@ def test_provider_failures_never_carry_server_text(status, body, kind):
 def test_provider_timeout_is_classified():
     def timeout(request):
         raise httpx.ReadTimeout("private")
-    provider = ps.TavilyProvider("k", httpx.MockTransport(timeout))
-    with pytest.raises(ps.SearchFailure) as error:
+    provider = TavilyProvider("k", httpx.MockTransport(timeout))
+    with pytest.raises(SearchFailure) as error:
         asyncio.run(provider.search("q", 5))
     assert error.value.kind == "timeout"
 
@@ -169,17 +176,15 @@ def test_tavily_requests_raw_content():
             {"title": "t", "url": "https://x.example.com/a", "content": "摘要", "raw_content": "完整正文"},
         ]})
 
-    hits = asyncio.run(ps.TavilyProvider("synthetic-tavily-key", httpx.MockTransport(handle)).search("q", 5))
+    hits = asyncio.run(TavilyProvider("synthetic-tavily-key", httpx.MockTransport(handle)).search("q", 5))
     assert hits[0].content == "完整正文" and hits[0].snippet == "摘要"
 
 
-def test_missing_keys_skip_paid_providers_but_anysearch_needs_no_key(monkeypatch):
-    for name in ("VOLC_SEARCH_API_KEY", "TAVILY_API_KEY", "ANYSEARCH_API_KEY"):
-        monkeypatch.setattr(ps, "_env", lambda key, _unused=name: "")
+def test_missing_keys_skip_paid_providers_but_anysearch_needs_no_key():
     ctx = SimpleNamespace(library=None, student_id="s1")
     providers, scope = ps.default_providers(ctx, ps.SearchGoodProblemsInput(knowledge_point=KP))
     assert [provider.name for provider in providers] == ["anysearch"] and providers[0].api_key == "" and scope == ""
-    monkeypatch.setattr(ps, "_env", lambda key: "tavily-key" if key == "TAVILY_API_KEY" else "")
+    ps.settings_for(ctx).save({"providers": {"tavily": {"api_key": "tavily-key"}}})
     providers, _ = ps.default_providers(ctx, ps.SearchGoodProblemsInput(knowledge_point=KP))
     assert [provider.name for provider in providers] == ["tavily", "anysearch"]
 
@@ -198,11 +203,11 @@ def test_anysearch_works_without_a_key_and_sends_one_when_given():
             "not-a-row",
         ]}})
 
-    anonymous = asyncio.run(ps.AnySearchProvider("", httpx.MockTransport(handle)).search("栈和队列", 3))
+    anonymous = asyncio.run(AnySearchProvider("", httpx.MockTransport(handle), result_format="markdown").search("栈和队列", 3))
     assert seen == [None] and [hit.url for hit in anonymous] == ["https://blog.example.com/a"]
     assert anonymous[0].snippet == "后进先出与先进先出" and anonymous[0].content == "x"
     assert anonymous[0].provider == "anysearch" and anonymous[0].site == "blog.example.com"
-    asyncio.run(ps.AnySearchProvider("synthetic-any-key", httpx.MockTransport(handle)).search("栈和队列", 3))
+    asyncio.run(AnySearchProvider("synthetic-any-key", httpx.MockTransport(handle), result_format="markdown").search("栈和队列", 3))
     assert seen[-1] == "Bearer synthetic-any-key"
 
 
@@ -215,8 +220,8 @@ def test_anysearch_works_without_a_key_and_sends_one_when_given():
     (httpx.Response(500, json={}), "http"),
 ])
 def test_anysearch_failures_are_classified_not_raised_as_raw_errors(response, reason):
-    with pytest.raises(ps.SearchFailure) as error:
-        asyncio.run(ps.AnySearchProvider("", httpx.MockTransport(lambda _: response)).search("q", 3))
+    with pytest.raises(SearchFailure) as error:
+        asyncio.run(AnySearchProvider("", httpx.MockTransport(lambda _: response), result_format="markdown").search("q", 3))
     assert error.value.kind == reason
 
 
@@ -309,7 +314,7 @@ def test_extract_fallback_when_direct_fetch_fails():
         return httpx.Response(200, json={"code": 0, "data": {"content": text, "title": "t"}})
 
     fetcher = ps.PageFetcher(transport=httpx.MockTransport(page), resolver=public_resolver,
-                              extract=ps.AnySearchExtractor("", httpx.MockTransport(extract)))
+                              extract=AnySearchExtractor("", httpx.MockTransport(extract)))
     hit = ps.RawHit(url="https://good.example.com/a", title="t", site="good.example.com")
     stats = Counter()
     pages = asyncio.run(ps.load_pages([hit], fetcher, stats))
@@ -325,7 +330,7 @@ def test_extract_fallback_when_direct_fetch_fails():
 def test_extract_failure_counts_as_fetch_failed(response):
     fetcher = ps.PageFetcher(transport=httpx.MockTransport(lambda _request: httpx.Response(521)),
                               resolver=public_resolver,
-                              extract=ps.AnySearchExtractor("", httpx.MockTransport(lambda _request: response)))
+                              extract=AnySearchExtractor("", httpx.MockTransport(lambda _request: response)))
     hit = ps.RawHit(url="https://good.example.com/a", title="t", site="good.example.com")
     stats = Counter()
     assert asyncio.run(ps.load_pages([hit], fetcher, stats)) == []
@@ -341,7 +346,7 @@ def test_extract_is_not_sent_to_blocked_urls():
 
     fetcher = ps.PageFetcher(transport=httpx.MockTransport(lambda _request: httpx.Response(200)),
                               resolver=public_resolver,
-                              extract=ps.AnySearchExtractor("", httpx.MockTransport(extract)))
+                              extract=AnySearchExtractor("", httpx.MockTransport(extract)))
     hit = ps.RawHit(url="https://evil.example.com/a", title="t", site="evil.example.com")
     stats = Counter()
     assert asyncio.run(ps.load_pages([hit], fetcher, stats)) == []
@@ -585,7 +590,7 @@ def test_exclude_fingerprints_and_type_filter():
 
 
 def test_failing_provider_degrades_to_partial():
-    providers = [StubProvider(error=ps.SearchFailure("auth")), StubProvider(error=RuntimeError("boom")),
+    providers = [StubProvider(error=SearchFailure("auth")), StubProvider(error=RuntimeError("boom")),
                  StubProvider(web_hits())]
     providers[0].name, providers[1].name = "volcengine", "tavily"
     result = asyncio.run(ps.search_good_problems(
@@ -593,6 +598,8 @@ def test_failing_provider_degrades_to_partial():
         extractor=stub_extractor([])))
     assert result["status"] == "partial" and len(result["candidates"]) == 2
     assert result["provider_errors"] == {"volcengine:auth": 2, "tavily:error": 2}
+    assert "火山引擎 密钥或权限无效" in result["note"]
+    assert "Tavily 搜索暂时不可用" in result["note"]
 
 
 def test_fabricating_extractor_yields_no_result():
@@ -638,7 +645,7 @@ def test_page_without_problems_is_not_retried():
 def test_no_sources_configured():
     result = asyncio.run(ps.search_good_problems({"knowledge_point": KP}, None, providers=[],
                                                  extractor=stub_extractor([])))
-    assert result["status"] == "no_result" and "VOLC_SEARCH_API_KEY" in result["note"]
+    assert result["status"] == "no_result" and "尚无可用的联网搜索源" in result["note"]
 
 
 # ------------------------------------------------------------ 工具入口

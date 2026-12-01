@@ -195,7 +195,7 @@ class ToolContext:
 
 
 class ChatService:
-    def __init__(self, store: ChatStore, model: Callable[[], ChatModel], library: MaterialStore | None = None, settings=None, *, model_library=None, chatgpt_auth=None, model_factory: Callable | None = None):
+    def __init__(self, store: ChatStore, model: Callable[[], ChatModel], library: MaterialStore | None = None, settings=None, *, model_library=None, chatgpt_auth=None, model_factory: Callable | None = None, search_settings=None):
         self.store = store
         self.model = model
         self.library = library
@@ -203,6 +203,7 @@ class ChatService:
         self.model_library = model_library
         self.chatgpt_auth = chatgpt_auth
         self.model_factory = model_factory
+        self.search_settings = search_settings
         self.web_search_client = None
         self.web_fetcher = None
         # (VisionStore, ServiceModels)，由 main.py 在视觉服务创建后挂上；没有时图片按「读取失败」处理
@@ -1345,6 +1346,8 @@ class ChatService:
                 subject_id=subject_id,
             )
             ctx.exercise = exercise
+            ctx.search_settings = self.search_settings
+            ctx.original_question = "" if event_turn else (image_question if image_question is not None else own_words)
             if research_deadline is not None:
                 ctx.research = True
                 ctx.web_search_client = self.web_search_client

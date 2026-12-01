@@ -47,7 +47,8 @@ def _local_page(origin: str) -> bool:
     return host in {"127.0.0.1", "localhost", "::1"}
 
 
-def create_app(settings: Settings | None = None, chat_model: ChatModel | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, chat_model: ChatModel | None = None, *,
+               search_provider: str | None = None) -> FastAPI:
     settings = settings or Settings()
     store = Store(settings.resolved_database_path())
     library = MaterialStore(store)
@@ -58,14 +59,14 @@ def create_app(settings: Settings | None = None, chat_model: ChatModel | None = 
     ai_settings.chatgpt = chatgpt_auth
     ai_settings.library.chatgpt = chatgpt_auth
     model = ChatCompletionsTutor(ai_settings.current, chatgpt_auth=chatgpt_auth)
-    search_settings = SearchSettings(settings)
+    search_settings = SearchSettings(settings, only=search_provider, model_library=ai_settings.library)
     chat = chat_model if chat_model is not None else ChatCompletionsChat(
         ai_settings.current, chatgpt_auth=chatgpt_auth)
     model_library = None if chat_model is not None else ai_settings.library
     chat_store = ChatStore(store)
     chat_service = ChatService(
         chat_store, lambda: chat, library, ai_settings,
-        model_library=model_library, chatgpt_auth=chatgpt_auth,
+        model_library=model_library, chatgpt_auth=chatgpt_auth, search_settings=search_settings,
     )
     chat_service.files = file_store
     profile_store = ProfileStore(store)
