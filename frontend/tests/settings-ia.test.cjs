@@ -70,7 +70,7 @@ function setup(lang = 'zh', overrides = {}) {
       useUpdaterState: () => ({ status: 'idle', enabled: true, currentVersion: '1.0.0' }),
     },
     'lib/api/search-config': {
-      getSearchKeyStatus: async () => ({ source: 'anonymous', hasKey: false }),
+      getSearchConfig: async () => ({ source: 'none', hasKey: false }),
       saveSearchKey: async (key) => { calls.push(['search', key]); return { source: 'saved', hasKey: true }; },
     },
     'lib/api/vision-client': {
