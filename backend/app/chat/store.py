@@ -1719,7 +1719,8 @@ class ChatStore:
             return space_notes.revoke(db, student_id, subject_id, log_id, now())
 
     def apply_space_memory_ops(self, student_id: str, subject_id: str, ops: list, *, source: str,
-                               source_id: str | None = None, merged_message_id: str | None = None) -> list[str]:
+                               source_id: str | None = None, merged_message_id: str | None = None,
+                               strict: bool = False) -> list[str]:
         """按顺序应用模型给出的 add/patch/remove（最多 MAX_OPS 条）；每条单独校验，坏的跳过不影响其他条。
 
         merged_message_id：这次是在整理某张支线小结卡，成功后记下来，以后重复合并就不再整理。
@@ -1731,10 +1732,12 @@ class ChatStore:
                 return results
             for op in (ops if isinstance(ops, list) else [])[:space_notes.MAX_OPS]:
                 if not isinstance(op, dict):
+                    if strict:
+                        results.append("操作必须是对象。")
                     continue
                 results.append(space_notes.apply(
                     db, student_id, subject_id, str(op.get("action") or ""), op.get("content"), op.get("old_text"),
-                    now(), source=source, source_id=source_id,
+                    now(), source=source, source_id=source_id, strict=strict,
                 ))
             if merged_message_id:
                 space_notes.mark_merged(db, student_id, subject_id, merged_message_id, now())
@@ -2032,6 +2035,15 @@ class ChatStore:
     def bump_note_turns(self, student_id: str, reset: bool, conversation_id: str) -> int:
         with self.connection() as db:
             return bump_turns(db, student_id, reset, conversation_id)
+
+    def retain_note_turns(self, student_id: str, conversation_id: str, remaining: int) -> int:
+        with self.connection() as db:
+            row = db.execute(
+                "UPDATE conversation_note_state SET turns_since_note = MIN(turns_since_note, ?) "
+                "WHERE student_id = ? AND conversation_id = ? RETURNING turns_since_note",
+                (remaining, student_id, conversation_id),
+            ).fetchone()
+            return row[0] if row else 0
 
     def note_turns(self, student_id: str, conversation_id: str) -> int:
         """Counted turns in this conversation since its last memory review."""

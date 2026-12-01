@@ -9,7 +9,7 @@ import type {
   AgentNotesView,
   ChatMessage, Conversation, ConversationSummary, GeneratedFile, KnowledgePoint, LearnerMemory, LearnerMemoryStatus, MemoryChange,
   MemoryWriteItem, SpaceInput, QuizAttemptResult, ReviewProposal, StreamEvent, Subject, TokenUsage, SpaceUsage,
-  SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceThreadNote,
+  SpaceMaterialDisposition, SpaceMemorySync, SpaceMemorySyncStatus, SpaceMemoryNotes, SpaceMemoryConsolidation, SpaceThreadNote,
   CuratedMemoryTarget, MemoryImportPreview, MemoryMarkdownFiles, MemoryVersion, MemoryVersionSummary,
   CustomSkill, CustomSkillDraft, CustomSkillVersion, SkillImportPreview, SkillWriteItem,
   SpaceOutline, OutlineEdit, RouteDecision, RouteDraft, RouteItem,
@@ -955,6 +955,12 @@ export const chatApi = {
   },
   async spaceMemoryNotes(id: string): Promise<SpaceMemoryNotes> {
     return mapMemoryNotes(await request<Wire>(root, `/api/subjects/${encodeURIComponent(id)}/memory-notes`, { cache: "no-store" }));
+  },
+  async consolidateSpaceMemoryNotes(id: string): Promise<SpaceMemoryConsolidation> {
+    const data = await request<Wire>(root, `/api/subjects/${encodeURIComponent(id)}/memory-notes/consolidate`, {
+      method: "POST", timeoutMs: 75_000,
+    });
+    return { ...mapMemoryNotes(data), added: data.added, modified: data.modified, deleted: data.deleted };
   },
   async saveSpaceMemoryNotes(id: string, content: string): Promise<SpaceMemoryNotes> {
     return mapMemoryNotes(await request<Wire>(root, `/api/subjects/${encodeURIComponent(id)}/memory-notes`, {

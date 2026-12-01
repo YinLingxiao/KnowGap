@@ -22,11 +22,36 @@ from app.agent_tools.guard import (
     ToolError, check_content_security_blacklist, check_security_blacklist, enforce_security_blacklist,
 )
 from app.chat.skills import problem_drill_skill
+from app.memory import space_notes
 from app.memory.compaction import run_with_compaction
 
 MAX_RESULT = 8000
+SPACE_MEMORY_TOOL = "space_memory"
 
 DEFINITIONS = [
+    {
+        "type": "function",
+        "function": {
+            "name": SPACE_MEMORY_TOOL,
+            "description": (
+                "写本学习空间的 Memory.md。仅当用户明确要求记录或整理到 Memory.md，或确认要长期保留的结论、"
+                "进度或约定时调用。不要生成文件代替写入。日常整理交给后台复盘。"
+            ),
+            "parameters": {"type": "object", "properties": {
+                "ops": {"type": "array", "maxItems": space_notes.MAX_OPS, "items": {
+                    "type": "object", "properties": {
+                        "action": {"type": "string", "enum": ["add", "patch", "remove"]},
+                        "content": {"type": "string", "description": (
+                            "add、patch 的新条目，一句完整的话，以 [结论]、[进度]、[疑问] 或 [约定] 开头，"
+                            "最多 120 字。有依据且以后用得上，优先修改同一事项的现有条目。"
+                        )},
+                        "old_text": {"type": "string", "description": "patch、remove 必填，逐字匹配 Memory.md 的一条原文。"},
+                    },
+                    "required": ["action"], "additionalProperties": False,
+                }},
+            }, "required": ["ops"], "additionalProperties": False},
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -405,6 +430,10 @@ async def run(name: str, arguments: dict, ctx) -> str:
             )
             if events and getattr(ctx, "on_memory_write", None):
                 ctx.on_memory_write(events)
+        elif name == SPACE_MEMORY_TOOL:
+            if not getattr(ctx, "space_memory", None):
+                raise ToolError("只有学习空间主线可以写入本空间的 Memory.md。")
+            text = json.dumps(await ctx.space_memory(arguments), ensure_ascii=False)
         elif name == problem_search.WEB_FETCH_TOOL_NAME:
             if getattr(ctx, "research", False):
                 return await problem_search.run_web_fetch(

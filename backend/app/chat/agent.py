@@ -576,11 +576,22 @@ def _space_budget(entries: list[str]) -> dict:
     return {"used": size(entries), "limit": LIMIT}
 
 
-def space_review_messages(subject: Subject, entries: list[str], turns: list[dict], notes: dict) -> list[dict]:
+def space_review_messages(subject: Subject, entries: list[str], turns: list[dict], notes: dict, *,
+                          local_only: bool = False) -> list[dict]:
     payload = {"subject": subject_context(subject), "entries": entries, "budget": _space_budget(entries),
-               "notes": notes, "turns": turns}
+               "turns": turns}
+    if local_only:
+        prompt = (
+            "你是学习空间的主线。复盘最近的主线对话，只整理本空间的 Memory.md。\n"
+            + SPACE_MEMORY_RULES + "\n"
+            '严格返回 JSON：{"ops":[{"action":"add|patch|remove","content":"新条目","old_text":"原条目"}]}。'
+            '没有值得写的返回 {"ops":[]}。'
+        )
+    else:
+        prompt = SPACE_REVIEW_PROMPT
+        payload["notes"] = notes
     return [
-        {"role": "system", "content": SPACE_REVIEW_PROMPT},
+        {"role": "system", "content": prompt},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
 

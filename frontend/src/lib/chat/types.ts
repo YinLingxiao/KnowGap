@@ -339,6 +339,12 @@ export interface SpaceMemoryNotes {
   history: SpaceMemoryNoteWrite[];
 }
 
+export interface SpaceMemoryConsolidation extends SpaceMemoryNotes {
+  added: number;
+  modified: number;
+  deleted: number;
+}
+
 /** 已合并支线的小结卡，也就是每条支线的记忆。 */
 export interface SpaceThreadNote {
   threadId: string;

@@ -12,6 +12,7 @@ from app.chat.concept_graph import build_concept_graph
 from app.chat.insights import subject_insights
 
 from app.chat.schemas import Conversation, ConversationSummary, CreateSubject, CreateThread, Subject, UpdateSubject
+from app.chat.service import SpaceMemoryModelError
 from app.chat.store import ChatStore
 from app.learner.outline import MAX_NAME_LENGTH, edit_outline, get_outline
 from app.learner.query import subject_knowledge_mastery
@@ -126,6 +127,22 @@ def subject_router(store: ChatStore, service=None, *, library: MaterialStore) ->
         if not result.startswith(space_notes.OK_PREFIX):
             raise HTTPException(400, result)
         return {"result": result, **_view_or_404(subject_id)}
+
+    @router.post("/{subject_id}/memory-notes/consolidate")
+    async def consolidate_memory_notes(subject_id: str):
+        student_id = current_student()
+        try:
+            if service is None:
+                _view_or_404(subject_id)
+                raise SpaceMemoryModelError
+            result = await service.consolidate_space_memory(student_id, subject_id)
+        except SpaceMemoryModelError as exc:
+            raise HTTPException(503, "整理 Memory.md 的模型暂时不可用，请稍后重试。已写入的条目会保留。") from exc
+        except TimeoutError as exc:
+            raise HTTPException(504, "整理 Memory.md 超时，请稍后重试。已写入的条目会保留。") from exc
+        if result is None:
+            raise HTTPException(404, "学习空间不存在。")
+        return result
 
     @router.post("/{subject_id}/memory-notes/{log_id}/revoke")
     def revoke_memory_note(subject_id: str, log_id: str):

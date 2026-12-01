@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from sqlite3 import Row
 
 from app.agent_tools import (
-    DEFINITIONS, NEEDS_APPROVAL, parse_arguments, preflight_blacklist, run as run_tool, workspace_of,
+    DEFINITIONS, NEEDS_APPROVAL, SPACE_MEMORY_TOOL, parse_arguments, preflight_blacklist, run as run_tool, workspace_of,
 )
 from app.agent_tools.guard import ToolError
 from app.agent_tools import skill_manage
@@ -55,7 +55,7 @@ from app.agent_tools.problem_search import WEB_FETCH_TOOL_NAME
 from app.chat.coordination import cancel_deliveries, dispatch, next_delivery
 from app.learner.review_store import due_for_space
 from app.learner.outline import SpaceOutlines
-from app.learner.route import SpaceRoutes
+from app.learner.route import YES, SpaceRoutes
 from app.learner.daily import SpaceDailyTasks
 from app.learner.store import analysis_knowledge_context, link_observation, scoped_memory_id
 from app.memory import promotion, space_notes
@@ -79,6 +79,10 @@ logger = logging.getLogger(__name__)
 ANALYSIS_TIMEOUT = 60
 # 整理 Memory.md 的后台模型调用最多等这么久，超时下次再整理。
 SPACE_MEMORY_TIMEOUT = 60
+SPACE_MEMORY_REVIEW_TURNS = 20
+SPACE_MEMORY_NAME = re.compile(r"(?<![a-z0-9_])memory\s*\.\s*md(?![a-z0-9_])", re.I)
+# Explicit requests to save into this space's memory without naming Memory.md, such as 「记到空间记忆里」.
+SPACE_MEMORY_PHRASE = re.compile(r"空间记忆|(?:记|写|整理|存|放|补)(?:到|进|入)[^。！？\n]{0,6}记忆")
 PROMOTION_TIMEOUT = 20
 APPROVAL_TIMEOUT_SECONDS = 600
 # Memory review runs once a conversation goes quiet (or the user moves to another one) with at least
@@ -177,6 +181,10 @@ class Generation:
         self.memory_tasks: list[asyncio.Task] = []
 
 
+class SpaceMemoryModelError(Exception):
+    """The model could not supply an operation list for a manual consolidation."""
+
+
 class ToolContext:
     def __init__(self, workspace, store: ChatStore, student_id: str, conversation_id: str, approve_memory: bool = False,
                  *, subject_id: str | None = None):
@@ -188,6 +196,7 @@ class ToolContext:
         self.subject_id = subject_id
         self.dispatch_thread = None
         self.propose_threads = None
+        self.space_memory = None
         self.report_progress = None
         self.stay_silent = None
         self.exercise = None
@@ -212,6 +221,7 @@ class ChatService:
         self.active: dict[str, Generation] = {}
         self.approvals: dict[str, tuple[str, asyncio.Future]] = {}
         self.reviews: set[asyncio.Task] = set()
+        self._manual_space_memory: dict[str, asyncio.Task] = {}
         self.tasks: set[asyncio.Task] = set()
         # One pending quiet-period timer per main conversation; replaced on every re-schedule.
         self.wake_handles: dict[str, asyncio.TimerHandle] = {}
@@ -558,6 +568,109 @@ class ChatService:
         locks = self.__dict__.setdefault("_space_memory_locks", {})
         return locks.setdefault(subject_id, asyncio.Lock())
 
+    async def _write_space_memory(self, student_id: str, subject_id: str, conversation_id: str,
+                                  arguments: dict) -> dict:
+        ops = arguments.get("ops")
+        if not isinstance(ops, list) or len(ops) > space_notes.MAX_OPS:
+            raise ToolError(f"ops 必须是列表，最多 {space_notes.MAX_OPS} 条。")
+        async with self._space_memory_lock(subject_id):
+            subject = self.store.subject(subject_id, student_id)
+            if subject is None or subject.main_conversation_id != conversation_id:
+                raise ToolError("只有学习空间主线可以写入本空间的 Memory.md。")
+            results = self.store.apply_space_memory_ops(
+                student_id, subject_id, ops, source="main", source_id=conversation_id, strict=True,
+            )
+            entries = self.store.space_memory_entries(student_id, subject_id)
+        return {
+            "results": [{"ok": result.startswith(space_notes.OK_PREFIX), "message": result} for result in results],
+            "count": len(entries), "size": space_notes.size(entries), "limit": space_notes.LIMIT,
+        }
+
+    async def consolidate_space_memory(self, student_id: str, subject_id: str) -> dict | None:
+        subject = self.store.subject(subject_id, student_id)
+        if subject is None:
+            return None
+        task = self._manual_space_memory.get(subject_id)
+        if task is None:
+            async def run():
+                try:
+                    return await asyncio.wait_for(
+                        self._consolidate_space_memory(student_id, subject), SPACE_MEMORY_TIMEOUT,
+                    )
+                finally:
+                    self._manual_space_memory.pop(subject_id, None)
+
+            task = self._spawn_background(run())
+            self._manual_space_memory[subject_id] = task
+        return await asyncio.shield(task)
+
+    async def _consolidate_space_memory(self, student_id: str, subject) -> dict | None:
+        subject_id = subject.id
+        counts = dict.fromkeys(("added", "modified", "deleted"), 0)
+        async with self._space_memory_lock(subject_id):
+            main_id = subject.main_conversation_id
+            cards = self.store.space_thread_notes(student_id, subject_id)
+            if cards is None:
+                return None
+            pending = [card for card in reversed(cards) if card["status"] == "resolved"
+                       and not self.store.space_memory_merged(card["message_id"])]
+            model = None
+            for card in pending:
+                if model is None:
+                    model = self._space_memory_background_model()
+                thread_card = {key: card[key] for key in ("title", "summary", "takeaways")}
+                changes = await self._consolidate_thread_locked(
+                    student_id, model, subject, main_id, card["thread_id"], thread_card, card["message_id"],
+                )
+                for key, value in changes.items():
+                    counts[key] += value
+            if main_id and self.store.conversation_student(main_id) == student_id:
+                rows = learner_rows(self.store.history(main_id))
+                user_rows = [row for row in rows if row["role"] == "user"]
+                counted = {row["id"] for row in user_rows if json.loads(row["meta_json"]).get("note_counted")}
+                user_ids = {row["id"] for row in user_rows[-SPACE_MEMORY_REVIEW_TURNS:]}
+                selected = [row for row in rows if row["id"] in user_ids or (
+                    row["role"] == "assistant" and row["reply_to"] in user_ids
+                    and row["status"] in {"complete", "cancelled"}
+                )]
+                sequences = turn_sequences(selected)
+                selected.sort(key=lambda row: (sequences[row["id"]], row["seq"]))
+                turns = dialogue(selected)
+                if turns:
+                    if model is None:
+                        model = self._space_memory_background_model()
+                    message_id = next((row["id"] for row in reversed(selected) if row["role"] == "assistant"), None)
+                    changes = await self._review_space_memory_locked(
+                        student_id, model, subject, turns, main_id, message_id, local_only=True,
+                    )
+                    for key, value in changes.items():
+                        counts[key] += value
+                if self.store.conversation_student(main_id) == student_id:
+                    new_counted = sum(
+                        row["role"] == "user" and row["id"] not in counted
+                        and bool(json.loads(row["meta_json"]).get("note_counted"))
+                        for row in learner_rows(self.store.history(main_id))
+                    )
+                    remaining = self.store.retain_note_turns(student_id, main_id, new_counted)
+                    if remaining < REVIEW_MIN_TURNS:
+                        handle = self.review_handles.pop(main_id, None)
+                        if handle is not None:
+                            handle[2].cancel()
+            view = self.store.space_memory_view(student_id, subject_id)
+            return {**view, **counts} if view is not None else None
+
+    def _space_memory_background_model(self):
+        try:
+            return self._background_model(None)
+        except ProviderError as exc:
+            if exc.status_code == 504:
+                raise TimeoutError from exc
+            raise SpaceMemoryModelError from exc
+        except TimeoutError:
+            raise
+        except Exception as exc:
+            raise SpaceMemoryModelError from exc
+
     def _schedule_thread_consolidation(self, student_id: str, thread_id: str, title: str, summary: str,
                                        takeaways: list[str], message_id: str) -> None:
         if self.closing:
@@ -592,6 +705,39 @@ class ChatService:
             if not result.startswith(space_notes.OK_PREFIX):
                 logger.info("Memory.md op skipped (%s): %s", where, result)
 
+    def _apply_space_memory_counts(self, student_id, subject_id, ops, *, source, source_id,
+                                   merged_message_id=None) -> dict[str, int]:
+        ops = [op for op in ops[:space_notes.MAX_OPS] if isinstance(op, dict)]
+        results = self.store.apply_space_memory_ops(
+            student_id, subject_id, ops, source=source, source_id=source_id, merged_message_id=merged_message_id,
+        )
+        self._log_space_memory_results(results, source_id)
+        actions = {"add": "added", "patch": "modified", "remove": "deleted"}
+        counts = dict.fromkeys(actions.values(), 0)
+        for op, result in zip(ops, results):
+            if result.startswith(space_notes.OK_PREFIX):
+                counts[actions[op["action"]]] += 1
+        return counts
+
+    async def _space_memory_model_ops(self, model, messages, conversation_id, message_id) -> list:
+        try:
+            raw = await asyncio.wait_for(
+                self._complete_json(model, messages, conversation_id, message_id, "space_memory"),
+                SPACE_MEMORY_TIMEOUT,
+            )
+        except ProviderError as exc:
+            if exc.status_code == 504:
+                raise TimeoutError from exc
+            raise SpaceMemoryModelError from exc
+        except TimeoutError:
+            raise
+        except Exception as exc:
+            raise SpaceMemoryModelError from exc
+        ops = raw.get("ops") if isinstance(raw, dict) else None
+        if not isinstance(ops, list):
+            raise SpaceMemoryModelError("Memory.md model output is missing the ops list")
+        return ops
+
     async def _consolidate_thread(self, student_id: str, model, subject, main_id: str, thread_id: str,
                                   card: dict, message_id: str) -> None:
         """主线把刚合并的支线小结卡整理进 Memory.md（重新合并时改它上次写的条目）。
@@ -600,90 +746,94 @@ class ChatService:
         """
         try:
             async with self._space_memory_lock(subject.id):
-                if self.store.space_memory_merged(message_id):
-                    return
-                entries = self.store.space_memory_entries(student_id, subject.id)
-                previous = self.store.space_memory_entries_from(student_id, subject.id, thread_id)
-                raw = await asyncio.wait_for(
-                    self._complete_json(model, space_merge_messages(subject, entries, card, previous),
-                                        main_id, message_id, "space_memory"),
-                    SPACE_MEMORY_TIMEOUT,
+                await self._consolidate_thread_locked(
+                    student_id, model, subject, main_id, thread_id, card, message_id,
                 )
-                ops = raw.get("ops") if isinstance(raw, dict) else None
-                if not isinstance(ops, list):
-                    # 模型没按格式回答：不记为已整理，下次再点合并会重试
-                    logger.warning("Memory.md consolidation for Thread %s returned no ops list", thread_id)
-                    return
-                if not self.store.thread_is_resolved(thread_id):
-                    # 整理期间支线被重新打开了：这张旧小结不再写入，重新合并时会用新的小结卡
-                    return
-                results = self.store.apply_space_memory_ops(
-                    student_id, subject.id, ops, source="thread", source_id=thread_id,
-                    merged_message_id=message_id,
-                )
-                self._log_space_memory_results(results, f"thread {thread_id}")
         except Exception:
             logger.exception("Could not consolidate Thread %s into Memory.md", thread_id)
+
+    async def _consolidate_thread_locked(self, student_id: str, model, subject, main_id: str,
+                                         thread_id: str, card: dict, message_id: str) -> dict[str, int]:
+        if self.store.space_memory_merged(message_id):
+            return {}
+        entries = self.store.space_memory_entries(student_id, subject.id)
+        previous = self.store.space_memory_entries_from(student_id, subject.id, thread_id)
+        ops = await self._space_memory_model_ops(
+            model, space_merge_messages(subject, entries, card, previous), main_id, message_id,
+        )
+        if not self.store.thread_is_resolved(thread_id):
+            # 整理期间重新打开了支线，旧小结不再写入。
+            return {}
+        return self._apply_space_memory_counts(
+            student_id, subject.id, ops, source="thread", source_id=thread_id, merged_message_id=message_id,
+        )
 
     async def _review_space_memory(self, student_id: str, model, subject, turns: list[dict],
                                    conversation_id: str, message_id: str | None, generation=None) -> None:
         try:
             async with self._space_memory_lock(subject.id):
-                if self.store.conversation_student(conversation_id) != student_id:
-                    return
-                entries = self.store.space_memory_entries(student_id, subject.id)
-                notes = {layer: join_entries([entry for entry in split_entries(content)
-                                              if not strip_profile_prefix(entry).startswith(("[Activity]", promotion.PREFIX))])
-                         for layer, content in self.store.agent_notes(student_id).items()}
-                raw = await asyncio.wait_for(
-                    self._complete_json(model, space_review_messages(subject, entries, turns, notes),
-                                        conversation_id, message_id, "space_memory"),
-                    SPACE_MEMORY_TIMEOUT,
+                await self._review_space_memory_locked(
+                    student_id, model, subject, turns, conversation_id, message_id, generation,
                 )
-                if self.store.conversation_student(conversation_id) != student_id:
-                    return
-                ops = raw.get("ops") if isinstance(raw, dict) else []
-                local_ops, events = [], []
-                approve = self._agent_flag("memory_write_approval")
-                user_turns = [turn["content"] for turn in turns if turn["role"] == "user"]
-                for op in (ops if isinstance(ops, list) else [])[:space_notes.MAX_OPS]:
-                    if not isinstance(op, dict):
-                        continue
-                    if op.get("scope") in (None, "space") and op.get("target") in (None, "space"):
-                        local_ops.append(op)
-                        continue
-                    if op.get("scope") != "global" or op.get("target") not in ("user", "memory"):
-                        continue
-                    evidence = op.get("evidence")
-                    if not isinstance(evidence, list):
-                        continue
-                    quotes = {quote.strip() for quote in evidence if isinstance(quote, str) and quote.strip()}
-                    if not quotes or any(not any(quote in turn for turn in user_turns) for quote in quotes):
-                        continue
-                    content = op.get("content")
-                    if isinstance(content, str) and content.rstrip().endswith("（推断）"):
-                        if len(quotes) < 2 or sum(any(quote in turn for quote in quotes) for turn in user_turns) < 2:
-                            continue
-                    old_text = op.get("old_text")
-                    values = [value for value in (content, old_text) if isinstance(value, str)]
-                    if any(strip_profile_prefix(value).startswith("[Activity]") for value in values):
-                        continue
-                    if op["target"] == "user" and any(normalize_profile_entry(value).startswith(
-                        f"[{LEARNING_PREFERENCES}]") for value in values):
-                        continue
-                    await self.write_curated(
-                        self.store.apply_agent_memory,
-                        student_id, str(op.get("action") or ""), op["target"], content, old_text, approve,
-                        conversation_id=conversation_id, message_id=message_id, events=events, model=model,
-                    )
-                results = self.store.apply_space_memory_ops(
-                    student_id, subject.id, local_ops, source="main", source_id=conversation_id,
-                )
-                self._log_space_memory_results(results, conversation_id)
-                if events and generation is not None:
-                    generation.queue.put_nowait(("memory_write", {"items": events}))
         except Exception:
             logger.exception("Space Memory.md review failed for %s", conversation_id)
+
+    async def _review_space_memory_locked(self, student_id: str, model, subject, turns: list[dict],
+                                         conversation_id: str, message_id: str | None, generation=None, *,
+                                         local_only: bool = False) -> dict[str, int]:
+        if self.store.conversation_student(conversation_id) != student_id:
+            return {}
+        entries = self.store.space_memory_entries(student_id, subject.id)
+        notes = {} if local_only else {
+            layer: join_entries([entry for entry in split_entries(content)
+                                 if not strip_profile_prefix(entry).startswith(("[Activity]", promotion.PREFIX))])
+            for layer, content in self.store.agent_notes(student_id).items()
+        }
+        ops = await self._space_memory_model_ops(
+            model, space_review_messages(subject, entries, turns, notes, local_only=local_only),
+            conversation_id, message_id,
+        )
+        if self.store.conversation_student(conversation_id) != student_id:
+            return {}
+        local_ops, events = [], []
+        approve = self._agent_flag("memory_write_approval")
+        user_turns = [turn["content"] for turn in turns if turn["role"] == "user"]
+        for op in ops[:space_notes.MAX_OPS]:
+            if not isinstance(op, dict):
+                continue
+            if op.get("scope") in (None, "space") and op.get("target") in (None, "space"):
+                local_ops.append(op)
+                continue
+            if local_only or op.get("scope") != "global" or op.get("target") not in ("user", "memory"):
+                continue
+            evidence = op.get("evidence")
+            if not isinstance(evidence, list):
+                continue
+            quotes = {quote.strip() for quote in evidence if isinstance(quote, str) and quote.strip()}
+            if not quotes or any(not any(quote in turn for turn in user_turns) for quote in quotes):
+                continue
+            content = op.get("content")
+            if isinstance(content, str) and content.rstrip().endswith("（推断）"):
+                if len(quotes) < 2 or sum(any(quote in turn for quote in quotes) for turn in user_turns) < 2:
+                    continue
+            old_text = op.get("old_text")
+            values = [value for value in (content, old_text) if isinstance(value, str)]
+            if any(strip_profile_prefix(value).startswith("[Activity]") for value in values):
+                continue
+            if op["target"] == "user" and any(normalize_profile_entry(value).startswith(
+                f"[{LEARNING_PREFERENCES}]") for value in values):
+                continue
+            await self.write_curated(
+                self.store.apply_agent_memory,
+                student_id, str(op.get("action") or ""), op["target"], content, old_text, approve,
+                conversation_id=conversation_id, message_id=message_id, events=events, model=model,
+            )
+        counts = self._apply_space_memory_counts(
+            student_id, subject.id, local_ops, source="main", source_id=conversation_id,
+        )
+        if events and generation is not None:
+            generation.queue.put_nowait(("memory_write", {"items": events}))
+        return counts
 
     def schedule_promotion(self, student_id: str, memory_ids: list[str], conversation_id: str | None,
                            message_id: str | None, *, model=None, generation=None) -> asyncio.Task | None:
@@ -1233,19 +1383,33 @@ class ChatService:
             history.sort(key=lambda row: (sequences[row["id"]], row["seq"]))
             subject = self.store.conversation_subject(generation.conversation_id)
             subject_id = subject.id if subject else None
-            if subject_id and role_name == "main" and not event_turn and not generation.checkpoint:
-                route = await self.routes.turn(student_id, subject_id, generation.conversation_id, user_row, history,
-                                               assistant_id, generation.mode)
-                if route is not None:
-                    text, meta = route
-                    if not self.store.finish_reply(assistant_id, content=text, status="complete", meta=meta,
-                                                   route_scope=(student_id, subject_id)):
-                        raise ProviderError(409, "学习空间已删除。")
-                    finished = True
-                    self._release(generation)
-                    queue.put_nowait(("done", {"message": self._message(student_id, assistant_id)}))
-                    queue.put_nowait(("analysis", {"skipped": True}))
-                    return
+            if subject_id and role_name == "main" and not event_turn:
+                current = user_row["content"].strip()
+                memory_turn = bool(SPACE_MEMORY_NAME.search(current) or SPACE_MEMORY_PHRASE.search(current))
+                if not memory_turn and YES.fullmatch(current):
+                    prior = next((row for row in reversed(history) if row["role"] == "assistant"
+                                  and row["reply_to"] and row["status"] == "complete"
+                                  and not is_system_event_row(row)), None)
+                    # A "yes" to a pending route draft always confirms the route, whatever the draft text says.
+                    draft = (self.store.message_meta(prior["id"]).get("route_draft") or {}) if prior is not None else {}
+                    pending_route = isinstance(draft, dict) and draft.get("status") == "draft"
+                    memory_turn = (prior is not None and not pending_route
+                                   and bool(SPACE_MEMORY_NAME.search(prior["content"])))
+                if memory_turn:
+                    research_main = False
+                elif not generation.checkpoint:
+                    route = await self.routes.turn(student_id, subject_id, generation.conversation_id, user_row, history,
+                                                   assistant_id, generation.mode)
+                    if route is not None:
+                        text, meta = route
+                        if not self.store.finish_reply(assistant_id, content=text, status="complete", meta=meta,
+                                                       route_scope=(student_id, subject_id)):
+                            raise ProviderError(409, "学习空间已删除。")
+                        finished = True
+                        self._release(generation)
+                        queue.put_nowait(("done", {"message": self._message(student_id, assistant_id)}))
+                        queue.put_nowait(("analysis", {"skipped": True}))
+                        return
             model = self._open_conversation_model(generation.conversation_id)
             skill_user_rows = [
                 row for row in learner_rows(history) if row["role"] == "user"
@@ -1373,6 +1537,10 @@ class ChatService:
                 ctx.dispatch_thread = lambda arguments: self._dispatch_thread(student_id, generation, arguments)
             if role["role"] == "main":
                 ctx.propose_threads = lambda arguments: self._propose_threads(student_id, generation, arguments)
+                if subject_id and not event_turn:
+                    ctx.space_memory = lambda arguments: self._write_space_memory(
+                        student_id, subject_id, generation.conversation_id, arguments,
+                    )
             if role["role"] == "thread":
                 ctx.report_progress = lambda arguments: self._progress(student_id, generation, ctx, arguments)
             if event_turn:
@@ -1392,16 +1560,17 @@ class ChatService:
                 main_tools = {"dispatch_thread", "propose_threads", "session_search", "memory", "update_plan",
                               "agenda_list", "agenda_add", "agenda_update", "search_materials",
                               "create_document", "edit_document", "read_document", "load_skill",
-                              RUN_CODE_TOOL, CHEATSHEET_TOOL, skill_manage.TOOL_NAME}
+                              RUN_CODE_TOOL, CHEATSHEET_TOOL, SPACE_MEMORY_TOOL, skill_manage.TOOL_NAME}
                 if mode_skill is not None:
                     available = BASE_MODE_TOOLS.union(mode_skill.tools)
                     if role["role"] == "main":
                         # 主线始终是协调者：模式只在主线原有工具里收窄，联网检索和搜题仍派给支线。
-                        available &= main_tools
+                        available = (available | {SPACE_MEMORY_TOOL}) & main_tools
                     coordinated = {
                         "dispatch_thread": ctx.dispatch_thread,
                         "propose_threads": ctx.propose_threads,
                         "report_progress": ctx.report_progress,
+                        SPACE_MEMORY_TOOL: ctx.space_memory,
                     }
                     available = available.difference(name for name, callback in coordinated.items() if callback is None)
                     definitions = [tool for tool in DEFINITIONS if tool["function"]["name"] in available]
@@ -1409,7 +1578,7 @@ class ChatService:
                     definitions = [tool for tool in DEFINITIONS if (
                         tool["function"]["name"] in main_tools
                         if role["role"] == "main" else tool["function"]["name"] not in {
-                            "dispatch_thread", "propose_threads", "stay_silent"}
+                            "dispatch_thread", "propose_threads", "stay_silent", SPACE_MEMORY_TOOL}
                         and (role["role"] == "thread" or tool["function"]["name"] != "report_progress")
                     )]
                 definitions = [
@@ -1619,7 +1788,8 @@ class ChatService:
             text = "".join(parts)
             if research_main:
                 dispatched = any(row["name"] == "dispatch_thread" and row["ok"] for row in tool_log)
-                if not dispatched:
+                wrote_memory = any(row["name"] == SPACE_MEMORY_TOOL for row in tool_log)
+                if not dispatched and not wrote_memory:
                     call = {"id": new_id("tool"), "name": "dispatch_thread", "arguments": json.dumps({
                         "title": " ".join(user_text.split())[:60] or "研究",
                         "task": user_text[:12000].strip() or "研究当前问题",

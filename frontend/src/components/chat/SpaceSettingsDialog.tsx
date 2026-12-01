@@ -443,7 +443,7 @@ function MemoryPane(props: SpaceSettingsDialogProps) {
         <span className={styles.counter}>{saved ? tx("已保存") : `${instructions.length} / 4000`}</span>
       </label>
 
-      <MemoryNotesSection subjectId={subject.id} />
+      <MemoryNotesSection key={subject.id} subjectId={subject.id} />
       <ThreadNotesSection subjectId={subject.id} onOpen={props.onOpenConversation} />
 
       <div className={styles.block}>
@@ -649,6 +649,8 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [consolidating, setConsolidating] = useState(false);
+  const [consolidation, setConsolidation] = useState<{ added: number; modified: number; deleted: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const alive = useAlive();
@@ -662,6 +664,7 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
   const run = async (action: () => Promise<SpaceMemoryNotes>, after?: () => void) => {
     setBusy(true);
     setError(null);
+    setConsolidation(null);
     try {
       const next = await action();
       if (!alive.current) return;
@@ -671,6 +674,32 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
       if (alive.current) setError(toApiError(err).message);
     } finally {
       if (alive.current) setBusy(false);
+    }
+  };
+
+  const consolidate = async () => {
+    setConsolidating(true);
+    setConsolidation(null);
+    setError(null);
+    try {
+      const next = await chatApi.consolidateSpaceMemoryNotes(subjectId);
+      if (!alive.current) return;
+      setNotes(next);
+      setConsolidation(next);
+    } catch (err) {
+      if (!alive.current) return;
+      const failure = toApiError(err);
+      // Client-side timeouts and disconnects get settings wording instead of the chat composer's hint.
+      setError(failure.kind === "timeout"
+        ? "整理超时，已写入的条目仍然保留，请稍后再试。"
+        : failure.kind === "network"
+          ? "连不上本地服务，请确认 Aporia 正在运行。"
+          : failure.message);
+      // A later model call may fail after earlier cards have already been written.
+      const next = await chatApi.spaceMemoryNotes(subjectId).catch(() => null);
+      if (next && alive.current) setNotes(next);
+    } finally {
+      if (alive.current) setConsolidating(false);
     }
   };
 
@@ -688,23 +717,48 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
 
   return (
     <div className={styles.block}>
-      <div className={styles.row}>
-        <div>
-          <span className={styles.rowLabel}>Memory.md</span>
-          <p className={styles.rowHint}>
-            {tx("主线整理的学习记录：支线合并、主线复盘时自动更新，主线和支线每轮都会读取。")}
-          </p>
-        </div>
-        {!editing && notes && (
-          <button
-            type="button"
-            className={styles.ghostBtn}
-            onClick={() => { setDraft(notes.entries.join("\n")); setEditing(true); setError(null); }}
-          >
-            {tx("编辑")}
-          </button>
+      <div className={cx(styles.row, styles.notesHeading)}>
+        <span className={styles.rowLabel}>Memory.md</span>
+        {notes && (
+          <div className={styles.inlineActions}>
+            {!editing && (
+              <button
+                type="button"
+                className={styles.ghostBtn}
+                disabled={busy || consolidating}
+                onClick={() => {
+                  setDraft(notes.entries.join("\n"));
+                  setEditing(true);
+                  setError(null);
+                  setConsolidation(null);
+                }}
+              >
+                {tx("编辑")}
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.ghostBtn}
+              disabled={editing || busy || consolidating}
+              aria-busy={consolidating}
+              onClick={consolidate}
+            >
+              <RefreshCw size={14} className={consolidating ? styles.spinning : undefined} aria-hidden="true" />
+              <span className={styles.consolidationLabel}>
+                <span aria-hidden={consolidating} className={consolidating ? styles.hiddenLabel : undefined}>
+                  {tx("立即整理")}
+                </span>
+                <span aria-hidden={!consolidating} className={consolidating ? undefined : styles.hiddenLabel}>
+                  {tx("整理中…")}
+                </span>
+              </span>
+            </button>
+          </div>
         )}
       </div>
+      <p className={cx(styles.rowHint, styles.notesHint)}>
+        {tx("主线整理的学习记录：支线合并、主线复盘时自动更新，主线和支线每轮都会读取。")}
+      </p>
 
       {editing ? (
         <>
@@ -745,7 +799,7 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
           })}
         </ul>
       ) : notes ? (
-        <p className={styles.empty}>{tx("还没有内容。合并一条支线，或在主线里多学几轮后，主线会把结论整理到这里。")}</p>
+        <p className={styles.empty}>{tx("还没有内容。可以点「立即整理」，从已解决的支线和最近的主线对话中提取条目。")}</p>
       ) : null}
 
       {notes && (
@@ -753,7 +807,16 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
           {tx("{used} / {limit} 字", { used, limit: notes.limit })}
         </span>
       )}
-      {error && <p className={cx(styles.syncNote, styles.syncNoteError)} role="alert">{error}</p>}
+      {consolidation && (
+        <p className={cx(styles.syncNote, styles.notesFeedback)} role="status">
+          {consolidation.deleted > 0
+            ? tx("已整理：新增 {added} 条、修改 {modified} 条、删除 {deleted} 条", consolidation)
+            : consolidation.added || consolidation.modified
+              ? tx("已整理：新增 {added} 条、修改 {modified} 条", consolidation)
+              : tx("没有发现需要记录的新内容")}
+        </p>
+      )}
+      {error && <p className={cx(styles.syncNote, styles.syncNoteError, styles.notesFeedback)} role="alert">{tx(error)}</p>}
 
       {history.length > 0 && (
         <>
@@ -779,7 +842,7 @@ function MemoryNotesSection({ subjectId }: { subjectId: string }) {
                       <button
                         type="button"
                         className={styles.ghostBtn}
-                        disabled={busy}
+                        disabled={busy || consolidating}
                         onClick={() => void run(() => chatApi.revokeSpaceMemoryNote(subjectId, item.id))}
                       >
                         {tx("撤销")}
