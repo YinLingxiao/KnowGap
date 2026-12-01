@@ -111,9 +111,13 @@ function loadCreateDialog(h) {
 
 function MemoryItemStub() { return null; }
 
-function loadSettingsDialog(h, api = {}) {
+function loadSettingsDialog(h, api = {}, lang = 'zh') {
+  const i18n = resolveI18n('@/lib/i18n');
   return transpile('components/chat/SpaceSettingsDialog.tsx', {
     react: h.reactMock,
+    '@/components/LanguageProvider': { useI18n: () => ({
+      lang, t: (key, vars) => i18n.translate(lang, key, vars), tx: (text, vars) => i18n.translatePhrase(lang, text, vars),
+    }) },
     '@/lib/chat/api': { chatApi: {
       spaceMemorySync: async () => ({ syncedAt: null, nextSyncAt: null, entry: null, intervalDays: 1 }),
       spaceKnowledge: async () => [],
@@ -125,7 +129,7 @@ function loadSettingsDialog(h, api = {}) {
       ...api,
     } },
     '@/lib/cx': transpile('lib/cx.ts'),
-    '@/lib/api/errors': { toApiError: (err) => ({ message: String(err?.message ?? err) }) },
+    '@/lib/api/errors': { toApiError: (err) => ({ message: String(err?.message ?? err), kind: err?.kind }) },
     './MemoryDrawer': {
       KIND_KEY: { misconception: 'memory.kind.misconception', mastery: 'memory.kind.mastery', preference: 'memory.kind.preference' },
       MemoryItem: MemoryItemStub,
@@ -404,6 +408,109 @@ test('记忆：Memory.md 按条目显示类型标签，最近更新可以撤销�
   assert.deepEqual(revoked, [['subj-1', 'smem-1']]);
 });
 
+test('记忆：立即整理禁用编辑冲突，等待状态保留按钮宽度，完成后刷新并报告结果', async () => {
+  const h = createHarness({ runEffects: true });
+  const empty = { entries: [], limit: 2200, size: 0, updatedAt: null, history: [] };
+  const withNotes = { ...empty, entries: ['[进度] 已学完栈'], size: 10 };
+  let finish;
+  const requests = [];
+  const mod = loadSettingsDialog(h, {
+    spaceMemoryNotes: async () => empty,
+    consolidateSpaceMemoryNotes: (sid) => {
+      requests.push(sid);
+      return new Promise((resolve) => { finish = resolve; });
+    },
+  });
+  const { props } = settingsProps({ initialTab: 'memory' });
+  const render = () => h.render(mod.SpaceSettingsDialog, props,
+    (type) => type !== SpaceAppearancePickerStub && type !== MemoryItemStub);
+  const action = (tree) => collect(tree, (n) => n.type === 'button' && 'aria-busy' in n.props)[0];
+  const button = (tree, label) => collect(tree, (n) => n.type === 'button' && textOf(n) === label)[0];
+  const labels = (tree) => collect(action(tree), (n) => n.type === 'span' && 'aria-hidden' in n.props);
+  const status = (tree) => collect(tree, (n) => n.props?.role === 'status').map(textOf).join(' ');
+  render();
+  await new Promise((resolve) => setImmediate(resolve));
+  let tree = render();
+  assert.match(textOf(tree), /还没有内容。可以点「立即整理」/);
+  assert.equal(action(tree).props.disabled, false);
+  assert.deepEqual(labels(tree).map((label) => [textOf(label), label.props['aria-hidden']]), [
+    ['立即整理', false], ['整理中…', true],
+  ]);
+  button(tree, '编辑').props.onClick();
+  tree = render();
+  assert.equal(action(tree).props.disabled, true);
+  button(tree, '取消').props.onClick();
+  tree = render();
+  const widthClass = labels(tree)[0].props.className;
+  const pending = action(tree).props.onClick();
+  tree = render();
+  assert.equal(action(tree).props.disabled, true);
+  assert.equal(action(tree).props['aria-busy'], true);
+  assert.equal(button(tree, '编辑').props.disabled, true);
+  assert.deepEqual(requests, ['subj-1']);
+  assert.deepEqual(labels(tree).map((label) => [textOf(label), label.props['aria-hidden']]), [
+    ['立即整理', true], ['整理中…', false],
+  ]);
+  assert.equal(labels(tree)[1].props.className, widthClass);
+  const css = fs.readFileSync(path.join(__dirname, '../src/components/chat/SpaceSettingsDialog.module.css'), 'utf8');
+  assert.match(css, /\.consolidationLabel\s*\{\s*display: grid/);
+  assert.match(css, /\.consolidationLabel > span\s*\{\s*grid-area: 1 \/ 1/);
+  assert.match(css, /\.hiddenLabel\s*\{\s*visibility: hidden/);
+  finish({ ...withNotes, added: 1, modified: 2, deleted: 0 });
+  await pending;
+  tree = render();
+  assert.equal(action(tree).props.disabled, false);
+  assert.match(textOf(tree), /已学完栈/);
+  assert.match(status(tree), /已整理：新增 1 条、修改 2 条/);
+
+  const again = action(tree).props.onClick();
+  finish({ ...withNotes, added: 0, modified: 0, deleted: 0 });
+  await again;
+  assert.match(status(render()), /没有发现需要记录的新内容/);
+});
+
+test('记忆：整理错误本地化，保留部分写入，并提供英文状态和工具显示名', async () => {
+  const h = createHarness({ runEffects: true });
+  const empty = { entries: [], limit: 2200, size: 0, updatedAt: null, history: [] };
+  const partial = { ...empty, entries: ['[进度] 已保留上次进度'], size: 12 };
+  let reads = 0;
+  let fails = true;
+  const unavailable = '整理 Memory.md 的模型暂时不可用，请稍后重试。已写入的条目会保留。';
+  const mod = loadSettingsDialog(h, {
+    spaceMemoryNotes: async () => (++reads === 1 ? empty : partial),
+    consolidateSpaceMemoryNotes: async () => {
+      if (fails) throw new Error(unavailable);
+      return { ...partial, added: 0, modified: 0, deleted: 1 };
+    },
+  }, 'en');
+  const { props } = settingsProps({ initialTab: 'memory' });
+  const render = () => h.render(mod.SpaceSettingsDialog, props,
+    (type) => type !== SpaceAppearancePickerStub && type !== MemoryItemStub);
+  const action = (tree) => collect(tree, (n) => n.type === 'button' && 'aria-busy' in n.props)[0];
+  render();
+  await new Promise((resolve) => setImmediate(resolve));
+  let tree = render();
+  assert.match(textOf(tree), /Nothing here yet\. Select Consolidate now/);
+  assert.match(textOf(action(tree)), /Consolidate nowConsolidating…/);
+  await action(tree).props.onClick();
+  tree = render();
+  assert.match(textOf(collect(tree, (n) => n.props?.role === 'alert')[0]), /temporarily unavailable.*Saved entries are kept/);
+  assert.match(textOf(tree), /已保留上次进度/);
+  assert.equal(reads, 2);
+  fails = false;
+  await action(tree).props.onClick();
+  tree = render();
+  assert.equal(collect(tree, (n) => n.props?.role === 'alert').length, 0);
+  assert.match(textOf(tree), /Consolidated: 0 added, 0 updated, 1 deleted/);
+  const { translatePhrase } = resolveI18n('@/lib/i18n');
+  assert.equal(translatePhrase('en', '整理 Memory.md'), 'Update Memory.md');
+  assert.equal(translatePhrase('en', '没有发现需要记录的新内容'), 'No new content to save');
+  assert.equal(translatePhrase('en', '已整理：新增 {added} 条、修改 {modified} 条', { added: 1, modified: 2 }),
+    'Consolidated: 1 added, 2 updated');
+  assert.match(translatePhrase('en', '整理 Memory.md 超时，请稍后重试。已写入的条目会保留。'), /timed out/);
+  assert.match(translatePhrase('en', '学习空间不存在。'), /does not exist/);
+});
+
 test('通用 · 模型：主线和支线各选一个模型，选回默认或点「使用默认」都存成 null', async () => {
   const h = createHarness({ runEffects: true });
   const mod = loadSettingsDialog(h);
@@ -476,4 +583,35 @@ test('相对时间按小时和整天算，1 天单独说', () => {
   assert.equal(relativeTime(at(30), tx, now), '1 天后');
   assert.equal(relativeTime(at(-50), tx, now), '2 天前');
   assert.equal(relativeTime(at(-0.2), tx, now), '刚刚');
+});
+
+test('记忆：整理时客户端超时和断连显示设置语境的中英文提示', async () => {
+  const cases = [
+    ['timeout', /Consolidation timed out\. Entries already saved are kept/],
+    ['network', /Can't reach the local service/],
+  ];
+  for (const [kind, pattern] of cases) {
+    const h = createHarness({ runEffects: true });
+    const empty = { entries: [], limit: 2200, size: 0, updatedAt: null, history: [] };
+    const mod = loadSettingsDialog(h, {
+      spaceMemoryNotes: async () => empty,
+      consolidateSpaceMemoryNotes: async () => {
+        const error = new Error('请求超时，输入已保留。继续发送前请先刷新会话，核对是否已保存。');
+        error.kind = kind;
+        throw error;
+      },
+    }, 'en');
+    const { props } = settingsProps({ initialTab: 'memory' });
+    const render = () => h.render(mod.SpaceSettingsDialog, props,
+      (type) => type !== SpaceAppearancePickerStub && type !== MemoryItemStub);
+    const action = (tree) => collect(tree, (n) => n.type === 'button' && 'aria-busy' in n.props)[0];
+    render();
+    await new Promise((resolve) => setImmediate(resolve));
+    let tree = render();
+    await action(tree).props.onClick();
+    tree = render();
+    const alert = textOf(collect(tree, (n) => n.props?.role === 'alert')[0]);
+    assert.match(alert, pattern);
+    assert.doesNotMatch(alert, /刷新会话|refresh/i);
+  }
 });

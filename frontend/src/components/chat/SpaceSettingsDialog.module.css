@@ -550,6 +550,31 @@
 }
 
 /* Memory.md 与支线记录 */
+.notesHeading {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.notesHint {
+  margin-top: -2px;
+}
+
+.consolidationLabel {
+  display: grid;
+}
+
+.consolidationLabel > span {
+  grid-area: 1 / 1;
+}
+
+.hiddenLabel {
+  visibility: hidden;
+}
+
+.notesFeedback {
+  overflow-wrap: anywhere;
+}
+
 .primaryBtn {
   display: inline-flex;
   flex: none;

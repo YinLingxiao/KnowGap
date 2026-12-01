@@ -59,6 +59,7 @@ const TOOL_LABELS: Record<string, string> = {
   session_search: "检索历史会话",
   web_search: "联网搜索",
   memory: "更新长期笔记",
+  space_memory: "整理 Memory.md",
   agenda_list: "查看日程",
   agenda_add: "写入日程",
   agenda_update: "调整日程",

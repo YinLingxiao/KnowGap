@@ -112,7 +112,7 @@ def _log(db, student_id, subject_id, action, content, old_text, source, source_i
 
 def apply(
     db: sqlite3.Connection, student_id: str, subject_id: str, action: str, content, old_text,
-    timestamp: str, *, source: str, source_id: str | None = None,
+    timestamp: str, *, source: str, source_id: str | None = None, strict: bool = False,
 ) -> str:
     """对一条条目做 add / patch / remove。成功时返回以「已更新」开头的说明，否则返回原因。"""
     if source not in SOURCES:
@@ -120,11 +120,17 @@ def apply(
     if action not in {"add", "patch", "remove"}:
         return "action 只能是 add、patch 或 remove。"
     piece = _clean(content)
-    previous = _clean(old_text)
+    previous = (old_text if isinstance(old_text, str) else "") if strict else _clean(old_text)
     if action != "remove":
         blocked = scan(piece)
         if blocked:
             return blocked
+        if strict:
+            if not any(piece.startswith(tag) and piece[len(tag):].strip()
+                       for tag in ("[结论]", "[进度]", "[疑问]", "[约定]")):
+                return "条目必须以 [结论]、[进度]、[疑问] 或 [约定] 开头，并包含正文。"
+            if len(piece) > 120:
+                return "单条内容超过 120 字上限。"
     items = read_entries(db, student_id, subject_id)[0]
     if action == "add":
         if not piece:
@@ -279,5 +285,5 @@ def drop(db: sqlite3.Connection, student_id: str, subject_id: str) -> None:
 def snapshot_section(entries: list[str]) -> str:
     body = "\n".join(f"- {item}" for item in entries) or "（空）"
     return (
-        "本空间 Memory.md（主线自动整理的学习记录，只读，本轮开始时的快照；不要用记忆工具写它）：\n" + body
+        "本空间 Memory.md（主线整理的学习记录，本轮开始时的只读快照；通用 memory 工具不写入这里）：\n" + body
     )

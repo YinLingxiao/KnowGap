@@ -23,6 +23,30 @@ const originalFetch = global.fetch;
 after(() => { global.fetch = originalFetch; fs.rmSync(temp, { recursive: true, force: true }); });
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+test('consolidating space memory posts to the encoded space and maps the latest view', async () => {
+  global.fetch = async (url, options) => {
+    assert.ok(url.endsWith('/api/subjects/space%2F1/memory-notes/consolidate'));
+    assert.equal(options.method, 'POST');
+    return json({
+      entries: ['[结论] 栈后进先出'], size: 10, limit: 2200, updated_at: '2026-12-01T00:00:00Z',
+      history: [{
+        id: 'smem-1', action: 'add', content: '[结论] 栈后进先出', old_text: '', source: 'main',
+        source_id: 'main-1', source_title: '数据结构', created_at: '2026-12-01T00:00:00Z', revoked: false,
+      }],
+      added: 1, modified: 0, deleted: 2,
+    });
+  };
+  const response = await chatApi.consolidateSpaceMemoryNotes('space/1');
+  assert.deepEqual(response, {
+    entries: ['[结论] 栈后进先出'], size: 10, limit: 2200, updatedAt: '2026-12-01T00:00:00Z',
+    history: [{
+      id: 'smem-1', action: 'add', content: '[结论] 栈后进先出', oldText: '', source: 'main',
+      sourceId: 'main-1', sourceTitle: '数据结构', createdAt: '2026-12-01T00:00:00Z', revoked: false,
+    }],
+    added: 1, modified: 0, deleted: 2,
+  });
+});
+
 test('SSE survives CRLF and multibyte characters split across network chunks', async () => {
   const previousWindow = global.window;
   global.window = { setTimeout, clearTimeout };
